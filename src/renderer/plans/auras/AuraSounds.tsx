@@ -10,7 +10,7 @@ import {
 } from '../../components/States/States';
 import { allows, usePermissions } from '../../usePermissions';
 import { TabContext } from '../../tabs/tabs';
-import { listAuraDocs, PlanBoss } from '../api';
+import { getDoc, listAuraDocs, PlanBoss } from '../api';
 import { hasModalDialog, isTyping } from '../editor';
 import { bossNameOf, type CollabOp } from '../model';
 import SyncStatus from '../SyncStatus';
@@ -25,8 +25,10 @@ import {
   LIMITS,
   newRule,
   newRuleId,
+  nextOn,
+  placesNeeded,
+  SOUND_PLACES,
   sortedRules,
-  soundNames,
 } from './model';
 import RuleCard from './RuleCard';
 
@@ -50,7 +52,6 @@ const AuraSounds = ({
 }) => {
   const canEdit = allows(usePermissions(), 'planEditAll');
   const { active } = React.useContext(TabContext);
-  const listId = React.useId();
   const docId = encounterId === null ? ALWAYS : String(encounterId);
 
   const [listed, setListed] = React.useState<Listed>({ status: 'loading' });
@@ -76,6 +77,30 @@ const AuraSounds = ({
     };
   }, [docId]);
 
+  // The other lists' rules, for the count of the game's sound places.
+  const [others, setOthers] = React.useState<[string, AuraData['rules']][]>([]);
+  React.useEffect(() => {
+    if (listed.status !== 'ready') return undefined;
+    let live = true;
+    const ids = [...listed.counts.keys()].filter(
+      (id) => !listed.broken.includes(id),
+    );
+    Promise.all(ids.map((id) => getDoc<AuraData>(AURA_TYPE, id))).then(
+      (answers) => {
+        if (!live) return;
+        setOthers(
+          answers.map((r, i) => [
+            ids[i],
+            (r.ok && r.data.data?.rules) || EMPTY_AURAS.rules,
+          ]),
+        );
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [listed]);
+
   const doc = useSharedDoc<AuraData>(
     AURA_TYPE,
     listed.status === 'ready' ? docId : null,
@@ -88,7 +113,10 @@ const AuraSounds = ({
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!active || !canEdit || isTyping(e.target) || hasModalDialog()) return;
+      // A select has no undo of its own, and is where the focus often is.
+      const typing =
+        isTyping(e.target) && (e.target as HTMLElement).tagName !== 'SELECT';
+      if (!active || !canEdit || typing || hasModalDialog()) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) {
@@ -103,15 +131,18 @@ const AuraSounds = ({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // One entry per boss, whatever the difficulty.
-  const names = [
-    ...new Map(
-      bosses.map((b) => [
-        b.encounterId,
-        bossNameOf(bosses, b.encounterId, b.difficultyId),
-      ]),
-    ),
-  ].sort((a, b) => a[1].localeCompare(b[1]));
+  // One entry per boss, whatever the difficulty. A boss with sounds but no
+  // pulls here (or the one shown) is listed by its number.
+  const names = new Map(
+    bosses.map((b) => [
+      b.encounterId,
+      bossNameOf(bosses, b.encounterId, b.difficultyId),
+    ]),
+  );
+  [...(listed.status === 'ready' ? listed.counts.keys() : []), docId]
+    .filter((id) => id !== ALWAYS && !names.has(Number(id)))
+    .forEach((id) => names.set(Number(id), bossNameOf(bosses, Number(id))));
+  const options = [...names].sort((a, b) => a[1].localeCompare(b[1]));
   const difficulties = [
     ...new Set(
       bosses
@@ -135,10 +166,14 @@ const AuraSounds = ({
   };
   const list = sortedRules(rules);
   const everyBoss = listed.counts.get(ALWAYS);
+  const places = placesNeeded(
+    [...others.filter(([id]) => id !== docId), [docId, rules] as const].flatMap(
+      ([, r]) => Object.values(r),
+    ),
+  );
+  const inUse = list.map(([, r]) => String(r.sound));
   const broken = listed.broken.map((id) =>
-    id === ALWAYS
-      ? 'Every boss'
-      : (names.find(([n]) => String(n) === id)?.[1] ?? `Boss ${id}`),
+    id === ALWAYS ? 'Every boss' : (names.get(Number(id)) ?? `Boss ${id}`),
   );
 
   return (
@@ -160,7 +195,7 @@ const AuraSounds = ({
           }
         >
           <option value={ALWAYS}>Every boss{count(ALWAYS)}</option>
-          {names.map(([id, name]) => (
+          {options.map(([id, name]) => (
             <option key={id} value={String(id)}>
               {name}
               {count(String(id))}
@@ -200,6 +235,14 @@ const AuraSounds = ({
         {!canEdit && ' Only officers can change them.'}
       </p>
 
+      {places > SOUND_PLACES && (
+        <p role="status" className="m-0 text-[13px] text-warning">
+          Together the guild&apos;s rules can need {places} sound places for a
+          raider and the game has {SOUND_PLACES}, so some won&apos;t play. Use
+          fewer &quot;anyone in the raid&quot; rules.
+        </p>
+      )}
+
       {doc.refusal && (
         <div
           role="alert"
@@ -233,7 +276,7 @@ const AuraSounds = ({
                     key={id}
                     id={id}
                     rule={rule}
-                    soundList={listId}
+                    inUse={inUse}
                     canEdit={canEdit}
                     send={send}
                   />
@@ -256,20 +299,17 @@ const AuraSounds = ({
             <AddAura
               encounterId={encounterId}
               difficulties={difficulties}
-              added={new Set(list.map(([, r]) => r.spellId))}
+              nextOn={(spellId) => nextOn(rules, spellId)}
               full={list.length >= LIMITS.rules}
-              onAdd={(spellId, name) =>
-                send(addRule(newRuleId(), newRule(spellId, name)))
-              }
+              onAdd={(spellId, name) => {
+                const on = nextOn(rules, spellId);
+                if (on)
+                  send(addRule(newRuleId(), { ...newRule(spellId, name), on }));
+              }}
             />
           )}
         </div>
       )}
-      <datalist id={listId}>
-        {soundNames(rules).map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
     </div>
   );
 };

@@ -9,10 +9,10 @@ import { specializationById } from 'main/constants';
 import { Button } from '../../components/Button/Button';
 import MiniSwitch from '../../components/Switch/MiniSwitch';
 import { cn } from '../../components/utils';
-import SpellIcon from '../../logs/SpellIcon';
+import SpellIcon, { useSpell } from '../../logs/SpellIcon';
 import type { CollabOp, NoteWho } from '../model';
 import { isNoteWho } from '../model';
-import { FIELD, TextBox } from '../ReminderSettings';
+import { FIELD } from '../ReminderSettings';
 import { specLabel, whoLabel } from '../timeline/geometry';
 import { GroupOptions } from '../timeline/NotesLane';
 import {
@@ -28,6 +28,7 @@ import {
   UNIT_LABEL,
 } from './model';
 import playSound from './play';
+import SoundPicker from './SoundPicker';
 
 const SPECS = Object.keys(specializationById)
   .map(Number)
@@ -59,18 +60,23 @@ const label = 'flex min-w-0 flex-col gap-1 text-xs text-foreground';
 const RuleCard = ({
   id,
   rule,
-  soundList,
+  inUse,
   canEdit,
   send,
 }: {
   id: string;
   rule: AuraRule;
-  /** The id of the page's `<datalist>` of sounds. */
-  soundList: string;
+  /** The sounds this list's rules use. */
+  inUse: readonly string[];
   canEdit: boolean;
   send: (ops: CollabOp[]) => void;
 }) => {
-  const name = String(rule.name);
+  // A rule added before its name was known gets the looked-up one here.
+  const spell = useSpell(rule.spellId);
+  const name =
+    rule.name === `Spell ${rule.spellId}` && spell?.name
+      ? spell.name
+      : String(rule.name);
   const who = Array.isArray(rule.who) ? rule.who : [];
   const diffs = Array.isArray(rule.diffs) ? rule.diffs : [...DIFFS];
   const file = soundFile(String(rule.sound));
@@ -148,20 +154,15 @@ const RuleCard = ({
           </select>
         </label>
         <div className="flex items-end gap-1">
-          <label className={cn(label, 'flex-1')}>
+          <div className={cn(label, 'flex-1')}>
             Sound
-            <TextBox
-              id={`${soundList}-${id}`}
-              shared={{ mixed: false, value: rule.sound }}
-              list={soundList}
-              maxLength={LIMITS.sound}
+            <SoundPicker
+              value={String(rule.sound)}
+              inUse={inUse}
               disabled={!canEdit}
-              onCommit={(v) => {
-                // A rule must have a sound: an emptied box goes back.
-                if (v !== null) set('sound', v);
-              }}
+              onPick={(v) => set('sound', v)}
             />
-          </label>
+          </div>
           <Button
             variant="secondary"
             size="xs"
@@ -255,23 +256,27 @@ const RuleCard = ({
           aria-label="Difficulties"
           className="flex items-center gap-1"
         >
-          {DIFFS.map((d) => (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={diffs.includes(d)}
-              disabled={!canEdit}
-              onClick={() => toggleDiff(d)}
-              className={cn(
-                'rounded-md border px-2 py-0.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
-                diffs.includes(d)
-                  ? 'border-brand bg-row-selected text-foreground-lighter'
-                  : 'border-panel-line bg-transparent text-foreground',
-              )}
-            >
-              {DIFF_LABEL[d]}
-            </button>
-          ))}
+          {DIFFS.map((d) => {
+            const only = diffs.length === 1 && diffs[0] === d;
+            return (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={diffs.includes(d)}
+                disabled={!canEdit || only}
+                title={only ? 'At least one difficulty' : undefined}
+                onClick={() => toggleDiff(d)}
+                className={cn(
+                  'rounded-md border px-2 py-0.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+                  diffs.includes(d)
+                    ? 'border-brand bg-row-selected text-foreground-lighter'
+                    : 'border-panel-line bg-transparent text-foreground',
+                )}
+              >
+                {DIFF_LABEL[d]}
+              </button>
+            );
+          })}
         </div>
       </div>
 

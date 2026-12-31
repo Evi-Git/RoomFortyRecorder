@@ -12,7 +12,7 @@ import {
   ErrorState,
   LoadingState,
 } from '../../components/States/States';
-import SpellIcon, { useSpell } from '../../logs/SpellIcon';
+import SpellIcon, { loadSpellTexts } from '../../logs/SpellIcon';
 import { getDebuffs } from '../api';
 import { FIELD } from '../ReminderSettings';
 import { Debuff, debuffFacts, mergeDebuffs } from './model';
@@ -23,18 +23,27 @@ type Found =
   | { status: 'failed'; error: string }
   | { status: 'ready'; debuffs: Debuff[] };
 
+/** The "when" the next rule for a spell gets; null: it has them all. */
+type NextOn = (spellId: number) => string | null;
+
+/** What the button says when that isn't "when it lands". */
+const ADD_WHEN: Record<string, string> = {
+  fade: 'Add: when it ends',
+  stack: 'Add: when it gains a stack',
+};
+
 /** Every difficulty's debuffs of one boss, merged. */
 const Seen = ({
   encounterId,
   difficulties,
-  added,
+  nextOn,
   full,
   onAdd,
 }: {
   encounterId: number;
   /** The ones the guild has pulled, comma-separated. */
   difficulties: string;
-  added: ReadonlySet<number>;
+  nextOn: NextOn;
   full: boolean;
   onAdd: (spellId: number, name: string) => void;
 }) => {
@@ -99,52 +108,75 @@ const Seen = ({
       aria-label="Debuffs from our pulls"
       className="m-0 flex max-h-[55vh] list-none flex-col gap-0.5 overflow-y-auto p-0"
     >
-      {found.debuffs.map((d) => (
-        <li key={d.id}>
-          <button
-            type="button"
-            disabled={full}
-            onClick={() => onAdd(d.id, d.name)}
-            className="flex w-full items-center gap-2 rounded-md border-0 bg-transparent px-1.5 py-1 text-left text-foreground-lighter enabled:hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
-          >
-            <SpellIcon spellId={d.id} name={d.name} />
-            <span className="flex min-w-0 flex-1 flex-col leading-4">
-              <span className="truncate text-[13px]">{d.name}</span>
-              <span className="text-xs text-foreground num">
-                {debuffFacts(d)}
+      {found.debuffs.map((d) => {
+        const next = nextOn(d.id);
+        return (
+          <li key={d.id}>
+            <button
+              type="button"
+              disabled={full || !next}
+              onClick={() => onAdd(d.id, d.name)}
+              className="flex w-full items-center gap-2 rounded-md border-0 bg-transparent px-1.5 py-1 text-left text-foreground-lighter enabled:hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+            >
+              <SpellIcon spellId={d.id} name={d.name} />
+              <span className="flex min-w-0 flex-1 flex-col leading-4">
+                <span className="truncate text-[13px]">{d.name}</span>
+                <span className="text-xs text-foreground num">
+                  {debuffFacts(d)}
+                </span>
               </span>
-            </span>
-            {added.has(d.id) ? (
-              <span className="text-xs text-foreground">Added</span>
-            ) : (
-              <Plus size={14} aria-hidden="true" />
-            )}
-          </button>
-        </li>
-      ))}
+              {next === 'gain' ? (
+                <Plus size={14} aria-hidden="true" />
+              ) : (
+                <span className="max-w-[90px] text-right text-xs text-foreground">
+                  {next ? ADD_WHEN[next] : 'Added'}
+                </span>
+              )}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 };
 
 const ById = ({
+  nextOn,
   full,
   onAdd,
 }: {
+  nextOn: NextOn;
   full: boolean;
   onAdd: (spellId: number, name: string) => void;
 }) => {
   const [text, setText] = React.useState('');
-  // Looked up once the typing pauses.
-  const [settled, setSettled] = React.useState('');
-  React.useEffect(() => {
-    const timer = setTimeout(() => setSettled(text), 300);
-    return () => clearTimeout(timer);
-  }, [text]);
+  // The server's answer for one ID; name null: it knows no such spell.
+  const [looked, setLooked] = React.useState<{
+    id: number;
+    name: string | null;
+  } | null>(null);
   const spellId = Number(text) || 0;
-  const spell = useSpell(text === settled ? spellId : 0);
+  React.useEffect(() => {
+    if (!spellId) return undefined;
+    let live = true;
+    // Once the typing pauses.
+    const timer = setTimeout(() => {
+      loadSpellTexts([spellId]).then((found) => {
+        if (live)
+          setLooked({ id: spellId, name: found.get(spellId)?.name ?? null });
+      });
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [spellId]);
+  const answer = looked?.id === spellId ? looked : null;
+  const next = spellId ? nextOn(spellId) : null;
+  const ready = !!answer && !!next && !full;
   const add = () => {
-    if (!spellId || full) return;
-    onAdd(spellId, spell?.name ?? '');
+    if (!ready) return;
+    onAdd(spellId, answer.name ?? '');
     setText('');
   };
   return (
@@ -164,12 +196,13 @@ const ById = ({
       </label>
       {spellId > 0 && (
         <div className="flex items-center gap-2" aria-live="polite">
-          <SpellIcon spellId={spellId} />
-          <span className="min-w-0 flex-1 truncate">
-            {spell?.name ?? `Spell ${spellId}`}
+          {answer?.name && <SpellIcon spellId={spellId} />}
+          <span className="min-w-0 flex-1">
+            {!answer && 'Looking it up…'}
+            {answer && (answer.name ?? 'No spell found with this ID')}
           </span>
-          <Button size="xs" variant="secondary" disabled={full} onClick={add}>
-            Add
+          <Button size="xs" variant="secondary" disabled={!ready} onClick={add}>
+            {next ? (ADD_WHEN[next] ?? 'Add') : 'Added'}
           </Button>
         </div>
       )}
@@ -180,14 +213,14 @@ const ById = ({
 const AddAura = ({
   encounterId,
   difficulties,
-  added,
+  nextOn,
   full,
   onAdd,
 }: {
   /** null: every boss, which has no debuff list of its own. */
   encounterId: number | null;
   difficulties: string;
-  added: ReadonlySet<number>;
+  nextOn: NextOn;
   full: boolean;
   onAdd: (spellId: number, name: string) => void;
 }) => (
@@ -210,12 +243,12 @@ const AddAura = ({
         key={`${encounterId}:${difficulties}`}
         encounterId={encounterId}
         difficulties={difficulties}
-        added={added}
+        nextOn={nextOn}
         full={full}
         onAdd={onAdd}
       />
     )}
-    <ById full={full} onAdd={onAdd} />
+    <ById nextOn={nextOn} full={full} onAdd={onAdd} />
   </section>
 );
 

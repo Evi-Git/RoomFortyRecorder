@@ -160,11 +160,15 @@ const PlansPage = () => {
   const [aurasForAll, setAurasForAll] = React.useState(false);
 
   usePageTarget(Pages.Plans, (target) => {
-    if (target.encounterId && target.difficultyId)
+    if (target.encounterId && target.difficultyId) {
       setPicked({
         encounterId: target.encounterId,
         difficultyId: target.difficultyId,
       });
+      // A link to a boss's plan shows that boss, not the sounds.
+      setAurasForAll(false);
+      if (!target.view && view === 'auras') setView('timeline');
+    }
     if (target.week) setWeek(target.week);
     if (target.view) setView(target.view);
   });

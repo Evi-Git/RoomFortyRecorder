@@ -90,7 +90,7 @@ const toHex = (c: Color) =>
  * A box over a shared value. Empty + "Mixed" when the lines differ. Leaving it
  * untouched sends nothing; emptying one shared value clears the field.
  */
-export const TextBox = ({
+const TextBox = ({
   id,
   shared,
   onCommit,

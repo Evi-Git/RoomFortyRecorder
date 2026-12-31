@@ -5,12 +5,15 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { Pages } from 'main/types';
 
 type Request = Record<string, unknown> & { action: string };
 
 const ROOT = path.resolve(__dirname, '../../../..');
 let can = { planView: true, planEditAll: true };
 let oldServer = false;
+let noDebuffs = false;
+let held: ((encounterId: number) => Promise<void>) | null = null;
 let listed: unknown[] = [];
 let docs: Record<string, { version: number; data: unknown }> = {};
 const sent: unknown[][] = [];
@@ -54,20 +57,29 @@ window.electron = {
         return {
           ok: true,
           data: {
-            bosses: [16, 15].map((difficultyId) => ({
-              encounterId: 3182,
-              encounterName: 'Fixture Boss',
-              difficultyId,
-              pulls: 5,
-              kills: 1,
-              lastPullAt: difficultyId,
-              hasTimeline: true,
-            })),
+            bosses: [
+              ...[16, 15].map((difficultyId) => ({
+                encounterId: 3182,
+                encounterName: 'Fixture Boss',
+                difficultyId,
+                pulls: 5,
+                kills: 1,
+                lastPullAt: difficultyId,
+                hasTimeline: true,
+              })),
+            ],
           },
         };
       if (req.action === 'auraList')
         return oldServer ? gone : { ok: true, data: { docs: listed } };
       if (req.action === 'planDebuffs') {
+        if (noDebuffs) return gone;
+        if (held) await held(req.encounterId as number);
+        if (req.encounterId === 3183)
+          return {
+            ok: true,
+            data: { pulls: 1, debuffs: [debuff(900103, 'Other Boss Mark')] },
+          };
         const debuffs =
           req.difficultyId === 16
             ? [debuff(900101, 'Berserk'), debuff(900102, 'Synthetic Brand')]
@@ -110,6 +122,13 @@ jest.mock('../../../renderer/logs/SpellIcon', () => ({
   __esModule: true,
   default: () => null,
   useSpell: (id: number) => (id ? { name: `Looked up ${id}` } : null),
+  // The server knows no spell 900000.
+  loadSpellTexts: async (ids: number[]) =>
+    new Map(
+      ids
+        .filter((id) => id !== 900000)
+        .map((id) => [id, { name: `Looked up ${id}` }]),
+    ),
 }));
 jest.mock('../../../renderer/images', () => ({ specImages: {} }));
 jest.mock('../../../renderer/addon/useAddonSync', () => ({
@@ -148,6 +167,9 @@ const RULE = {
   sound: 'Ping -Toolkit',
 };
 
+// Every sound in the open picker is a lot for jsdom on a busy machine.
+jest.setTimeout(20000);
+
 const settle = async () => {
   await act(async () => {
     await jest.advanceTimersByTimeAsync(400);
@@ -166,10 +188,24 @@ const open = async () => {
 const card = (name = 'Synthetic Brand') =>
   within(screen.getByRole('listitem', { name: `${name} sound` }));
 
+const openPicker = () => {
+  fireEvent.click(card().getByRole('button', { name: /^Sound:/ }));
+};
+const pickSound = (search: string, name: string) => {
+  openPicker();
+  const list = within(screen.getByRole('dialog', { name: 'Pick a sound' }));
+  fireEvent.change(list.getByLabelText('Search sounds'), {
+    target: { value: search },
+  });
+  fireEvent.click(list.getByRole('button', { name }));
+};
+
 beforeEach(() => {
   jest.useFakeTimers();
   can = { planView: true, planEditAll: true };
   oldServer = false;
+  noDebuffs = false;
+  held = null;
   docs = {};
   sent.length = 0;
   got.length = 0;
@@ -285,14 +321,11 @@ test('each control sends one small op the server accepts, and unknown fields sta
     value: 'stack',
   });
   expect(card().getByText('Plays on every stack added.')).toBeTruthy();
-  await step(
-    () => {
-      const box = card().getByLabelText('Sound');
-      fireEvent.change(box, { target: { value: 'Berserk -Toolkit voice' } });
-      fireEvent.blur(box);
-    },
-    { op: 'set', path: at('sound'), value: 'Berserk -Toolkit voice' },
-  );
+  await step(() => pickSound('berserk', 'Berserk'), {
+    op: 'set',
+    path: at('sound'),
+    value: 'Berserk -Toolkit voice',
+  });
   await step(select('How often', '2'), {
     op: 'set',
     path: at('every'),
@@ -318,18 +351,36 @@ test('each control sends one small op the server accepts, and unknown fields sta
   await step(toggle, { op: 'del', path: at('off') });
 });
 
-test('an emptied sound box keeps the sound, and Play asks for its file', async () => {
-  stored();
+test('the sound picker groups, searches, plays and takes a typed name', async () => {
+  stored({ ...RULE, sound: 'My Horn' });
   await open();
-  const box = card().getByLabelText('Sound') as HTMLInputElement;
-  fireEvent.change(box, { target: { value: '' } });
-  fireEvent.blur(box);
-  await settle();
-  expect(sent).toEqual([]);
-  expect(box.value).toBe('Ping -Toolkit');
-  fireEvent.click(card().getByRole('button', { name: 'Play Ping -Toolkit' }));
+  openPicker();
+  // Label and DOM queries: a role query over 800 sounds takes seconds.
+  const dialog = screen.getByRole('dialog', { name: 'Pick a sound' });
+  const list = within(dialog);
+  expect(
+    [...dialog.querySelectorAll('[role="group"]')].map((g) =>
+      g.getAttribute('aria-label'),
+    ),
+  ).toEqual(['Alerts', 'Voice', 'Other in use']);
+  fireEvent.click(list.getByLabelText('Hear Ping -Toolkit'));
   await settle();
   expect(played).toEqual([model.soundFile('Ping -Toolkit')]);
+  expect(sent).toEqual([]);
+  const search = list.getByLabelText('Search sounds');
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(document.activeElement?.textContent).toBe('Raid Warning');
+  fireEvent.change(search, { target: { value: 'Some Addon Horn' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  await settle();
+  expect(sent.flat()).toEqual([
+    {
+      op: 'set',
+      path: ['rules', 'uaaa000001', 'sound'],
+      value: 'Some Addon Horn',
+    },
+  ]);
+  expect(screen.queryByRole('dialog', { name: 'Pick a sound' })).toBeNull();
 });
 
 test('a deleted rule comes back with Ctrl+Z', async () => {
@@ -357,9 +408,16 @@ test('without planEditAll the rules can only be read and heard', async () => {
   expect(
     (card().getByLabelText('Whose debuff') as HTMLSelectElement).disabled,
   ).toBe(true);
-  expect((card().getByLabelText('Sound') as HTMLInputElement).disabled).toBe(
-    true,
-  );
+  expect(
+    (card().getByRole('button', { name: /^Sound:/ }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  // A change that gets through a disabled control is still not sent.
+  fireEvent.change(card().getByLabelText('Whose debuff'), {
+    target: { value: 'raid' },
+  });
+  await settle();
+  expect(sent).toEqual([]);
   expect(screen.queryByRole('region', { name: 'Add a sound' })).toBeNull();
   expect(
     (card().getByRole('button', { name: /^Play/ }) as HTMLButtonElement)
@@ -412,7 +470,8 @@ test("another officer's change shows up", async () => {
 test('every sound the page offers is in the pack', () => {
   const pack = path.join(ROOT, 'assets/addon-sounds/RoomForty_Sounds');
   const toolkit = model
-    .soundNames({})
+    .soundGroups([])
+    .flatMap((g: { names: string[] }) => g.names)
     .filter((n: string) => !['Raid Warning', 'Ready Check'].includes(n));
   expect(toolkit).toContain(model.DEFAULT_SOUND);
   toolkit.forEach((name: string) => {
@@ -447,4 +506,183 @@ test("a waiting edit of a rule someone deleted isn't drawn as half a rule", () =
     ],
   };
   expect(viewOf(state, 'auras')).toEqual({ rules: {} });
+});
+
+const target = async (to: object) => {
+  const { setPageTarget } = require('../../../renderer/nav/targets');
+  await act(async () => {
+    setPageTarget(Pages.Plans, to);
+  });
+  await settle();
+};
+
+test('a boss with sounds but no pulls is in the box by its number', async () => {
+  listed = [{ id: '3999', rules: 1 }];
+  await open();
+  const box = screen.getByLabelText('Boss') as HTMLSelectElement;
+  expect([...box.options].map((o) => o.textContent)).toContain('Boss 3999 (1)');
+  fireEvent.change(box, { target: { value: '3999' } });
+  await settle();
+  // The planner has no such boss, so it stays: the box must still show it.
+  await target({ encounterId: 4000, difficultyId: 16, view: 'auras' });
+  expect((screen.getByLabelText('Boss') as HTMLSelectElement).value).toBe(
+    '4000',
+  );
+});
+
+test("a link to a boss's plan leaves the sounds and Every boss", async () => {
+  await open();
+  const box = () => screen.getByLabelText('Boss') as HTMLSelectElement;
+  fireEvent.change(box(), { target: { value: 'always' } });
+  await target({ encounterId: 3182, difficultyId: 16, view: 'auras' });
+  expect(box().value).toBe('3182');
+  await target({ encounterId: 3182, difficultyId: 16 });
+  expect(screen.queryByTestId('aura-sounds')).toBeNull();
+});
+
+test("Ctrl+Z works from a select, and the planner's shortcuts stay out", async () => {
+  stored();
+  await open();
+  const unit = () => card().getByLabelText('Whose debuff');
+  fireEvent.change(unit(), { target: { value: 'boss' } });
+  await settle();
+  sent.length = 0;
+  fireEvent.keyDown(unit(), { key: 'z', ctrlKey: true });
+  await settle();
+  expect(sent.flat()).toEqual([
+    { op: 'set', path: ['rules', 'uaaa000001', 'unit'], value: 'me' },
+  ]);
+  fireEvent.keyDown(unit(), { key: 'y', ctrlKey: true });
+  await settle();
+  expect(sent.flat()).toHaveLength(2);
+});
+
+test('read-only: nothing takes Ctrl+Z, the planner included', async () => {
+  can = { planView: true, planEditAll: false };
+  await open();
+  // True: nobody called preventDefault.
+  expect(fireEvent.keyDown(window, { key: 'z', ctrlKey: true })).toBe(true);
+});
+
+test('a spell is added once its name is here, or without one', async () => {
+  await open();
+  const type = (value: string) => {
+    fireEvent.change(screen.getByLabelText('Another spell by ID'), {
+      target: { value },
+    });
+  };
+  const add = () =>
+    screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement;
+  type('900000');
+  expect(add().disabled).toBe(true);
+  fireEvent.keyDown(screen.getByLabelText('Another spell by ID'), {
+    key: 'Enter',
+  });
+  await settle();
+  expect(sent).toEqual([]);
+  expect(screen.getByText('No spell found with this ID')).toBeTruthy();
+  fireEvent.click(add());
+  await settle();
+  expect(sent.flat()).toMatchObject([{ value: { name: 'Spell 900000' } }]);
+  // The card shows the name once the app has it.
+  expect(card('Looked up 900000')).toBeTruthy();
+});
+
+test('no second rule the same as a default one, but one for another when', async () => {
+  await open();
+  const row = () =>
+    screen.getByRole('button', { name: /^Berserk/ }) as HTMLButtonElement;
+  for (const label of ['', 'Add: when it ends', 'Add: when it gains a stack']) {
+    expect(row().textContent).toContain(label);
+    fireEvent.click(row());
+    await settle();
+  }
+  expect(row().disabled).toBe(true);
+  expect(row().textContent).toContain('Added');
+  expect(
+    sent.flat().map((o) => (o as { value: { on: string } }).value.on),
+  ).toEqual(['gain', 'fade', 'stack']);
+});
+
+test("the page says when the guild's rules need more than the game has", async () => {
+  const raid = { ...RULE, unit: 'raid' };
+  const many = (n: number, extra = {}) =>
+    Object.fromEntries(
+      Array.from({ length: n }, (_, i) => [
+        `ubbb00000${i}`,
+        { ...raid, ...extra },
+      ]),
+    );
+  listed = [{ id: '3999', rules: 6 }];
+  docs['3999'] = { version: 1, data: { rules: many(6) } };
+  stored();
+  await open();
+  // 6 x 30 + 1 on this boss.
+  expect(screen.queryByText(/sound places for a raider/)).toBeNull();
+  fireEvent.change(card().getByLabelText('Whose debuff'), {
+    target: { value: 'raid' },
+  });
+  await settle();
+  expect(screen.getByText(/can need 210 sound places/)).toBeTruthy();
+  expect(card().getByText(/30 in a full raid/)).toBeTruthy();
+  expect(
+    model.placesNeeded([
+      { ...raid, diffs: [15] },
+      { ...raid, diffs: [16] },
+      { ...raid, off: true },
+      { ...RULE, unit: 'boss' },
+    ]),
+  ).toBe(35);
+});
+
+test("the only difficulty picked can't be taken away", async () => {
+  stored({ ...RULE, diffs: [16] });
+  await open();
+  const mythic = card().getByRole('button', {
+    name: 'Mythic',
+  }) as HTMLButtonElement;
+  expect(mythic.disabled).toBe(true);
+  expect(mythic.title).toBe('At least one difficulty');
+});
+
+test('an old server without the debuff list says so', async () => {
+  noDebuffs = true;
+  await open();
+  expect(screen.getByText(/needs an update to list debuffs/)).toBeTruthy();
+});
+
+// Rendered alone: on the page the list also goes away while the next boss's
+// rules load, which would hide a broken `key`.
+test("a late debuff list of the boss you left doesn't show", async () => {
+  const AddAura = require('../../../renderer/plans/auras/AddAura').default;
+  const waiting: Record<number, (() => void)[]> = {};
+  held = (id) =>
+    new Promise<void>((resolve) => {
+      (waiting[id] ??= []).push(resolve);
+    });
+  /** Answer what is waiting for a boss. */
+  const answer = async (id: number) => {
+    await act(async () => waiting[id].splice(0).forEach((done) => done()));
+  };
+  const of = (encounterId: number) => (
+    <AddAura
+      encounterId={encounterId}
+      difficulties="16"
+      nextOn={() => 'gain'}
+      full={false}
+      onAdd={() => {}}
+    />
+  );
+  const listOf = (name: RegExp) => screen.queryByRole('button', { name });
+  const view = render(of(3182));
+  await answer(3182);
+  expect(listOf(/^Berserk/)).toBeTruthy();
+  view.rerender(of(3183));
+  // Still on its way: the last boss's list is gone.
+  expect(listOf(/^Berserk/)).toBeNull();
+  view.rerender(of(3182));
+  await answer(3182);
+  await answer(3183);
+  expect(listOf(/^Berserk/)).toBeTruthy();
+  expect(listOf(/^Other Boss/)).toBeNull();
 });

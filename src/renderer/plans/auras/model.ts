@@ -50,6 +50,21 @@ export const ON_LABEL: Record<string, string> = {
 /** The game's own sounds that work for an aura, as in the addon's Rules.lua. */
 const GAME_SOUNDS = ['Raid Warning', 'Ready Check'];
 
+/** The game takes this many sounds in all (the addon's Sounds.MAX). */
+export const SOUND_PLACES = 200;
+/** How many of them one rule takes: one for each unit it watches. */
+const PLACES: Record<string, number> = { me: 1, cotank: 1, boss: 5, raid: 30 };
+
+/** The most places the rules need together, on any one difficulty. */
+export const placesNeeded = (rules: AuraRule[]) =>
+  Math.max(
+    ...DIFFS.map((d) =>
+      rules
+        .filter((r) => !r.off && (!r.diffs || r.diffs.includes(d)))
+        .reduce((sum, r) => sum + (PLACES[r.unit] ?? 1), 0),
+    ),
+  );
+
 /** What may not work as people think (docs/AuraRules.md). */
 export const ruleWarnings = (rule: AuraRule): string[] => {
   const out: string[] = [];
@@ -66,7 +81,9 @@ export const ruleWarnings = (rule: AuraRule): string[] => {
     );
   if (rule.on === 'stack') out.push('Plays on every stack added.');
   if (rule.unit === 'raid')
-    out.push('Anyone in the raid: this can play often.');
+    out.push(
+      `Anyone in the raid: this can play often. It takes one of the game's ${SOUND_PLACES} sound places for each raider (${PLACES.raid} in a full raid).`,
+    );
   if (rule.unit === 'cotank') out.push('Only tanks have a co-tank to hear it.');
   return out;
 };
@@ -93,18 +110,21 @@ const FILES = new Map<string, string>([
 /** The sound pack file behind a name; null for a game or SharedMedia sound. */
 export const soundFile = (name: string) => FILES.get(plain(name)) ?? null;
 
-export const soundNames = (rules: AuraData['rules']): string[] => {
-  const known = new Set([...GAME_SOUNDS, ...TOOLKIT_SOUNDS, ...VOICE_SOUNDS]);
-  const own = Object.values(rules)
-    .map((r) => r.sound)
-    .filter((n) => !known.has(n));
+/** The picker's groups. `inUse`: the sounds the rules have now. */
+export const soundGroups = (inUse: readonly string[]) => {
+  const alerts = [...GAME_SOUNDS, ...TOOLKIT_SOUNDS];
+  const known = new Set([...alerts, ...VOICE_SOUNDS]);
+  const own = [...new Set(inUse)].filter((n) => !known.has(n));
   return [
-    ...GAME_SOUNDS,
-    ...TOOLKIT_SOUNDS,
-    ...VOICE_SOUNDS,
-    ...[...new Set(own)].sort((a, b) => a.localeCompare(b)),
+    { label: 'Alerts', names: alerts },
+    { label: 'Voice', names: VOICE_SOUNDS },
+    { label: 'Other in use', names: own.sort((a, b) => a.localeCompare(b)) },
   ];
 };
+
+/** A name without the pack's ending, for under its group's heading. */
+export const shortSound = (name: string) =>
+  name.replace(/ -Toolkit( voice)?$/, '');
 
 /** The voice clip that says the debuff's name, else the default sound. */
 export const soundFor = (debuffName: string) => {
@@ -148,6 +168,23 @@ export const setRuleField = <F extends keyof AuraRule>(
     ? { op: 'del', path: ['rules', id, field] }
     : { op: 'set', path: ['rules', id, field], value },
 ];
+
+/**
+ * The "when" a new rule for this spell would get: the first of these without a
+ * rule on me for everyone on every difficulty already. null: all three exist.
+ */
+export const nextOn = (rules: AuraData['rules'], spellId: number) =>
+  ['gain', 'fade', 'stack'].find(
+    (on) =>
+      !Object.values(rules).some(
+        (r) =>
+          r.spellId === spellId &&
+          r.on === on &&
+          r.unit === 'me' &&
+          !r.who &&
+          !r.diffs,
+      ),
+  ) ?? null;
 
 /** By debuff name, so a change never moves a rule around. */
 export const sortedRules = (rules: AuraData['rules']): [string, AuraRule][] =>

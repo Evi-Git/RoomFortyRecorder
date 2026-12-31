@@ -59,5 +59,8 @@ read and play; `planEditAll` edits, live between officers, with Undo (Ctrl+Z).
   that says the debuff's name or else `Target -Toolkit`. Any spell can also be
   added by ID.
 - **Play** works for sound pack sounds only.
+- The game takes 200 sounds in all. A rule takes one for each unit it watches
+  (30 for anyone in the raid, 5 for the boss, else 1); the page warns when the
+  guild's rules together need more.
 - Raiders need the Auras module in `/tk` on. Sounds don't know phases and are cut
   off after 5 seconds.
