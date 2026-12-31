@@ -134,7 +134,8 @@ describe('luaFormat serializer', () => {
 
     const lua = formatDataLua(bundle);
     expect(lua).toContain('RoomForty_Data = {');
-    expect(lua).toContain('RoomForty_Data.plans = (function()');
+    expect(lua).toContain('RoomForty_Data.plans = {}');
+    expect(lua).toContain('RoomForty_Data.plans[1] = (function()');
     expect(lua).toContain('RoomForty_Data.bossTimelines = {}');
     expect(lua).toContain(
       'RoomForty_Data.bossTimelines["3513-16"] = (function()',
