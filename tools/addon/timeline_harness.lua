@@ -51,7 +51,7 @@ do
     _G.RoomForty_Data = data()
     local runtime = E.GetRuntime()
     runtime.encounterId, runtime.difficultyId, runtime.testMode = nil, nil, false
-    S.at, S.held, S.ctrl, S.shift, focus = { 0, 0 }, false, false, false, nil
+    S.at, S.held, S.ctrl, S.shift, S.focus = { 0, 0 }, false, false, false, nil
     assertTrue(Window.Open(3420, 16))
     local state, ui = Window.GetState()
     state.showHidden, state.collapsed = false, { others = false }
@@ -267,7 +267,7 @@ do
   local function editorTest(name, fn)
     editTest(name, function()
       local realTime, realPrint, realSpell, realSpec, realSpecInfo = _G.GetTime, MRF.Print, _G.C_Spell, _G.GetSpecialization, _G.GetSpecializationInfo
-      S.said, alt = {}, false
+      S.said, S.alt = {}, false
       Editor.ResetForTests()
       _G.GetTime = function() return S.clock end
       _G.IsAltKeyDown = function() return S.alt end
