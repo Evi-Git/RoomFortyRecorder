@@ -208,10 +208,11 @@ export default class RetailLogHandler extends LogHandler {
 
     const encounterID = parseInt(line.arg(1), 10);
 
-    const knownDungeonEncounter = Object.prototype.hasOwnProperty.call(
-      dungeonEncounters,
-      encounterID,
-    );
+    // A new dungeon's bosses may not be in our list yet; the difficulty says
+    // it's a dungeon too.
+    const knownDungeonEncounter =
+      Object.prototype.hasOwnProperty.call(dungeonEncounters, encounterID) ||
+      instanceDifficulty[parseInt(line.arg(3), 10)]?.partyType === 'party';
 
     if (!LogHandler.activity && knownDungeonEncounter) {
       // We can hit this branch due to a few cases:

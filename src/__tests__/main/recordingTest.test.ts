@@ -182,4 +182,23 @@ describe('recording test', () => {
     key.CMDuration = 1500;
     expect(key.upgradeLevel).toBeUndefined();
   });
+
+  test("a boss we don't know doesn't end the key, a raid boss does", async () => {
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  CHALLENGE_MODE_START,"A new dungeon",99998,99999,22,[10,11,124]`,
+    );
+    await seconds(60);
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  ENCOUNTER_START,99997,"A new boss",8,5,99998`,
+    );
+    await seconds(1);
+    const key = LogHandler.activity as ChallengeModeDungeon;
+    expect(key?.category).toBe(VideoCategory.MythicPlus);
+
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  ENCOUNTER_START,99996,"A raid boss",16,20,99995`,
+    );
+    await seconds(1);
+    expect(LogHandler.activity).not.toBe(key);
+  });
 });

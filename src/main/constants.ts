@@ -562,6 +562,17 @@ const dungeonTimersByMapId: { [id: number]: number[] } = {
 // https://wago.tools/db2/JournalEncounter?build=11.0.2.55789&filter[Name_lang]=Erudax&page=1
 // Make sure to pick the most recent build. Column we need is "DungeonEncounterID".
 const dungeonEncounters: NumberKeyToStringValueMapType = {
+  // The Stonecore
+  1056: 'Corborus',
+  1057: 'High Priestess Azil',
+  1058: 'Ozruk',
+  1059: 'Slabhide',
+
+  // Thraegar's Stand
+  3553: 'Deepskar Foremen',
+  3554: 'Monokk',
+  3555: 'Stenvarg the Inevitable',
+
   // Grimrail Depot
   1715: 'Rocketspark and Borka',
   1732: 'Nitrogg Thundertower',

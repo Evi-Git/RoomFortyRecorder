@@ -11,7 +11,7 @@ Most of the app follows Blizzard and Warcraft Logs by itself. This is what doesn
 - **Raid name and opening day:** a line in `RAID_ZONES` (`guild-cloud-server/season.mjs`). The boss strip and Top logs switch on that day, within about an hour of Warcraft Logs listing the raid. `GUILD_CLOUD_RAID_ZONE` in the server's `.env` overrules it: remove it if it is set.
 - **Bosses** for "record current tier only": `currentRetailEncounters` in `src/main/constants.ts`.
 - **Our own sims** (in progress, `docs/Loot.md`): a new spec or race needs its line in `SPECS` (`guild-cloud-server/simc-items.mjs`) or `RACES` (`simc-input.mjs`).
-- **Mythic+:** new dungeons need their place (`instanceNamesByZoneId`), key (`dungeonsByMapId`) and timers (`dungeonTimersByMapId`) in `src/main/constants.ts`, and returning ones their new timers. A key in a dungeon it doesn't know is recorded, but without the number of chests.
+- **Mythic+:** new dungeons need their place (`instanceNamesByZoneId`), key (`dungeonsByMapId`), timers (`dungeonTimersByMapId`) and bosses (`dungeonEncounters`) in `src/main/constants.ts`, and returning ones their new timers. A key in a dungeon it doesn't know is recorded, but without the number of chests and the names of its bosses.
 
 ## In the app, by an officer
 - **Loot > Settings > Seasons:** the new season with its start date and the raid's journal instance ID. Until then the loot table keeps the raids named in the old season, or follows the boss strip when that season names none.

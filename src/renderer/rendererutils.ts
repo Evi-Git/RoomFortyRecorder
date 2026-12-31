@@ -211,7 +211,7 @@ const getEncounterMarkers = (
     let markerText = '';
 
     if (segment.encounterId !== undefined) {
-      markerText = dungeonEncounters[segment.encounterId];
+      markerText = dungeonEncounters[segment.encounterId] ?? 'Boss';
     }
 
     videoMarkers.push({
