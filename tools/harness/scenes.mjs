@@ -2941,34 +2941,48 @@ scenes.push(
 // --- guild aura sounds ---------------------------------------------------------
 // The debuffs come from the seeded full logs; the rules are written through
 // the doc API, as an officer would.
-scenes.push({
-  name: 'plans-auras',
-  shows: 'Cooldown plans, Aura sounds: a few rules of a boss and the debuffs seen in its pulls',
-  steps: async (t) => {
-    const bosses = (await t.ipc({ action: 'planBosses' }))?.data?.bosses ?? [];
-    let boss = null;
-    let debuffs = [];
-    for (const b of bosses) {
-      const r = await t.ipc({ action: 'planDebuffs', encounterId: b.encounterId, difficultyId: b.difficultyId });
-      if ((r?.data?.debuffs?.length ?? 0) > debuffs.length) [boss, debuffs] = [b, r.data.debuffs];
-    }
-    if (!boss) throw new Error('harness: no boss with debuffs seen');
-    const id = String(boss.encounterId);
-    const doc = await t.ipc({ action: 'docGet', type: 'auras', id });
-    const rule = (d, extra) => ({ spellId: d.id, name: d.name, on: 'gain', unit: 'me', sound: 'Target -Toolkit', ...extra });
-    const r = await t.ipc({
-      action: 'docOps', type: 'auras', id, opId: `seed-${Date.now()}`, baseVersion: doc?.data?.version ?? 0,
-      ops: [
-        { op: 'set', path: ['rules', 'uharness0001'], value: rule(debuffs[0], {}) },
-        { op: 'set', path: ['rules', 'uharness0002'], value: rule(debuffs[1] ?? debuffs[0], { on: 'stack', unit: 'raid', who: ['healer', 'class:PALADIN'], diffs: [15, 16], sound: 'Ready Check' }) },
-      ],
-    });
-    if (!r?.ok) throw new Error(`harness: seeding the aura sounds failed: ${r?.error}`);
-    await openPlans(t, boss, 'auras');
-    await t.page.getByRole('list', { name: 'Debuffs from our pulls' }).waitFor({ timeout: 20000 });
-    await t.settle(1500);
+async function openAuras(t) {
+  const bosses = (await t.ipc({ action: 'planBosses' }))?.data?.bosses ?? [];
+  let boss = null;
+  let debuffs = [];
+  for (const b of bosses) {
+    const r = await t.ipc({ action: 'planDebuffs', encounterId: b.encounterId, difficultyId: b.difficultyId });
+    if ((r?.data?.debuffs?.length ?? 0) > debuffs.length) [boss, debuffs] = [b, r.data.debuffs];
+  }
+  if (!boss) throw new Error('harness: no boss with debuffs seen');
+  const id = String(boss.encounterId);
+  const doc = await t.ipc({ action: 'docGet', type: 'auras', id });
+  const rule = (d, extra) => ({ spellId: d.id, name: d.name, on: 'gain', unit: 'me', sound: 'Target -Toolkit', ...extra });
+  const r = await t.ipc({
+    action: 'docOps', type: 'auras', id, opId: `seed-${Date.now()}`, baseVersion: doc?.data?.version ?? 0,
+    ops: [
+      { op: 'set', path: ['rules', 'uharness0001'], value: rule(debuffs[0], {}) },
+      { op: 'set', path: ['rules', 'uharness0002'], value: rule(debuffs[1] ?? debuffs[0], { on: 'stack', unit: 'raid', who: ['healer', 'class:PALADIN'], diffs: [15, 16], sound: 'Ready Check' }) },
+    ],
+  });
+  if (!r?.ok) throw new Error(`harness: seeding the aura sounds failed: ${r?.error}`);
+  await openPlans(t, boss, 'auras');
+  await t.page.getByRole('list', { name: 'Debuffs from our pulls' }).waitFor({ timeout: 20000 });
+  await t.settle(1500);
+}
+
+scenes.push(
+  {
+    name: 'plans-auras',
+    shows: 'Cooldown plans, Aura sounds: a few rules of a boss and the debuffs seen in its pulls',
+    steps: openAuras,
   },
-});
+  {
+    name: 'plans-auras-picker',
+    shows: 'Aura sounds with the sound picker of the second rule open',
+    steps: async (t) => {
+      await openAuras(t);
+      await t.page.getByRole('button', { name: 'Sound: Target -Toolkit' }).click();
+      await t.page.getByRole('dialog', { name: 'Pick a sound' }).waitFor();
+      await t.settle(600);
+    },
+  },
+);
 
 // --- wave 2b: grid ------------------------------------------------------------
 // The grid and the roster dialog. The seeded plan has a tank and two healers;
