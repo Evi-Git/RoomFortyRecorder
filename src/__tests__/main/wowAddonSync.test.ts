@@ -540,7 +540,11 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     mockSignInState = 'offline';
     expect((await sync.refreshEnvironment()).state).toBe('waiting');
     mockSignInState = 'connected';
-    expect((await sync.refreshEnvironment()).state).toBe('synced');
+    expect(await sync.refreshEnvironment()).toMatchObject({
+      state: 'synced',
+      planCount: 1,
+      syncedPlanIds: ['3001-16-2026-12-15'],
+    });
   });
 
   test.each(['connecting', 'offline'] as const)(

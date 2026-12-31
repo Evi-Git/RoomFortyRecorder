@@ -1059,6 +1059,8 @@ export default class WowAddonSync {
       nextState = 'synced';
     }
 
+    // Back from "waiting": the plans on disk are the last ones written.
+    const back = this.status.state === 'waiting' && nextState === 'synced';
     return this.updateStatus({
       state: nextState,
       autoSync,
@@ -1075,11 +1077,15 @@ export default class WowAddonSync {
       bundleHash: dataHash,
       syncedPlanIds:
         nextState === 'synced' || nextState === 'syncing'
-          ? this.status.syncedPlanIds
+          ? back
+            ? this.lastPlans.ids
+            : this.status.syncedPlanIds
           : [],
       planCount:
         nextState === 'synced' || nextState === 'syncing'
-          ? this.status.planCount
+          ? back
+            ? this.lastPlans.count
+            : this.status.planCount
           : 0,
       accountsCount: this.svLocations.length,
       error: resolved.dir ? this.status.error : null,
