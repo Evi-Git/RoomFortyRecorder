@@ -39,9 +39,12 @@ const OTHER_REPORT = 'Try another Raidbots Droptimizer: its link, or its saved d
 const OLD_SIMC = "SimulationCraft knows none or too few of the report's items: it is older than the items. Update it, then run this again.";
 /** What to do when SimC itself fails, by SimRunError code. */
 const NEXT = {
-  'no-simc': 'Check in Windows Security that simc.exe is not blocked, then run this again.',
+  'no-simc': 'If GUILD_CLOUD_SIMC_PATH does not end in simc.exe, set it to that file. If it does, check in Windows Security that it is not blocked. Then run this again.',
   timeout: 'Set GUILD_CLOUD_SIMC_PATH to simc.exe, not SimulationCraft.exe (the window program), then run this again.',
 };
+
+const SLOW = 'This report is too big for the time limit: raise GUILD_CLOUD_SIMC_TIMEOUT_MINUTES in .env, or use a report with fewer items.';
+const SILENT = 'Run vc_redist.x64.exe from the SimulationCraft folder once, then run this again. If that changes nothing, download SimulationCraft again.';
 
 /** Why it failed, ending in the one thing to do next. */
 const explain = (error, comparing) => {
@@ -49,7 +52,8 @@ const explain = (error, comparing) => {
   const text = String(error.message).replace(/\.$/, '');
   if (error instanceof SimRunError) {
     const code = error.exitCode === null || error.exitCode === undefined ? '' : ` (exit code ${error.exitCode})`;
-    return `${text}${code}. ${NEXT[error.code] ?? AGAIN}`;
+    if (comparing && error.code === 'timeout') return `${text}. ${SLOW}`;
+    return `${text}${code}. ${NEXT[error.code] ?? (/no result/.test(text) ? SILENT : AGAIN)}`;
   }
   return `${text}. ${comparing ? OTHER_REPORT : AGAIN}`;
 };

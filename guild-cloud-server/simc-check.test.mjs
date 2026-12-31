@@ -145,7 +145,8 @@ test('every failure says one next step, with the exit code of a crash', async ()
   await ends([], { env: {} }, /is not set.*Set it to the full path of simc\.exe/);
   await ends([], { env: { GUILD_CLOUD_SIMC_PATH: '/no/simc' } }, /not a file.*Set it to the full path/);
   await ends([], { env: { GUILD_CLOUD_SIMC_PATH: path.dirname(w.fake.path) } }, /is a folder.*Pick simc\.exe inside it/);
-  await ends([], { command: ['/no/simc'] }, /could not start.*Windows Security/);
+  await ends([], { command: ['/no/simc'] }, /could not start.*does not end in simc\.exe.*Windows Security/);
+  await ends([], { command: [process.execPath, '-e', 'process.exit(53)'] }, /no result \(exit code 53\)\. Run vc_redist\.x64\.exe/);
   w.fake.mode({ crash: true });
   await ends([], {}, /Something broke \(exit code 1\)\. Download SimulationCraft again/);
   await ends([os.tmpdir()], {}, /That is a folder.*Try another Raidbots Droptimizer/);
@@ -158,6 +159,14 @@ test('the short test says it is starting and gives up, naming the program to use
   assert.equal(await main([], { ...w.options, testLimitMs: 300 }), 1);
   assert.match(w.lines[0], /^Starting SimulationCraft/);
   assert.match(w.lines.at(-1), /took too long\. .*simc\.exe, not SimulationCraft\.exe/);
+});
+
+test('a comparison that runs out of time is a report too big, not a wrong program', async () => {
+  const w = world();
+  w.fake.mode({ hang: true });
+  const env = { ...w.options.env, GUILD_CLOUD_SIMC_TIMEOUT_MINUTES: '0.005' };
+  assert.equal(await main([saved(report())], { ...w.options, env }), 1);
+  assert.match(w.lines.at(-1), /took too long\. This report is too big for the time limit/);
 });
 
 test('a SimC that knows none of the items says to update it', async () => {
