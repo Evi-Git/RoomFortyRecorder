@@ -13,6 +13,7 @@ import { cn } from '../components/utils';
 import { usePlanEditor } from './editor';
 import GlowGrid from './GlowGrid';
 import ItemPicker from './ItemPicker';
+import { BUILTIN_SOUNDS } from './sounds';
 import { useItem } from './itemInfo';
 import {
   DisplayType,
@@ -62,13 +63,6 @@ const STYLE_LABEL: Record<DisplayType, string> = {
   circle: 'Circle',
 };
 
-/** Every client has these (the addon's Theme.lua BUILTIN_SOUNDS). */
-const BUILTIN_SOUNDS = [
-  'Raid Warning',
-  'Ready Check',
-  'Alarm Clock',
-  'PvP Queue Ready',
-];
 const NO_SOUND = 'None';
 
 /** The game's own class colors: these are stored in the plan, not drawn by theme. */
@@ -96,7 +90,7 @@ const toHex = (c: Color) =>
  * A box over a shared value. Empty + "Mixed" when the lines differ. Leaving it
  * untouched sends nothing; emptying one shared value clears the field.
  */
-const TextBox = ({
+export const TextBox = ({
   id,
   shared,
   onCommit,

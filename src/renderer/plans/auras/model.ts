@@ -1,0 +1,218 @@
+// [RoomFortyRecorder] Guild aura sounds: the `auras` shared document (one per
+// boss, or `always`), its ops and the debuff list behind "Add". The server's
+// rules are in docs/AuraRules.md.
+import type { CollabOp, NoteWho } from '../model';
+import { planText } from '../planItems';
+import { BUILTIN_SOUNDS } from '../sounds';
+import { TOOLKIT_SOUNDS } from '../toolkitSounds';
+import { ALERT_FILES, VOICE_CLIPS } from './toolkitClips';
+
+export const AURA_TYPE = 'auras';
+export const ALWAYS = 'always';
+export const DIFFS = [14, 15, 16, 17] as const;
+export const DIFF_LABEL: Record<number, string> = {
+  14: 'Normal',
+  15: 'Heroic',
+  16: 'Mythic',
+  17: 'LFR',
+};
+export const LIMITS = { rules: 60, name: 80, sound: 100, who: 10 };
+
+/** The values a newer server may add are kept and shown as they are. */
+export type AuraRule = {
+  spellId: number;
+  name: string;
+  on: string;
+  unit: string;
+  sound: string;
+  who?: NoteWho[];
+  diffs?: number[];
+  every?: number;
+  off?: boolean;
+};
+
+export type AuraData = { rules: Record<string, AuraRule> };
+export const EMPTY_AURAS: AuraData = { rules: {} };
+
+export const UNIT_LABEL: Record<string, string> = {
+  me: 'On me',
+  cotank: 'On my co-tank',
+  raid: 'On anyone in the raid',
+  boss: 'On the boss',
+};
+
+export const ON_LABEL: Record<string, string> = {
+  gain: 'When it lands',
+  stack: 'When it gains a stack',
+  fade: 'When it ends',
+};
+
+/** What may not work as people think (docs/AuraRules.md). */
+export const ruleWarnings = (rule: AuraRule): string[] => {
+  const out: string[] = [];
+  // The game's aura sounds take a file: of its own sounds only Raid Warning
+  // has one, and an unknown name plays the raider's warning sound.
+  if (!soundFile(rule.sound) && BUILTIN_SOUNDS.includes(rule.sound)) {
+    if (rule.sound !== 'Raid Warning')
+      out.push(
+        "The game can't use this sound here: raiders hear their warning sound.",
+      );
+  } else if (!soundFile(rule.sound))
+    out.push(
+      "Not a Toolkit sound: raiders who don't have it hear their warning sound.",
+    );
+  if (rule.on === 'stack') out.push('Plays on every stack added.');
+  if (rule.unit === 'raid')
+    out.push('Anyone in the raid: this can play often.');
+  if (rule.unit === 'cotank') out.push('Only tanks have a co-tank to hear it.');
+  return out;
+};
+
+// ---- Sounds ---------------------------------------------------------------------
+
+const VOICE = ' -Toolkit voice';
+
+export const VOICE_SOUNDS: readonly string[] = VOICE_CLIPS.map(
+  (c) => `${c[0]}${VOICE}`,
+);
+
+/** A sound of the guild's own pick that needs no voice clip. */
+export const DEFAULT_SOUND = 'Target -Toolkit';
+
+const plain = (name: string) =>
+  name.replace(/\|c[0-9a-f]{8}|\|r/gi, '').toLowerCase();
+
+const FILES = new Map<string, string>([
+  ...TOOLKIT_SOUNDS.map((n, i) => [plain(n), ALERT_FILES[i]] as const),
+  ...VOICE_CLIPS.map((c) => [plain(`${c[0]}${VOICE}`), c[1]] as const),
+]);
+
+/** The sound pack file behind a name; null for a game or SharedMedia sound. */
+export const soundFile = (name: string) => FILES.get(plain(name)) ?? null;
+
+export const soundNames = (rules: AuraData['rules']): string[] => {
+  // Of the game's own sounds only Raid Warning works here (ruleWarnings).
+  const known = new Set(['Raid Warning', ...TOOLKIT_SOUNDS, ...VOICE_SOUNDS]);
+  const own = Object.values(rules)
+    .map((r) => r.sound)
+    .filter((n) => !known.has(n));
+  return [
+    'Raid Warning',
+    ...TOOLKIT_SOUNDS,
+    ...VOICE_SOUNDS,
+    ...[...new Set(own)].sort((a, b) => a.localeCompare(b)),
+  ];
+};
+
+/** The voice clip that says the debuff's name, else the default sound. */
+export const soundFor = (debuffName: string) => {
+  const key = debuffName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const clip = key && VOICE_CLIPS.find((c) => c.slice(2).includes(key));
+  return clip ? `${clip[0]}${VOICE}` : DEFAULT_SOUND;
+};
+
+// ---- Ops ------------------------------------------------------------------------
+
+export const newRuleId = () =>
+  `u${Array.from({ length: 10 }, () => Math.floor(Math.random() * 36).toString(36)).join('')}`;
+
+export const ruleName = (name: string, spellId: number) =>
+  planText(name).slice(0, LIMITS.name).trim() || `Spell ${spellId}`;
+
+/** A new rule: on me, when it lands, everyone, every difficulty. */
+export const newRule = (spellId: number, name: string): AuraRule => ({
+  spellId,
+  name: ruleName(name, spellId),
+  on: 'gain',
+  unit: 'me',
+  sound: soundFor(name),
+});
+
+export const addRule = (id: string, rule: AuraRule): CollabOp[] => [
+  { op: 'set', path: ['rules', id], value: rule },
+];
+
+export const removeRule = (id: string): CollabOp[] => [
+  { op: 'del', path: ['rules', id] },
+];
+
+/** One field; `undefined` takes an optional one away. */
+export const setRuleField = <F extends keyof AuraRule>(
+  id: string,
+  field: F,
+  value: AuraRule[F] | undefined,
+): CollabOp[] => [
+  value === undefined
+    ? { op: 'del', path: ['rules', id, field] }
+    : { op: 'set', path: ['rules', id, field], value },
+];
+
+/** By debuff name, so a change never moves a rule around. */
+export const sortedRules = (rules: AuraData['rules']): [string, AuraRule][] =>
+  Object.entries(rules).sort(
+    ([a, x], [b, y]) =>
+      String(x.name).localeCompare(String(y.name)) || a.localeCompare(b),
+  );
+
+// ---- Debuffs seen in our pulls ----------------------------------------------------
+
+/** One debuff of `GET plans/debuffs` (docs/PullDesk.md). */
+export type Debuff = {
+  id: number;
+  name: string;
+  pulls: number;
+  people: number;
+  seconds: number;
+  typical: number;
+  stacks: number;
+};
+
+/** Several difficulties' lists as one, the spells seen in most pulls first. */
+export const mergeDebuffs = (lists: Debuff[][]): Debuff[] => {
+  const spells = new Map<number, Debuff & { timed: number }>();
+  for (const d of lists.flat()) {
+    const timed = d.typical > 0 ? d.pulls : 0;
+    const have = spells.get(d.id);
+    if (!have) {
+      spells.set(d.id, { ...d, timed });
+      continue;
+    }
+    const total = have.timed + timed;
+    if (total)
+      have.typical =
+        Math.round(
+          ((have.typical * have.timed + d.typical * timed) / total) * 10,
+        ) / 10;
+    have.timed = total;
+    have.pulls += d.pulls;
+    have.people = Math.max(have.people, d.people);
+    have.seconds = Math.max(have.seconds, d.seconds);
+    have.stacks = Math.max(have.stacks, d.stacks);
+  }
+  return [...spells.values()]
+    .map(
+      (d): Debuff => ({
+        id: d.id,
+        name: d.name,
+        pulls: d.pulls,
+        people: d.people,
+        seconds: d.seconds,
+        typical: d.typical,
+        stacks: d.stacks,
+      }),
+    )
+    .sort((a, b) => b.pulls - a.pulls || b.people - a.people || a.id - b.id);
+};
+
+export const debuffFacts = (d: Debuff) => {
+  const some = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const seconds = d.typical || d.seconds;
+  return [
+    some(d.pulls, 'pull'),
+    `${d.people} ${d.people === 1 ? 'person' : 'people'}`,
+    seconds ? `${seconds} s` : '',
+    d.stacks > 1 ? `${d.stacks} stacks` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+};
