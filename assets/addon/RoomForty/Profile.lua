@@ -90,6 +90,8 @@ Profile.DEFAULTS = {
   ["auras.defensivesGrow"] = "RIGHT",
   ["auras.defensivesSpacing"] = 4,
   ["auras.defensivesTextSize"] = 14,
+  ["auras.guildSounds"] = true,
+  ["auras.mutedSounds"] = "", -- rule ids with commas between
 
   -- Boss timers (RoomForty_Timers)
   ["timers.estimates"] = true,
@@ -302,8 +304,8 @@ Profile.PAGES = {
       } },
     } },
 
-  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen. Off by default: BigWigs or NSRT can show the same debuffs.",
-    master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, and defensives on you." },
+  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen, and the guild's debuff sounds. Off by default: BigWigs or NSRT can show the same debuffs.",
+    master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, defensives on you, and the guild's sounds." },
     groups = {
       { "Where and how", {
         { key = "auras.where", label = "Show them in", kind = "select", options = { { "raid", "Raids" }, { "instances", "Dungeons and raids" }, { "everywhere", "Everywhere" } }, desc = "" },
@@ -341,6 +343,9 @@ Profile.PAGES = {
         { key = "auras.defensivesMax", label = "Defensives: at most of each kind", kind = "slider", min = 1, max = 10, step = 1, desc = "" },
         { key = "auras.defensivesSpacing", label = "Defensives: space between", kind = "slider", min = 0, max = 20, step = 1, desc = "" },
         { key = "auras.defensivesTextSize", label = "Defensives: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
+      } },
+      { "Sounds", {
+        { key = "auras.guildSounds", label = "Guild sounds", kind = "toggle", desc = "The game plays a sound for the boss debuffs the officers picked. Mute single ones below." },
       } },
     } },
 

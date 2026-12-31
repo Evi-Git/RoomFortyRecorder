@@ -83,6 +83,9 @@ loadAddonFile("assets/addon/RoomForty_QoL/CombatLog.lua")
 loadAddonFile("assets/addon/RoomForty_Auras/Core.lua")
 loadAddonFile("assets/addon/RoomForty_Auras/Units.lua")
 loadAddonFile("assets/addon/RoomForty_Auras/Display.lua")
+loadAddonFile("assets/addon/RoomForty_Auras/Rules.lua")
+loadAddonFile("assets/addon/RoomForty_Auras/Sounds.lua")
+loadAddonFile("assets/addon/RoomForty_Auras/SoundsPage.lua")
 loadAddonFile("assets/addon/RoomForty_Auras/Sample.lua")
 
 local RF = _G.RoomForty
@@ -575,6 +578,9 @@ function t.mocked(fn)
   loadAddonFile("assets/addon/RoomForty_Auras/Core.lua")
   loadAddonFile("assets/addon/RoomForty_Auras/Units.lua")
   loadAddonFile("assets/addon/RoomForty_Auras/Display.lua")
+  loadAddonFile("assets/addon/RoomForty_Auras/Rules.lua")
+  loadAddonFile("assets/addon/RoomForty_Auras/Sounds.lua")
+  loadAddonFile("assets/addon/RoomForty_Auras/SoundsPage.lua")
   loadAddonFile("assets/addon/RoomForty_Auras/Sample.lua")
 
   local MRF = _G.RoomForty

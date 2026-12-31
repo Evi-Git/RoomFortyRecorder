@@ -733,8 +733,8 @@ local function paintProfiles(child)
   return card
 end
 
--- What a page draws itself, above its settings: `paint` returns the frame, sized;
--- `opened` runs when you come to the page.
+-- What a page draws itself, above its settings or with `below` after them: `paint`
+-- returns the frame, sized; `opened` runs when you come to the page.
 local CONTENT = {
   overview = { paint = paintOverview },
   reminders = { paint = paintReminders },
@@ -743,6 +743,10 @@ local CONTENT = {
     opened = function() RF.ReadyCheck.OnPageOpened() end,
   },
   profiles = { paint = paintProfiles },
+  auras = { below = true, paint = function(child)
+    local list = RF.Auras and RF.Auras.SoundsPage
+    return list and list.Paint(child, CONTENT_W)
+  end },
 }
 
 -- A line above the settings, when there is something to say about the page.
@@ -829,15 +833,18 @@ local function renderContent()
   paintPageHeader(page, count, mine)
 
   local y = -14
+  local function paintContent()
+    local content = CONTENT[page.id]
+    local frame = content.paint(child)
+    if not frame then return end
+    ui.content[page.id] = frame
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", child, "TOPLEFT", 0, y)
+    frame:Show()
+    y = y - frame:GetHeight() - 14
+  end
   if page then
-    if CONTENT[page.id] then
-      local frame = CONTENT[page.id].paint(child)
-      ui.content[page.id] = frame
-      frame:ClearAllPoints()
-      frame:SetPoint("TOPLEFT", child, "TOPLEFT", 0, y)
-      frame:Show()
-      y = y - frame:GetHeight() - 14
-    end
+    if CONTENT[page.id] and not CONTENT[page.id].below then paintContent() end
     local x = 0
     for _, entry in ipairs(page.actions or {}) do
       local btn = actionButton(child, entry[1])
@@ -892,6 +899,7 @@ local function renderContent()
     group.box:SetSize(CONTENT_W, top - y)
     y = y - 16
   end
+  if page and CONTENT[page.id] and CONTENT[page.id].below then paintContent() end
 
   child:SetHeight(math.max(1, 4 - y))
   ui.frame.scrollWrap.UpdateScrollRange()

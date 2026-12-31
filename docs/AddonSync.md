@@ -812,6 +812,15 @@ by default (`modules.Auras.enabled`). It shows debuffs on me, debuffs on my co-t
 auras; the addon reads none. Their buttons are locked while auras are secret, so a
 changed look is applied when the lock lifts.
 
+**Guild sounds** (`Sounds.lua`, `auras.guildSounds`, on by default, only with the module
+on) come from `RoomForty_Data.auraRules`: one exact spell on me, my co-tank, anyone in
+the raid or a boss. The addon registers them with `C_UnitAuras.AddAuraSound` and the
+game plays them; the addon never reads the aura. Every boss's rules are registered at
+once. A rule with `diffs` needs that raid difficulty; one without also plays outside a
+raid. Nothing is added or removed during an encounter or while auras are secret; it
+waits for the restriction to end. At most 200 registrations (on me, then co-tank, boss,
+raid). Raiders mute single rules on the `/tk` Auras page (`auras.mutedSounds`).
+
 ## Timer lengths
 
 Shapes: `tools/addon/timer-lengths.contract.{sv.lua,json}`.

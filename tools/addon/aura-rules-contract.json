@@ -1,0 +1,101 @@
+{
+  "_comment": "Guild aura sound rules: the `auras` shared document and `auraRules` in the addon bundle and Data.lua (docs/AuraRules.md). Read by the server and addon tests; made-up names only.",
+  "docIds": {
+    "valid": ["always", "1", "3009", "99999999"],
+    "invalid": ["0", "03009", "100000000", "3009-16", "sometimes"]
+  },
+  "ruleIds": {
+    "valid": ["uabc123", "u01234567890123456789"],
+    "invalid": ["uabc12", "u012345678901234567890", "xabc1234", "uABC1234", "uabc-123"]
+  },
+  "limits": { "rulesPerDoc": 60, "name": 80, "sound": 100, "who": 10, "every": [0, 5], "spellId": [1, 9999999] },
+  "on": ["gain", "stack", "fade"],
+  "unit": ["me", "cotank", "raid", "boss"],
+  "diffs": [14, 15, 16, 17],
+  "optional": ["who", "diffs", "every", "off"],
+  "valid": [
+    { "why": "only the required fields", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "added stacks on the other tank", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "stack", "unit": "cotank", "sound": "Raid Warning" } },
+    { "why": "fades from anyone in the raid", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "fade", "unit": "raid", "sound": "Raid Warning" } },
+    { "why": "on the boss", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "boss", "sound": "Raid Warning" } },
+    { "why": "lowest and highest spell id", "rule": { "spellId": 9999999, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "longest name and sound", "rule": { "spellId": 900101, "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn", "on": "gain", "unit": "me", "sound": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss" } },
+    { "why": "a sound name with a color code", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "|cFF4BAAC8Clear|r" } },
+    { "why": "one group", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": ["tank"] } },
+    { "why": "several groups, a class and a spec", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": ["healer", "melee", "g2", "class:PALADIN", "spec:105"] } },
+    { "why": "ten groups", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "tank", "healer"] } },
+    { "why": "some difficulties", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "diffs": [15, 16] } },
+    { "why": "all difficulties", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "diffs": [14, 15, 16, 17] } },
+    { "why": "no limit between plays", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "every": 0 } },
+    { "why": "the longest limit between plays", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "every": 5 } },
+    { "why": "part of a second", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "every": 1.5 } },
+    { "why": "turned off", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "off": true } },
+    { "why": "turned back on", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "off": false } }
+  ],
+  "invalid": [
+    { "why": "no spell id", "rule": { "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "no name", "rule": { "spellId": 900101, "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "no trigger", "rule": { "spellId": 900101, "name": "Synthetic Brand", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "no unit", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "sound": "Raid Warning" } },
+    { "why": "no sound", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me" } },
+    { "why": "a field that does not exist", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "volume": 1 } },
+    { "why": "spell id 0", "rule": { "spellId": 0, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "spell id too high", "rule": { "spellId": 10000000, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "spell id as text", "rule": { "spellId": "900101", "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "empty name", "rule": { "spellId": 900101, "name": "", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "name too long", "rule": { "spellId": 900101, "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "name with a line break", "rule": { "spellId": 900101, "name": "two\nlines", "on": "gain", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "unknown trigger", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "apply", "unit": "me", "sound": "Raid Warning" } },
+    { "why": "unknown unit", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "target", "sound": "Raid Warning" } },
+    { "why": "empty sound", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "" } },
+    { "why": "sound too long", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss" } },
+    { "why": "sound with a control character", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid\u0007" } },
+    { "why": "nobody in who (leave it out instead)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": [] } },
+    { "why": "eleven groups", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": ["g1", "g2", "g3", "g4", "g5", "g6", "g7", "g8", "tank", "healer", "dps"] } },
+    { "why": "who is not a list", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": "tank" } },
+    { "why": "a plan row in who", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": ["row:rabc1234"] } },
+    { "why": "unknown group", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": ["g9"] } },
+    { "why": "no difficulty (leave it out instead)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "diffs": [] } },
+    { "why": "a difficulty twice", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "diffs": [16, 16] } },
+    { "why": "unknown difficulty", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "diffs": [23] } },
+    { "why": "difficulty as text", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "diffs": ["16"] } },
+    { "why": "negative limit", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "every": -1 } },
+    { "why": "limit over 5 seconds", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "every": 5.5 } },
+    { "why": "limit as text", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "every": "1" } },
+    { "why": "off is not true or false", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "off": 1 } }
+  ],
+  "sample": {
+    "_comment": "Stored documents, and the auraRules they give: rules sorted by id, off rules and empty documents left out, `off` never sent.",
+    "docs": {
+      "3009": {
+        "rules": {
+          "uzzz999999": { "spellId": 900103, "name": "Synthetic Mark", "on": "fade", "unit": "me", "sound": "Clear", "off": false },
+          "umid000001": { "spellId": 900102, "name": "Synthetic Ward", "on": "gain", "unit": "boss", "sound": "Alarm", "off": true },
+          "uaaa000001": { "spellId": 900101, "name": "Synthetic Brand", "on": "stack", "unit": "cotank", "sound": "Raid Warning", "who": ["tank"], "diffs": [15, 16], "every": 2 }
+        }
+      },
+      "3010": {
+        "rules": {
+          "uoff000001": { "spellId": 900104, "name": "Synthetic Chill", "on": "gain", "unit": "raid", "sound": "Alarm", "off": true }
+        }
+      },
+      "3011": {
+        "rules": {}
+      },
+      "always": {
+        "rules": {
+          "ubloodlust": { "spellId": 900201, "name": "Synthetic Fury", "on": "gain", "unit": "me", "sound": "Clear" }
+        }
+      }
+    },
+    "auraRules": {
+      "3009": [
+        { "id": "uaaa000001", "spellId": 900101, "name": "Synthetic Brand", "on": "stack", "unit": "cotank", "sound": "Raid Warning", "who": ["tank"], "diffs": [15, 16], "every": 2 },
+        { "id": "uzzz999999", "spellId": 900103, "name": "Synthetic Mark", "on": "fade", "unit": "me", "sound": "Clear" }
+      ],
+      "always": [
+        { "id": "ubloodlust", "spellId": 900201, "name": "Synthetic Fury", "on": "gain", "unit": "me", "sound": "Clear" }
+      ]
+    }
+  }
+}
