@@ -107,6 +107,7 @@ export const runSimc = async ({
     let out = '';
     let err = '';
     let why = null;
+    let exitCode = null;
     await new Promise((resolve, reject) => {
       const env = Object.fromEntries(CHILD_ENV.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
       let child;
@@ -163,7 +164,10 @@ export const runSimc = async ({
         err = (err + chunk).slice(-TAIL_CHARS);
       });
       child.on('error', (error) => done(new SimRunError('no-simc', `SimC could not start (${error.code ?? error.message})`)));
-      child.on('close', () => done());
+      child.on('close', (code) => {
+        exitCode = code;
+        done();
+      });
     });
     if (why === 'stopped') throw new SimRunError('stopped', 'The sim was stopped');
     if (why === 'timeout') throw new SimRunError('timeout', 'The sim took too long');
@@ -175,7 +179,7 @@ export const runSimc = async ({
     const item = /Error: Profileset '([^'\n]+)'/.exec(text);
     if (item) throw new SimRunError('item', `SimC could not load an item row (${item[1]})`, item[1]);
     const last = (err.trim() || out.trim()).split('\n').pop()?.slice(0, 300);
-    throw new SimRunError('failed', last ? `SimC stopped: ${last}` : 'SimC gave no result');
+    throw Object.assign(new SimRunError('failed', last ? `SimC stopped: ${last}` : 'SimC gave no result'), { exitCode });
   } finally {
     await fsp.rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
   }

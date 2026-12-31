@@ -64,6 +64,8 @@ simc-input.mjs
 simc-record.mjs
 simc-runner.mjs
 simc-queue.mjs
+simc-check.mjs
+env-file.mjs
 loot-ledger.mjs
 loot-overview.mjs
 addon-sync.mjs

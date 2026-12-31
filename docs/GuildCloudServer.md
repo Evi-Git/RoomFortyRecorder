@@ -692,19 +692,79 @@ for a real backup system.
 
 ## Our own sims (SimulationCraft)
 
-Optional. The server can run SimulationCraft on this PC for the Loot page
-([Loot.md](Loot.md) "Our own sims"). Set in `.env`, then restart:
+Optional. The server can run SimulationCraft ("SimC") on this PC for the Loot
+page ([Loot.md](Loot.md) "Our own sims"). SimC is a separate program; the server
+only starts it. It needs the armory keys (`GUILD_CLOUD_BLIZZARD_*`), which are
+used for the gear only while SimC's path is set.
+
+### Install on Windows
+
+1. Open the official download page,
+   <https://www.simulationcraft.org/download.html>, and get the newest Windows
+   **win64 archive** (not the installer). Don't take SimC from anywhere else.
+2. Unpack it (7-Zip, or "Extract all" on Windows 11) into a folder of its own,
+   one per version, for example `C:\RoomForty\simc\1210-01\`. Keep it outside
+   the server folder. The server runs it with full rights, so let only
+   administrators and SYSTEM change it; in an administrator PowerShell, once:
+
+   ```
+   icacls "C:\RoomForty\simc" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX'
+   ```
+
+3. In that folder, Shift + right-click `simc.exe` (the command-line program,
+   not the window `SimulationCraft.exe`), choose "Copy as path" and paste it
+   into the server's `.env`. The quotes are fine:
+
+   ```
+   GUILD_CLOUD_SIMC_PATH=C:\RoomForty\simc\1210-01\simc.exe
+   ```
+
+4. Restart the server.
+5. Open the command prompt **as administrator** (`.env` may be readable only to
+   administrators), go to the server folder and run the check:
+
+   ```
+   node simc-check.mjs
+   ```
+
+   It says whether SimC starts, its version and game version, how many threads a
+   sim uses, and about how long a whole raid takes for one character. If it
+   gives no result, run `vc_redist.x64.exe` from the SimC folder once.
+
+To see how close we are to Raidbots, give it a Droptimizer report (its link, or
+a saved `data.json`):
 
 ```
-GUILD_CLOUD_SIMC_PATH=C:\RoomForty\simc\simc.exe
+node simc-check.mjs https://www.raidbots.com/simbot/report/<id>
 ```
 
-SimC is a separate program; the server only starts it. It runs at the lowest
-priority on at most half the cores (`GUILD_CLOUD_SIMC_THREADS` for fewer),
-never around raid time, and one character is stopped after 30 minutes
-(`GUILD_CLOUD_SIMC_TIMEOUT_MINUTES`). Armory keys (`GUILD_CLOUD_BLIZZARD_*`)
-are needed for the gear; it is read only while the path is set. The updater's
-flush stops a running sim, which runs again afterwards.
+It sims the same gear and rows here and lists each gain next to Raidbots', and
+whether the two agree within their errors. Only numbers are read from the
+report. A whole report takes about as long as a character's sim, so don't run it
+during a raid: unlike the server, the check doesn't stop for one.
+
+### A new patch, updating, going back
+
+SimC only knows the game it was built for. After a patch, download the new
+version into a new folder, change `GUILD_CLOUD_SIMC_PATH`, restart and run the
+check: the game version it prints should be the live one. If something is wrong,
+point the path back at the old folder and restart. Delete old folders when the
+new one has worked for a while.
+
+### What it costs
+
+Time on this PC only. It runs at the lowest priority on at most half the cores
+(`GUILD_CLOUD_SIMC_THREADS` for fewer) and never around raid time. One character
+with about 50 drops is roughly 10 minutes of one thread's work, so a few minutes
+on several; the check gives the figure for this PC. A character is stopped after
+30 minutes (`GUILD_CLOUD_SIMC_TIMEOUT_MINUTES`). The updater stops a running
+sim, which runs again afterwards.
+
+### Switching it off
+
+Remove `GUILD_CLOUD_SIMC_PATH` (or put `#` in front) and restart: sims are off
+and hidden, and the sims already stored stay. To stop only the weekly run, turn
+it off in the Loot settings. The SimC folder can then be deleted.
 
 ## Bug button
 
