@@ -421,6 +421,44 @@ export type LootTable = {
   builtAt: number;
 };
 
+// ---- Our own sims (simc-queue.mjs) ----------------------------------------------------
+
+export type SimJob = {
+  id: string;
+  cid: string;
+  content: LootContent;
+  specId: number;
+  reason: 'person' | 'weekly';
+};
+
+/** GET /loot/simc. `available: false`: SimC isn't set up on the server. */
+export type SimQueueAnswer =
+  | { available: false }
+  | {
+      available: true;
+      running: (SimJob & { stage: number; stages: number }) | null;
+      queue: SimJob[];
+      blocked: {
+        why: string;
+        until: number | null;
+        /** 'raid', 'pull', 'restart', 'busy' or 'calendar'. */
+        kind: string;
+      } | null;
+      failed: {
+        id: string;
+        cid: string;
+        content: LootContent;
+        message: string;
+      }[];
+    };
+
+/** POST /loot/simc: what was queued, kept (a pasted sim stays) and left out. */
+export type SimStartAnswer = {
+  queued: string[];
+  kept: string[];
+  skipped: { cid: string; message: string }[];
+};
+
 // ---- Sims (loot-sims.mjs; Neon) --------------------------------------------------------
 
 export type SimLevel = { ilvl: number | null; gain: number; pct: number };
@@ -456,6 +494,8 @@ export type SimRecord = {
   specId: number;
   targets: SimTargets;
   source: 'raidbots' | 'qelive' | 'simc';
+  /** Our own sims: the SimulationCraft version. */
+  simcVersion?: string;
   reportId: string;
   /** Raw difficulty text from the source (`raid-voidforged-myth`, QE index). */
   rawDifficulty: string | null;
@@ -474,6 +514,8 @@ export type SimRecord = {
   enemyCount: number | null;
   /** Mean equipped item level at sim time (re-sim hint). */
   charIlvl: number | null;
+  /** Imports: how `charIlvl` counts two-handers (server). */
+  ilvlRule?: number;
   /** Raidbots smart-sim stage reached. */
   stage: number | null;
   /** itemId -> best row for that item. */

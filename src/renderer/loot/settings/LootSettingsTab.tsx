@@ -19,6 +19,7 @@ import { hint12 } from '../../calendar/schedule/logic';
 import { useCalendarConfig } from '../../calendar/useCalendar';
 import { useLootContext } from '../context';
 import SyncLine from '../SyncLine';
+import OwnSims from './OwnSims';
 import {
   CollabOp,
   CONTENT_LABEL,
@@ -309,6 +310,8 @@ const LootSettingsTab = () => {
           </SettingRow>
         ))}
       </SettingsSection>
+
+      <OwnSims />
 
       <SettingsSection title="Seasons & raids">
         <SettingRow

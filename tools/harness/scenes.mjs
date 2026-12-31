@@ -5557,6 +5557,99 @@ scenes.push({
   },
 });
 
+// Our own sims: the server here has no SimC, so the loot calls are answered.
+const simsScene = (name, shows, tab, after) => ({
+  name,
+  shows,
+  init: OWNER_AS_ODONKEY,
+  steps: async (t) => {
+    await seedRoster(t);
+    await seedLootSettings(t);
+    await openLoot(t, 'mine');
+    const team = (await t.ipc({ action: 'docGet', type: 'roster', id: 'team' })).data.data;
+    await t.page.evaluate(
+      ({ team, mine, other }) => {
+        const chars = Object.entries(team.chars).filter(([, c]) => c.status === 'main').slice(0, 8);
+        const cids = chars.map(([cid]) => cid);
+        const day = 86400000;
+        const sim = (cid, over) => ({
+          cid, key: `raid-myth.${team.chars[cid].spec}.st`, content: 'raid-myth', specId: team.chars[cid].spec,
+          targets: 'st', source: 'raidbots', simmedAt: Date.now() - 3 * day, charIlvl: 710, stage: null,
+          items: { 900001: { journalEncounterId: 1, encounterId: 1, instanceId: 1320, slot: 'trinket1', ilvl: 723, gain: 1520, pct: 1.4 } },
+          warnings: [], ...over,
+        });
+        const sims = {
+          [mine]: { own: sim(mine, { source: 'simc', simcVersion: '1100-01', simmedAt: Date.now() - day }) },
+          [other]: { pasted: sim(other, {}) },
+        };
+        sims[mine] = { [sims[mine].own.key]: sims[mine].own };
+        sims[other] = { [sims[other].pasted.key]: sims[other].pasted };
+        const drop = { id: 900001, name: 'Fixture Trinket', quality: 'EPIC', slot: 'TRINKET', icon: null, itemClass: 4, subclass: 0, mainStats: [] };
+        const boss = (journalId, label, items) => ({ journalId, encounterId: journalId, name: label, items });
+        const table = {
+          season: { id: 'sharness1', raids: [1320] },
+          raids: [{ id: 1320, name: 'Fixture Raid', bosses: [boss(1, 'First Boss', [drop]), boss(2, 'Second Boss', []), boss(3, 'Third Boss', [])] }],
+          pending: 0,
+          builtAt: Date.now(),
+        };
+        const overview = {
+          season: null, builtAt: Date.now(), bosses: [],
+          players: chars.map(([cid, c]) => ({
+            pid: c.player, name: c.name,
+            chars: [{ cid, name: c.name, realm: c.realm, class: c.class, spec: c.spec, status: 'main',
+              simAge: { 'raid-myth': Date.now() - 3 * day, 'raid-heroic': null, mplus: null },
+              rankedCount: 4, gotCount: 1, lootCount: 1, lootByKind: { bis: 1 }, bonusCount: 0, personalCount: 0, want: {} }],
+          })),
+        };
+        const job = (id, cid) => ({ id, cid, content: 'raid-myth', specId: team.chars[cid].spec, reason: 'person' });
+        const queue = {
+          available: true,
+          running: { ...job('jharness01', cids[1]), stage: 2, stages: 3 },
+          queue: [job('jharness02', cids[0]), job('jharness03', cids[5])],
+          blocked: null,
+          failed: [
+            { id: 'jharness11', cid: cids[6], content: 'raid-myth', message: 'Blizzard has no recent gear for this character. Log out in raid gear, then try again.' },
+            { id: 'jharness12', cid: cids[7], content: 'raid-myth', message: "The sim didn't finish, so nothing changed. The server log says why." },
+          ],
+        };
+        window.__harness.answer('pullDesk:loot', (args) => {
+          const { path } = args[0];
+          if (path.startsWith('/table')) return { ok: true, data: table };
+          if (path === '/sims') return { ok: true, data: { sims } };
+          if (path === '/overview') return { ok: true, data: overview };
+          if (path === '/simc') return { ok: true, data: queue };
+          return { ok: true, data: { season: 'sharness1', rows: [] } };
+        });
+      },
+      { team, mine: rosterCid(5), other: rosterCid(0) },
+    );
+    // A season edit asks for the table again; the tab switch asks for the rest.
+    await seedDoc(t, 'loot', 'settings', [
+      { op: 'set', path: ['seasons', 'sharness1'], value: { label: 'Harness season 2', startAt: Date.now() - 7 * 86400000, raids: [1320] } },
+      // A typed level beside the one from the pasted sim.
+      { op: 'set', path: ['simLevels', '1320'], value: { bosses: { 1: 730 } } },
+    ]);
+    await t.settle(1500);
+    const press = (label) =>
+      t.page.getByRole('button', { name: label, exact: true }).or(t.page.getByRole('tab', { name: label, exact: true })).first().click();
+    await press('Ledger');
+    await press(tab);
+    await t.settle(500);
+    await after?.(t, press);
+    await t.settle(800);
+  },
+});
+
+scenes.push(
+  simsScene('loot-sims-team', 'Team, By player: Sim the raid, the queue line, who was left out, Sim / Cancel per raider', 'Team', (t, press) => press('By player')),
+  simsScene('loot-sims-replace', 'Sim the raid asking before it replaces a pasted sim', 'Team', async (t, press) => {
+    await press('Sim the raid');
+    await t.page.getByRole('dialog').waitFor();
+  }),
+  simsScene('loot-sims-settings', 'Loot settings: weekly run and Mythic item levels', 'Loot settings'),
+  simsScene('loot-sims-mine', 'My wishlist: a sim of our own', 'My wishlist'),
+);
+
 // --- wave 7.3: shell & sidebar upload widget ---
 scenes.push(
   {

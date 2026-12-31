@@ -61,6 +61,7 @@ import {
   unmappedSimItems,
 } from './derive';
 import SyncLine from '../SyncLine';
+import { OMNIUM_NOTE, ownSimTitle, simSourceLabel } from '../sims/derive';
 import OldRanks from './OldRanks';
 import SimImportBox from './SimImportBox';
 import WishlistItemRow from './WishlistItemRow';
@@ -606,8 +607,13 @@ const MyWishlistTab = () => {
       {activeSim && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-panel-line bg-panel-deep px-4 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-medium text-foreground-lighter">
-              {activeSim.source === 'raidbots' ? 'Raidbots' : 'QE Live'} ·{' '}
+            <span
+              className="font-medium text-foreground-lighter"
+              title={
+                activeSim.source === 'simc' ? ownSimTitle(activeSim) : undefined
+              }
+            >
+              {simSourceLabel(activeSim.source)} ·{' '}
               {CONTENT_LABEL[activeSim.content]} (
               {TARGETS_LABEL[activeSim.targets]})
             </span>
@@ -624,7 +630,10 @@ const MyWishlistTab = () => {
                 Sim ilvl {activeSim.charIlvl}
               </span>
             )}
-            {activeSim.stage !== null && (
+            {activeSim.source === 'simc' && (
+              <span className="text-foreground">{OMNIUM_NOTE}</span>
+            )}
+            {activeSim.stage !== null && activeSim.source !== 'simc' && (
               <span className="text-foreground">Stage {activeSim.stage}</span>
             )}
             {resimHint && (
