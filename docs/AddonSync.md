@@ -58,6 +58,13 @@ has no plan this week. A pushed note has no `week`: it belongs to the week it wa
 sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
 
+At a ready check in a raid the raid leader's or an assistant's addon sends the
+loaded boss's plan if the raid hasn't had this revision, or again once when
+someone joined since. The leader's addon then sends this week's other plans of
+the instance's difficulty that are new or changed, one at a time. These carry
+`extra = true`: a receiver keeps its loaded boss and prints nothing unless it is
+that boss. A plan with no lines isn't sent this way.
+
 Cooldowns and notes may carry how they look and sound in game
 ([CooldownPlans.md](CooldownPlans.md), "How a line looks and sounds"). They
 reach `Data.lua` and `PLAN_PUSH` as stored; `schemaVersion` stays 1. A push
