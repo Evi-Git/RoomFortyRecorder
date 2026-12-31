@@ -42,7 +42,7 @@ const CASTER = [STAFF, DAGGER, SWORD1, WAND];
 // off-hand weapons, other off-hand items]. Class rules, not season data.
 const spec = (cls, name, armor, stat, main, off = [], held = []) => ({ cls, name, armor, stat, main, off, held });
 const dk = (name, main, off) => spec('deathknight', name, 4, 'str', main, off);
-const dh = (name, stat) => spec('demonhunter', name, 2, stat, DH_WEAPONS, DH_WEAPONS);
+const dh = (name, stat, weapons = DH_WEAPONS) => spec('demonhunter', name, 2, stat, weapons, weapons);
 const evoker = (name) => spec('evoker', name, 3, 'int', [DAGGER, FIST, SWORD1, MACE1, AXE1, STAFF, SWORD2, MACE2, AXE2], [], ['HOLDABLE']);
 const hunter = (name) => spec('hunter', name, 3, 'agi', [BOW, GUN, CROSSBOW]);
 const mage = (name) => spec('mage', name, 1, 'int', CASTER, [], ['HOLDABLE']);
@@ -58,7 +58,7 @@ export const SPECS = {
   252: dk('unholy', TWO_HANDERS),
   577: dh('havoc', 'agi'),
   581: dh('vengeance', 'agi'),
-  1480: dh('devourer', 'int'),
+  1480: dh('devourer', 'int', [...DH_WEAPONS, DAGGER]),
   102: spec('druid', 'balance', 2, 'int', [STAFF, DAGGER, MACE1, FIST, MACE2, POLEARM], [], ['HOLDABLE']),
   103: spec('druid', 'feral', 2, 'agi', [STAFF, POLEARM, MACE2]),
   104: spec('druid', 'guardian', 2, 'agi', [STAFF, POLEARM, MACE2]),
@@ -66,7 +66,7 @@ export const SPECS = {
   1473: evoker('augmentation'),
   253: hunter('beast_mastery'),
   254: hunter('marksmanship'),
-  255: spec('hunter', 'survival', 3, 'agi', [...TWO_HANDERS, STAFF, AXE1, SWORD1, FIST, DAGGER], [AXE1, SWORD1, FIST, DAGGER]),
+  255: spec('hunter', 'survival', 3, 'agi', [AXE2, SWORD2, POLEARM, STAFF, AXE1, SWORD1, FIST, DAGGER], [AXE1, SWORD1, FIST, DAGGER]),
   62: mage('arcane'),
   63: mage('fire'),
   64: mage('frost'),

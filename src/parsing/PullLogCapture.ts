@@ -124,6 +124,14 @@ export const logLineEpochMs = (line: string): number => {
   return date.getTime() + Math.round(ms);
 };
 
+export type PullingSignal = {
+  encounterId: number;
+  encounterName: string;
+  difficultyId: number;
+};
+
+const LFR = 17;
+
 export default class PullLogCapture {
   private current: {
     encounterId: number;
@@ -146,8 +154,8 @@ export default class PullLogCapture {
     private enabled: () => boolean = () => true,
     /** The app version, written into the meters (parsing can't ask Electron). */
     private appVersion?: string,
-    /** A raid pull started or ended, as it happens. */
-    private onPulling?: (state: 'start' | 'end', encounterId: number) => void,
+    /** A raid pull (not LFR) started or ended, as it happens. */
+    private onPulling?: (state: 'start' | 'end', pull: PullingSignal) => void,
   ) {}
 
   public get capturing() {
@@ -214,14 +222,20 @@ export default class PullLogCapture {
       lines: [line],
       bytes: line.length + 1,
     };
-    this.onPulling?.('start', Number(encounterId));
+    this.signal('start', this.current);
+  }
+
+  private signal(state: 'start' | 'end', pull: PullingSignal) {
+    const { encounterId, encounterName, difficultyId } = pull;
+    if (difficultyId === LFR) return;
+    this.onPulling?.(state, { encounterId, encounterName, difficultyId });
   }
 
   private finish(line: string) {
     const pull = this.current;
     this.current = null;
     if (!pull) return;
-    this.onPulling?.('end', pull.encounterId);
+    this.signal('end', pull);
 
     const [, encounterId, , , , success, fightMs] = leadingFields(line, 7);
     if (Number(encounterId) !== pull.encounterId) {

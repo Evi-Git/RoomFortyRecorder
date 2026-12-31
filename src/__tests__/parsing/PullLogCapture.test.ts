@@ -210,22 +210,25 @@ test('without an app version the meters line has no app field', () => {
   expect('app' in meters).toBe(false);
 });
 
-test('signals when a raid pull starts and ends', () => {
-  const seen: [string, number][] = [];
+test('signals when a raid pull starts and ends, not for LFR', () => {
+  const seen: unknown[] = [];
   const capturer = new PullLogCapture(
     () => {},
     () => true,
     undefined,
-    (state, encounterId) => seen.push([state, encounterId]),
+    (state, pull) => seen.push([state, pull]),
   );
   const at = '4/30/2026 20:05:17.7771  ';
+  const pull = { encounterId: 3182, encounterName: 'A Boss', difficultyId: 16 };
   capturer.onLine(`${at}ENCOUNTER_START,3182,"A Boss",16,20,2913`);
-  expect(seen).toEqual([['start', 3182]]);
+  expect(seen).toEqual([['start', pull]]);
   capturer.onLine(`${at}ENCOUNTER_END,3182,"A Boss",16,20,0,1000`);
-  // A dungeon boss is not a raid pull.
+  // A dungeon boss is not a raid pull, and LFR is left out.
   capturer.onLine(`${at}ENCOUNTER_START,3200,"Keystone Boss",8,5,2913`);
+  capturer.onLine(`${at}ENCOUNTER_START,3182,"A Boss",17,25,2913`);
+  capturer.onLine(`${at}ENCOUNTER_END,3182,"A Boss",17,25,0,1000`);
   expect(seen).toEqual([
-    ['start', 3182],
-    ['end', 3182],
+    ['start', pull],
+    ['end', pull],
   ]);
 });

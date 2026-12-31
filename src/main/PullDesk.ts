@@ -7,7 +7,10 @@ import axios from 'axios';
 import ConfigService from 'config/ConfigService';
 import CloudClient from 'storage/CloudClient';
 import { METER_RULES_VERSION } from 'parsing/MeterRules';
-import PullLogCapture, { CapturedPull } from 'parsing/PullLogCapture';
+import PullLogCapture, {
+  CapturedPull,
+  PullingSignal,
+} from 'parsing/PullLogCapture';
 import PullBackfill, { BossPercentHint, uploadFullLog } from './PullBackfill';
 import { BACKFILL_BUSY_RETRY_MS, backfillDecision } from './backfillSchedule';
 import { NOT_SIGNED_IN_CODE, sendWithRetry, sleep } from './pullUploadClient';
@@ -319,7 +322,7 @@ export default class PullDesk {
     (pull) => this.onPullFinished(pull),
     () => this.cfg.get<boolean>('pullDeskUpload'),
     app.getVersion(),
-    (state, encounterId) => this.sendPulling(state, encounterId),
+    (state, pull) => this.sendPulling(state, pull),
   );
 
   /** An encounter has started in the combat log and not ended yet. */
@@ -512,11 +515,11 @@ export default class PullDesk {
 
   // The guild server holds its own sims back while a pull runs. Fire and
   // forget: an older server has no such route.
-  private sendPulling(state: 'start' | 'end', encounterId: number) {
+  private sendPulling(state: 'start' | 'end', pull: PullingSignal) {
     (async () =>
       CloudClient.getInstance().pullDeskRequest('post', '/pulling', {
         state,
-        encounterId,
+        ...pull,
       }))().catch(() => {});
   }
 

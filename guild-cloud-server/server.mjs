@@ -1591,6 +1591,7 @@ const wcl = createWclClient({
 
 // Pull desk: per-pull wipe reports from raiders' combat logs. See pulldesk.mjs.
 const pullDesk = createPullDesk({
+  onClaim: (member) => simQueue.claimed(member),
   wcl,
   storage: STORAGE,
   readBody,
@@ -2123,7 +2124,7 @@ const handleApi = async (req, res, url, parts) => {
   }
 
   if (parts[3] === 'pulldesk') {
-    if (parts[4] === 'pulling') return simQueue.pulling(req, res, { readBody, json, fail });
+    if (parts[4] === 'pulling') return simQueue.pulling(req, res, { readBody, json, fail, person: personOf(req) });
     return pullDesk.handle(req, res, parts.slice(4), url);
   }
 

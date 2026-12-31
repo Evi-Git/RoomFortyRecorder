@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { itemRows } from './simc-items.mjs';
 import { buildSimcInput } from './simc-input.mjs';
-import { toSimRecord } from './simc-record.mjs';
+import { sameIlvl, toSimRecord } from './simc-record.mjs';
+import { parseRaidbotsReport } from './loot-sims.mjs';
 import { drop, gearOf, character, tableOf, CONTENT, TIER } from './simc-test-data.mjs';
 
 const CHARACTER = character(66, [gearOf('MAIN_HAND', 11, { inv: 'WEAPON' }), gearOf('OFF_HAND', 12, { inv: 'SHIELD', ilvl: 701 })]);
@@ -70,4 +71,44 @@ test('no result is an error, not an empty record', () => {
   const { rows, json } = run();
   assert.throws(() => record({ json: {} }), /no result/);
   assert.throws(() => toSimRecord({ json: { ...json, sim: { ...json.sim, profilesets: { results: [] } } }, rows, character: CHARACTER, table: TABLE, jobId: 'j' }), /any of the items/);
+});
+
+/** The item level an import reads from a Raidbots report wearing a head and this main hand. */
+const imported = (inventoryType, itemSubClass) => parseRaidbotsReport(
+  {
+    sim: { players: [{ collected_data: { dps: { mean: 100 } } }], profilesets: { results: [{ name: '1/2/raid-myth/3/700/0/neck', mean: 101 }] } },
+    simbot: { meta: { rawFormData: { profile: { identity: { specId: 253 } }, simcItems: { head: { itemLevel: 700 }, mainHand: { itemLevel: 730, inventoryType, itemSubClass } } } } },
+  },
+  { reportId: 'x', season: null, now: () => 1, lookup: { resolveCombatId: () => null } },
+).records[0].charIlvl;
+
+test('an import counts bows, guns and two-handers twice, and a lone wand once', () => {
+  assert.equal(imported(15, 2), 720);
+  assert.equal(imported(17, 8), 720);
+  assert.equal(imported(26, 3), 720);
+  assert.equal(imported(26, 19), 715);
+});
+
+const bowHunter = (bow) => character(253, [gearOf('HEAD', 1, { ilvl: 700 }), gearOf('MAIN_HAND', 2, { ilvl: bow, inv: 'RANGED' })]);
+
+test('a saved item level from an older import is matched under both two-hander rules', () => {
+  const old = (charIlvl) => ({ source: 'raidbots', charIlvl });
+  assert.equal(sameIlvl(old(720), bowHunter(730)), true);
+  assert.equal(sameIlvl(old(715), bowHunter(730)), true);
+  assert.equal(sameIlvl(old(717), bowHunter(730)), false);
+  assert.equal(sameIlvl(old(null), bowHunter(730)), false);
+});
+
+test('a new import or our own sim counts one way, so a bow 3 levels up is a change', () => {
+  // 14 other slots and a 710 bow are 707.0, and so is the old count with a 713 bow.
+  const others = ['NECK', 'SHOULDER', 'BACK', 'CHEST', 'WRIST', 'HANDS', 'WAIST', 'LEGS', 'FEET', 'FINGER_1', 'FINGER_2', 'TRINKET_1', 'TRINKET_2'];
+  const hunter = (bow) => character(253, [
+    gearOf('HEAD', 1, { ilvl: 701 }),
+    ...others.map((slot) => gearOf(slot, 1, { ilvl: 707 })),
+    gearOf('MAIN_HAND', 2, { ilvl: bow, inv: 'RANGED' }),
+  ]);
+  for (const record of [{ source: 'raidbots', charIlvl: 707, ilvlRule: 2 }, { source: 'simc', charIlvl: 707 }]) {
+    assert.equal(sameIlvl(record, hunter(710)), true);
+    assert.equal(sameIlvl(record, hunter(713)), false);
+  }
 });

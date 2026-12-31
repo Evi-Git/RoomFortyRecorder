@@ -12,24 +12,30 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { CALENDAR_TYPE, CONFIG_ID, nightsBetween } from './calendar.mjs';
 import { charIdOk } from './loot.mjs';
-import { mayReplace } from './loot-sims.mjs';
 import { characterKey } from './members.mjs';
 import { weekOf } from './plans.mjs';
+import { writeFileAtomic } from './safe-json.mjs';
 import { SimcError, SPECS, itemRows, specOf } from './simc-items.mjs';
-import { equippedIlvl, toSimRecord } from './simc-record.mjs';
-import { runSimc, runStages, threadsFor } from './simc-runner.mjs';
+import { mayReplace, toSimRecord } from './simc-record.mjs';
+import { cleanRunDirs, runSimc, runStages, threadsFor } from './simc-runner.mjs';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const RAID_PAD_MS = HOUR;
-const PULL_MS = 10 * MINUTE;
+const PULL_MS = 20 * MINUTE;
+const LFR = 17;
+// Pull starts from one member with no claimed pull in between before theirs stop counting.
+const MAX_UNCLAIMED = 3;
 const STALE_ARMORY_MS = HOUR;
 const TICK_MS = 5000;
 const FLUSH_HOLD_MS = 2 * MINUTE;
-const RETRY_MS = MINUTE;
-const MAX_TRIES = 10;
+// Waits before trying again: the loot table loads, the armory answers.
+const RETRIES = { table: Array(10).fill(MINUTE), armory: [MINUTE, 5 * MINUTE, 15 * MINUTE] };
 const MAX_JOBS = 200;
 const MAX_FAILED = 40;
 const TIMEOUT_MINUTES = 30;
@@ -44,9 +50,23 @@ const DIDNT_FINISH = "The sim didn't finish, so nothing changed. The server log 
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (v, k) => (isPlain(v) && Object.hasOwn(v, k) ? v[k] : undefined);
 
-/** A failure that says itself why, or one to try again later. */
+/** A failure that says itself why, or one to try again later (a key of RETRIES). */
 class JobError extends Error {}
-class Later extends Error {}
+class Later extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+const isText = (v) => typeof v === 'string';
+const jobOk = (j) =>
+  isPlain(j) && isText(j.id) && JOB_ID.test(j.id) && charIdOk(j.cid) && CONTENTS.has(j.content) &&
+  Number.isInteger(j.specId) && j.targets === 1 && (j.reason === 'person' || j.reason === 'weekly');
+const queueOk = (q) =>
+  isPlain(q) && q.v === 1 && Array.isArray(q.jobs) && q.jobs.every(jobOk) &&
+  (q.failed === undefined || (Array.isArray(q.failed) && q.failed.every(isPlain))) &&
+  (q.gear === undefined || isPlain(q.gear)) && (q.weekly === undefined || isText(q.weekly));
 
 /**
  * What itemRows needs, from data only: each boss's item level from the newest
@@ -150,22 +170,53 @@ export const createSimQueue = ({
   log = console.warn,
   tickMs = TICK_MS,
   timeoutMs = null,
+  tmpRoot = os.tmpdir(),
 } = {}) => {
   const { context } = loot;
   const exe = String(env.GUILD_CLOUD_SIMC_PATH ?? '').trim();
   const minutes = Number.parseFloat(env.GUILD_CLOUD_SIMC_TIMEOUT_MINUTES);
   const limitMs = timeoutMs ?? (minutes > 0 ? minutes : TIMEOUT_MINUTES) * MINUTE;
-  const fresh = () => ({ v: 1, jobs: [], failed: [], weekly: '', gear: {} });
+  const fresh = () => ({ v: 1, jobs: [], failed: [], weekly: '', weeklyOn: false, gear: {} });
+  const file = path.join(context.dir, 'simc-queue.json');
   const store = context.createJsonStore('simc-queue.json', fresh);
-  const read = async () => ({ ...fresh(), ...(await store.read()) });
+  let checked = null;
+  /** Before the first read: a file that isn't a queue is set aside, and we start empty. */
+  const check = () =>
+    (checked ??= (async () => {
+      let text;
+      try {
+        text = await fsp.readFile(file, 'utf8');
+      } catch {
+        return;
+      }
+      try {
+        if (queueOk(JSON.parse(text))) return;
+      } catch {
+        // Not JSON.
+      }
+      const aside = `${file}.damaged-${now()}`;
+      await fsp.rename(file, aside);
+      await writeFileAtomic(file, JSON.stringify(fresh()));
+      log(`[simc] The sim queue file could not be read. It was kept as ${path.basename(aside)} and the queue starts empty.`);
+    })().catch((error) => {
+      checked = null;
+      throw error;
+    }));
+  const read = async () => {
+    await check();
+    return { ...fresh(), ...(await store.read()) };
+  };
   const change = async (fn) => {
+    await check();
     await store.update((stored) => {
       const data = { ...fresh(), ...stored };
       return { ...data, ...fn(data) };
     });
   };
 
-  const pulls = new Map(); // encounterId -> when it started
+  const pulls = new Map(); // `member|boss` -> { at, boss }
+  const unclaimed = new Map(); // member -> pull starts since their last claimed pull
+  const kept = new Map(); // job id -> its finished stages (runStages)
   let running = null; // { id, controller, progress, done }
   let ticking = null;
   let timer = null;
@@ -185,8 +236,10 @@ export const createSimQueue = ({
   const changed = (cid) => context.notify('lootSimQueue', { cid }, []).catch(() => {});
 
   const pullBlock = () => {
-    for (const [id, at] of pulls) if (now() - at >= PULL_MS) pulls.delete(id);
-    return pulls.size ? { why: 'A pull is running', until: Math.max(...pulls.values()) + PULL_MS } : null;
+    for (const [key, pull] of pulls) if (now() - pull.at >= PULL_MS) pulls.delete(key);
+    if (!pulls.size) return null;
+    const latest = [...pulls.values()].reduce((a, b) => (b.at > a.at ? b : a));
+    return { why: `A pull is running (${latest.boss})`, until: latest.at + PULL_MS };
   };
 
   /** Why nothing may run now: { why, until: ms | null }, or null. */
@@ -197,7 +250,8 @@ export const createSimQueue = ({
     const busy = pullDesk()?.busy?.();
     if (busy) return { why: busy, until: null };
     try {
-      return raidBlock((await collab.peek(CALENDAR_TYPE, CONFIG_ID))?.data, now());
+      // strict: a calendar that can't be read is not an empty one.
+      return raidBlock((await collab.peek(CALENDAR_TYPE, CONFIG_ID, { strict: true }))?.data, now());
     } catch (error) {
       log(`[simc] Could not read the calendar: ${error?.message || error}`);
       return { why: "The raid calendar can't be read", until: null };
@@ -230,11 +284,11 @@ export const createSimQueue = ({
       // eslint-disable-next-line no-await-in-loop
       entry = await source.simOf(key);
     }
-    if (stale(entry)) throw new JobError("Couldn't read this character from the armory. Try again later.");
+    if (stale(entry)) throw new Later('armory', "Couldn't read this character from the armory. Try again later.");
     if (!entry.sim?.gear?.length) {
       throw new JobError('Blizzard has no recent gear for this character. Log out in raid gear, then try again.');
     }
-    return entry.sim;
+    return { ...entry.sim, lastLogin: entry.lastLogin };
   };
 
   /** Sim one job and save it. Returns a sentence when the old sim stays. */
@@ -253,13 +307,17 @@ export const createSimQueue = ({
     const existing = own(own(sims, job.cid), key);
     const print = gearPrint(character);
     const printKey = `${job.cid}|${key}`;
-    if (job.reason === 'weekly' && existing) {
+    // As it is now: a person may have joined it since it started.
+    const latest = async () => (await read()).jobs.find((j) => j.id === job.id) ?? job;
+    const ruleOf = (j) => ({ reason: j.reason, replace: j.replace, askedAt: j.askedAt ?? j.at });
+    const asked = await latest();
+    if (asked.reason === 'weekly' && existing) {
       const same = existing.source === 'simc' && (await read()).gear[printKey] === print;
-      if (same || !mayReplace(existing, { charIlvl: equippedIlvl(character) }, job)) return null;
+      if (same || !mayReplace(existing, ruleOf(asked), character)) return null;
     }
 
     const table = await context.table();
-    if (table.pending > 0) throw new Later('The loot table is still loading. Try again in a few minutes.');
+    if (table.pending > 0) throw new Later('table', 'The loot table is still loading. Try again in a few minutes.');
     const settings = await context.settings();
     const data = simContent({ table, sims, settings, content: job.content });
     if (data.error) throw new JobError(data.error);
@@ -271,8 +329,9 @@ export const createSimQueue = ({
       character,
       items,
       options: { targets: job.targets, threads: threadsFor(env) },
-      run: (input) => runSimc({ command: command ?? [exe], input, timeoutMs: deadline - now(), signal }),
+      run: (input) => runSimc({ command: command ?? [exe], input, timeoutMs: deadline - now(), signal, tmpRoot }),
       onStage,
+      keep: kept.get(job.id) ?? kept.set(job.id, {}).get(job.id),
     });
     const season = await context.currentSeason();
     const record = toSimRecord({
@@ -286,11 +345,12 @@ export const createSimQueue = ({
       now,
     });
     stoppedCheck(signal);
+    const final = await latest();
     const saved = await loot.sims.saveOwn(
-      { cid: job.cid, ...record, importedAt: now(), by: job.by, byName: job.byName },
-      job,
+      { cid: job.cid, ...record, importedAt: now(), by: final.by, byName: final.byName },
+      (stored) => mayReplace(stored, ruleOf(final), character),
     );
-    if (!saved) return job.reason === 'weekly' ? null : 'Kept the pasted sim. Choose Replace to sim over it.';
+    if (!saved) return final.reason === 'weekly' ? null : 'Kept the pasted sim. Choose Replace to sim over it.';
     await change((d) => ({ gear: { ...d.gear, [printKey]: print } }));
     return null;
   };
@@ -303,7 +363,8 @@ export const createSimQueue = ({
       const job = data.jobs.find((j) => j.id === id);
       if (!job) return {};
       const failed = withoutFailure(data.failed, job);
-      if (message) failed.push({ cid: job.cid, content: job.content, at: now(), message });
+      kept.delete(id);
+      if (message) failed.push({ id, cid: job.cid, content: job.content, at: now(), message });
       return { jobs: data.jobs.filter((j) => j.id !== id), failed: failed.slice(-MAX_FAILED) };
     });
 
@@ -322,10 +383,10 @@ export const createSimQueue = ({
         if (controller.signal.aborted) {
           // Stopped for a pull, raid time or a restart: first again.
           await change((d) => ({ jobs: [...d.jobs].sort((a, b) => (b.id === job.id) - (a.id === job.id)) }));
-        } else if (error instanceof Later && (job.tries ?? 0) < MAX_TRIES) {
-          await change((d) => ({
-            jobs: d.jobs.map((j) => (j.id === job.id ? { ...j, tries: (j.tries ?? 0) + 1, notBefore: now() + RETRY_MS } : j)),
-          }));
+        } else if (error instanceof Later && RETRIES[error.kind][job.tries?.[error.kind] ?? 0]) {
+          const tried = job.tries?.[error.kind] ?? 0;
+          const again = { tries: { ...job.tries, [error.kind]: tried + 1 }, notBefore: now() + RETRIES[error.kind][tried] };
+          await change((d) => ({ jobs: d.jobs.map((j) => (j.id === job.id ? { ...j, ...again } : j)) }));
         } else {
           const plain = error instanceof JobError || error instanceof SimcError || error instanceof Later;
           if (!plain) log(`[simc] Sim for ${job.cid} failed: ${error?.message || error}`);
@@ -358,7 +419,10 @@ export const createSimQueue = ({
         if (at >= 0) {
           // A person asking for a weekly job makes it theirs.
           if (job.reason === 'person') {
-            jobs[at] = { ...jobs[at], reason: 'person', by: job.by, byName: job.byName, replace: job.replace || jobs[at].replace };
+            jobs[at] = {
+              ...jobs[at], reason: 'person', by: job.by, byName: job.byName,
+              ...(job.replace ? { replace: true, askedAt: now() } : {}),
+            };
           }
           ids.push(jobs[at].id);
         } else if (jobs.length < MAX_JOBS) {
@@ -397,9 +461,16 @@ export const createSimQueue = ({
       .map(([cid]) => cid);
 
   const weekly = async () => {
-    if (!(await context.settings()).simWeekly) return;
+    const on = (await context.settings()).simWeekly;
+    const data = await read();
     const week = weekOf(now());
-    if (now() < Date.parse(`${week}T00:00:00Z`) + WEEKLY_AFTER_MS || (await read()).weekly === week) return;
+    const due = now() >= Date.parse(`${week}T00:00:00Z`) + WEEKLY_AFTER_MS;
+    if (on !== data.weeklyOn) {
+      // Switched on: the first run is the coming Tuesday's.
+      await change(() => ({ weeklyOn: on, weekly: on && due ? week : '' }));
+      return;
+    }
+    if (!on || !due || data.weekly === week) return;
     const team = await context.team();
     const { jobs } = jobsFor(team, mains(team), { reason: 'weekly', by: '', byName: 'Weekly run' });
     await enqueue(jobs);
@@ -407,14 +478,14 @@ export const createSimQueue = ({
   };
 
   const step = async () => {
-    if (closed || !available()) return;
-    await weekly();
+    if (closed) return;
+    if (!running && !available()) return;
+    // Stopping comes first: nothing below may keep a sim running.
     const block = await blocked();
-    if (running) {
-      if (block) running.controller.abort();
-      return;
-    }
-    if (block || closed) return;
+    if (running && block) running.controller.abort();
+    if (!available()) return;
+    await weekly();
+    if (running || block || closed) return;
     const ready = (await read()).jobs.filter((j) => !(j.notBefore > now()));
     const job = ready.find((j) => j.reason === 'person') ?? ready[0];
     // A pull may have started while we read.
@@ -463,21 +534,38 @@ export const createSimQueue = ({
     const byName = String(io.person.userName ?? '');
     const { jobs, skipped } = jobsFor(team, [...new Set(cids)], { reason: 'person', by, byName, replace: body.replace === true });
     // No point in running what may not be saved.
-    const kept = jobs.filter((job) => !mayReplace(own(own(sims, job.cid), `${job.content}.${job.specId}.st`), {}, job));
-    const queued = await enqueue(jobs.filter((job) => !kept.includes(job)));
+    const stays = jobs.filter((job) => !mayReplace(own(own(sims, job.cid), `${job.content}.${job.specId}.st`), { ...job, askedAt: now() }));
+    const queued = await enqueue(jobs.filter((job) => !stays.includes(job)));
     if (queued.length) changed(jobs[0].cid);
     void tick();
-    return io.json(res, 200, { queued, kept: kept.map((j) => j.cid), skipped });
+    return io.json(res, 200, { queued, kept: stays.map((j) => j.cid), skipped });
   };
 
+  /** One job, waiting or running, or one `failed` entry. */
   const remove = async (res, id, io) => {
-    const job = JOB_ID.test(id) ? (await read()).jobs.find((j) => j.id === id) : null;
+    const data = JOB_ID.test(id) ? await read() : null;
+    const job = data?.jobs.find((j) => j.id === id);
+    const failure = data?.failed.find((f) => f.id === id);
     if (job) {
       await finish(id, null);
       if (running?.id === id) running.controller.abort();
-      changed(job.cid);
     }
-    return io.json(res, 200, { deleted: Boolean(job) });
+    if (failure) await change((d) => ({ failed: d.failed.filter((f) => f.id !== id) }));
+    const gone = job ?? failure;
+    if (gone) changed(gone.cid);
+    return io.json(res, 200, { deleted: Boolean(gone) });
+  };
+
+  /** Everything waiting; the running sim goes on. */
+  const clear = async (res, io) => {
+    let waiting = [];
+    await change((d) => {
+      waiting = d.jobs.filter((j) => j.id !== running?.id);
+      return { jobs: d.jobs.filter((j) => j.id === running?.id) };
+    });
+    for (const job of waiting) kept.delete(job.id);
+    if (waiting.length) changed(waiting[0].cid);
+    return io.json(res, 200, { deleted: waiting.length });
   };
 
   const handle = async (req, res, rest, io) => {
@@ -485,21 +573,39 @@ export const createSimQueue = ({
     if (!available()) return io.json(res, 200, { available: false });
     if (rest.length === 0 && req.method === 'GET') return io.json(res, 200, await state());
     if (rest.length === 0 && req.method === 'POST') return add(req, res, io);
+    if (rest.length === 0 && req.method === 'DELETE') return clear(res, io);
     if (rest.length === 1 && req.method === 'DELETE') return remove(res, rest[0], io);
     return io.fail(res, 404, 'Unknown API route');
   };
 
-  /** A raider's app saw a raid pull start or end. Kept in memory only. */
+  /**
+   * A raider's app saw a raid pull start or end. Kept in memory only. Only that
+   * member's end, or 20 minutes, lifts their start.
+   */
   const pulling = async (req, res, io) => {
     const body = await io.readBody(req, 1024);
     const id = body?.encounterId;
     if (!['start', 'end'].includes(body?.state) || !Number.isInteger(id) || id <= 0) return io.fail(res, 400, 'Invalid pull');
-    if (body.state === 'end') pulls.delete(id);
-    else {
-      pulls.set(id, now());
-      while (pulls.size > 20) pulls.delete(pulls.keys().next().value);
-      running?.controller.abort();
+    if (body.difficultyId === LFR) return io.json(res, 200, {});
+    const member = String(io.person.discordId ?? '');
+    const key = `${member}|${id}`;
+    if (body.state === 'end') {
+      pulls.delete(key);
+      return io.json(res, 200, {});
     }
+    const starts = (unclaimed.get(member) ?? 0) + 1;
+    unclaimed.set(member, starts);
+    while (unclaimed.size > 500) unclaimed.delete(unclaimed.keys().next().value);
+    if (starts > MAX_UNCLAIMED) return io.json(res, 200, {});
+    // eslint-disable-next-line no-control-regex -- it goes into the log
+    const boss = String(body.encounterName ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 60) || `Encounter ${id}`;
+    pullBlock(); // drops the old ones
+    if (![...pulls.keys()].some((k) => k.endsWith(`|${id}`))) {
+      log(`[simc] Sims wait: ${io.person.userName ?? member} reported a pull of ${boss}`);
+    }
+    pulls.set(key, { at: now(), boss });
+    while (pulls.size > 100) pulls.delete(pulls.keys().next().value);
+    running?.controller.abort();
     return io.json(res, 200, {});
   };
 
@@ -513,6 +619,8 @@ export const createSimQueue = ({
   return {
     handle,
     pulling,
+    /** Their pull was claimed: their start signals count again. */
+    claimed: (member) => unclaimed.delete(String(member ?? '')),
     tick,
     available,
     idle: async () => {
@@ -522,6 +630,7 @@ export const createSimQueue = ({
     start: () => {
       if (!exe || timer || closed) return;
       if (!available()) log('[simc] GUILD_CLOUD_SIMC_PATH is not a file: our own sims are off');
+      void cleanRunDirs(tmpRoot);
       timer = setInterval(tick, tickMs);
       timer.unref?.();
     },

@@ -74,6 +74,16 @@ test('time limit and stop kill the process', async () => {
   assert.ok(fake.calls().every((c) => !alive(c.pid)));
 });
 
+test('a run that fills the disk is stopped', async () => {
+  const fake = fakeSimc();
+  fake.mode({ flood: 4096 });
+  await assert.rejects(
+    runSimc({ command: fake.command, input: INPUT, timeoutMs: 8000, maxDiskBytes: 2048, diskLookMs: 20 }),
+    /wrote too much/,
+  );
+  assert.ok(fake.calls().every((c) => !alive(c.pid)));
+});
+
 test('a missing program and a crash say so', async () => {
   const fake = fakeSimc();
   fake.mode({ crash: true });

@@ -19,7 +19,10 @@ fs.appendFileSync(path.join(here, 'calls.jsonl'), `${JSON.stringify({ pid: proce
 
 // More than a pipe holds: it stalls unless the server reads it.
 process.stdout.write('progress\n'.repeat(100000));
-if (mode.hang) {
+if (mode.flood) {
+  fs.writeFileSync('flood.html', Buffer.alloc(mode.flood));
+}
+if (mode.hang || mode.flood || input.includes(`target_error=${mode.hangStage}\n`)) {
   process.on('SIGTERM', () => {});
   setInterval(() => {}, 1000);
 } else if (mode.crash) {
