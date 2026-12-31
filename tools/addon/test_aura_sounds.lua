@@ -645,6 +645,20 @@ test("aura sounds: still restricted after the last event, it looks again every 3
   end)
 end)
 
+test("aura sounds: a sound the game never takes isn't asked for ever, until something happens", function()
+  game({ always = { rule("ume0000", 1, "me") } }, function(G)
+    G.refuse = true
+    G.on()
+    for _ = 1, 40 do G.later() end
+    for _, timer in ipairs(G.timers) do assertTrue(timer[1] ~= 3, "still looking") end
+    G.fire("READY_CHECK")
+    G.tick()
+    local looking = false
+    for _, timer in ipairs(G.timers) do looking = looking or timer[1] == 3 end
+    assertTrue(looking)
+  end)
+end)
+
 test("aura sounds: the end of an encounter and a ready check try again", function()
   for _, event in ipairs({ "ENCOUNTER_END", "READY_CHECK" }) do
     game({ always = { rule("ume0000", 1, "me") } }, function(G)

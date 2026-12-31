@@ -25,6 +25,7 @@ local registered = {} -- key -> { id, options }
 local frame, listening = nil, false
 local pending = false -- something waits for the restriction to end
 local scheduled = false
+local looks, MAX_LOOKS = 0, 20 -- by ourselves since the last event
 local retrying = false -- the one timer that looks again while something waits
 local run = 0 -- a newer look drops what an older one had left to add
 local coTank = nil
@@ -52,14 +53,16 @@ function Sounds.MayRegister()
 end
 
 -- A restriction can still stand when its last event has passed, so while something
--- waits we also look again by ourselves.
+-- waits we also look again by ourselves. Not for ever: a sound the game never takes
+-- waits for the next event.
 local function wait()
   pending = true
-  if retrying or type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then return end
+  if looks >= MAX_LOOKS or retrying or type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then return end
   retrying = true
   C_Timer.After(RETRY_SECONDS, function()
     retrying = false
     if pending then
+      looks = looks + 1
       wait()
       Sounds.Refresh()
     end
@@ -234,6 +237,7 @@ function Sounds.Refresh()
 end
 
 function Sounds.OnEvent(event)
+  looks = 0
   if not RETRY[event] or pending then Sounds.Refresh() end
 end
 

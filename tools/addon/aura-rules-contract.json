@@ -48,6 +48,8 @@
     { "why": "unknown trigger", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "apply", "unit": "me", "sound": "Raid Warning" } },
     { "why": "unknown unit", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "target", "sound": "Raid Warning" } },
     { "why": "empty sound", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "" } },
+    { "why": "the sound None (the game would play the Raid Warning)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "None" } },
+    { "why": "None in any case", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "nONE" } },
     { "why": "sound too long", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss" } },
     { "why": "sound with a control character", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid\u0007" } },
     { "why": "nobody in who (leave it out instead)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "who": [] } },
