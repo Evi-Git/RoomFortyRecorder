@@ -832,8 +832,9 @@ game plays them; the addon never reads the aura. Every boss's rules are register
 once. A rule with `diffs` needs that raid difficulty (flex Mythic, 233, counts as
 Mythic); one without also plays outside a raid. Nothing is added or removed during an
 encounter or while auras are secret; it waits for the restriction to end, looking again
-every 3 s. At most 200 registrations: on me, then co-tank, boss, raid, and within each
-`always` first, then this week's planned bosses, then the highest encounter id. Raiders
+every 3 s for a minute, then at the next event. At most 200 registrations: `always`
+first, then this week's planned bosses, then the other bosses, highest encounter id
+first; within each on me, co-tank, boss, raid. Raiders
 mute single rules on the `/tk` Auras page (`auras.mutedSounds`).
 
 **Playable sound names** (the game takes a file, not a SOUNDKIT id), so a rule's `sound`

@@ -44,9 +44,10 @@ end
 local NONE = {}
 local cache = {}
 
---- Every usable rule as `{ rule, doc }`, the ones that matter most first, for the cap:
+--- Every usable rule as `{ rule, doc, tier }`, the ones that matter most first, for the cap:
 --- the `always` ones, then this week's bosses, then the others, newest boss first. The
 --- next boss can't be known, and a sound is for one spell, so all of them count.
+--- `tier` is the same for this week's bosses together, and each other boss has its own.
 --- Made once per Data.lua; don't change the list.
 function Rules.All()
   local data = RF.GetData()
@@ -64,9 +65,10 @@ function Rules.All()
     return (tonumber(a) or 0) > (tonumber(b) or 0)
   end)
   local out = {}
-  for _, doc in ipairs(ids) do
+  for i, doc in ipairs(ids) do
+    local tier = rank(doc) < 2 and rank(doc) or i + 1
     for _, rule in ipairs(docs[doc]) do
-      if usable(rule) then out[#out + 1] = { rule = rule, doc = doc } end
+      if usable(rule) then out[#out + 1] = { rule = rule, doc = doc, tier = tier } end
     end
   end
   cache = { docs = docs, plans = plans, week = week, list = out }

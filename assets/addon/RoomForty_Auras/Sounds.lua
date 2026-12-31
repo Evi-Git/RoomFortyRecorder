@@ -126,30 +126,38 @@ local function desired()
     if not Rules.Silent(entry.rule, difficulty, identity, data and data.roster) then mine[#mine + 1] = entry end
   end
   local units, channel = unitsByKind(), RF.Audio.GetChannel()
-  for _, kind in ipairs(UNIT_ORDER) do
-    for _, entry in ipairs(mine) do
-      local rule = entry.rule
-      if rule.unit == kind then
-        local trigger, file, every = Rules.Trigger(rule), Rules.SoundFile(rule.sound), throttle(rule)
-        for _, unit in ipairs(units[kind]) do
-          local key = table.concat({ trigger, unit, rule.spellId, tostring(file) }, "|")
-          if not seen[key] then
-            seen[key] = true
-            if #list >= Sounds.MAX then
-              dropped = dropped + 1
-              if not from[entry.doc] then
-                from[entry.doc] = true
-                from[#from + 1] = Rules.BossName(entry.doc)
-              end
-            else
-              local info = { unitToken = unit, spellID = rule.spellId, outputChannel = channel, throttleSeconds = every }
-              info[type(file) == "number" and "soundFileID" or "soundFileName"] = file
-              list[#list + 1] = { key = key, trigger = trigger, info = info, options = channel .. "|" .. tostring(every) }
-            end
+  local function place(entry)
+    local rule = entry.rule
+    local trigger, file, every = Rules.Trigger(rule), Rules.SoundFile(rule.sound), throttle(rule)
+    for _, unit in ipairs(units[rule.unit]) do
+      local key = table.concat({ trigger, unit, rule.spellId, tostring(file) }, "|")
+      if not seen[key] then
+        seen[key] = true
+        if #list >= Sounds.MAX then
+          dropped = dropped + 1
+          if not from[entry.doc] then
+            from[entry.doc] = true
+            from[#from + 1] = Rules.BossName(entry.doc)
           end
+        else
+          local info = { unitToken = unit, spellID = rule.spellId, outputChannel = channel, throttleSeconds = every }
+          info[type(file) == "number" and "soundFileID" or "soundFileName"] = file
+          list[#list + 1] = { key = key, trigger = trigger, info = info, options = channel .. "|" .. tostring(every) }
         end
       end
     end
+  end
+  -- By boss first, then by whose aura: an old boss never pushes out this week's.
+  local first = 1
+  while first <= #mine do
+    local last = first
+    while mine[last + 1] and mine[last + 1].tier == mine[first].tier do last = last + 1 end
+    for _, kind in ipairs(UNIT_ORDER) do
+      for i = first, last do
+        if mine[i].rule.unit == kind then place(mine[i]) end
+      end
+    end
+    first = last + 1
   end
   return list, dropped, from
 end

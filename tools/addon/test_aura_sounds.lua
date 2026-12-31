@@ -620,6 +620,23 @@ test("aura sounds: over the cap, this week's bosses keep their place, then the n
   end)
 end)
 
+test("aura sounds: an old boss's rules on me never push out this week's boss in the raid", function()
+  local old = {}
+  for i = 1, 200 do old[i] = rule("uold" .. i, 1000 + i, "me") end
+  game({ ["3001"] = old, ["3420"] = { rule("uraid", 2001, "raid"), rule("uboss", 2002, "boss"), rule("ume", 2003, "me") } }, function(G)
+    _G.RoomForty_Data.week = "2099-01-06"
+    _G.RoomForty_Data.plans = { { encounterId = 3420, week = "2099-01-06" } }
+    G.on()
+    for i = 1, 5 do assertTrue(G.info(2002, "boss" .. i) ~= nil, "boss" .. i) end
+    assertTrue(G.info(2001, "raid2") ~= nil and G.info(2003) ~= nil)
+    assertEqual(G.info(1200), nil)
+    -- The week ends without a /reload, and the plans are for the old boss now.
+    local before = G.RF.Auras.Rules.All()[1].doc
+    _G.RoomForty_Data.plans = { { encounterId = 3001, week = "2099-01-06" } }
+    assertEqual(before .. " " .. G.RF.Auras.Rules.All()[1].doc, "3420 3001")
+  end)
+end)
+
 test("aura sounds: still restricted after the last event, it looks again every 3 s with one timer", function()
   game({ always = { rule("ume0000", 1, "me") } }, function(G)
     local function waiting()
