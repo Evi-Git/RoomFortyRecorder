@@ -1,5 +1,5 @@
 // PR preflight (agent system v2, NP1). Checks what the test jobs don't:
-// wave hygiene, the server-files -> SERVER_CHANGED_IN rule, Prettier churn in
+// wave hygiene, the addon manifest (release PRs only), the server-files -> SERVER_CHANGED_IN rule, Prettier churn in
 // guild-cloud-server/*.mjs, the PR template's Contract/Tier fields, commit
 // trailers and session links, and the ~1,000-line soft size cap.
 //
@@ -7,7 +7,7 @@
 // pr-preflight workflow, it reads the pull_request event and the REST API.
 // Errors fail the job; warnings and notices only annotate the PR.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,8 @@ const APP_RELEASE_FILES = new Set([
   'CHANGELOG.md',
 ]);
 const ADDON_RELEASE_FILES = new Set(['docs/ADDON_CHANGELOG.md']);
+// Hashes every addon file, so two PRs that both write it always conflict.
+const ADDON_MANIFEST = 'assets/addon/manifest.json';
 // Changed lines that bump the addon version.
 const ADDON_VERSION_LINE = /^[+-](?:##\s*Version:|RF\.VERSION\s*=)/m;
 // Version value on an added line: "+## Version: 0.2.1" or '+RF.VERSION = "0.2.1"'.
@@ -126,6 +128,8 @@ export const formatChurn = (patch) => {
  *   commits: [{ sha, message, parentCount }] (pulls/{n}/commits)
  *   serverFiles: names from guild-cloud-server/server-files.txt
  *   addonVersion: core `## Version` in assets/addon/RoomForty/RoomForty.toc
+ *   manifestError (release and addon release PRs only): what
+ *     `build-manifest.mjs --check` printed when it failed
  *   release (release PRs only): { newVersion, serverChangedIn,
  *     lastTag, changedSinceLastRelease: [filename] }
  * @returns {{ errors: string[], warnings: string[], notices: string[], size: number }}
@@ -190,7 +194,17 @@ export const checkPr = (pr) => {
     }
   }
 
-  // 2. server-files.txt -> SERVER_CHANGED_IN.
+  // 2. The addon manifest: left alone by other PRs, fresh in release PRs.
+  if (!addonRelease && names.includes(ADDON_MANIFEST)) {
+    errors.push(
+      `${ADDON_MANIFEST} changed outside a release PR. Leave it to the release PR: git checkout origin/main -- ${ADDON_MANIFEST}`,
+    );
+  }
+  if (addonRelease && pr.manifestError) {
+    errors.push(`The addon is not ready to release. ${pr.manifestError}`);
+  }
+
+  // 3. server-files.txt -> SERVER_CHANGED_IN.
   const serverSet = new Set(
     (pr.serverFiles || []).map((n) => `guild-cloud-server/${n}`),
   );
@@ -233,7 +247,7 @@ export const checkPr = (pr) => {
     }
   }
 
-  // 3. Prettier churn in guild-cloud-server/*.mjs (never run Prettier there).
+  // 4. Prettier churn in guild-cloud-server/*.mjs (never run Prettier there).
   for (const f of files) {
     if (!MJS_SERVER.test(f.filename)) continue;
     const { formatOnly, changed } = formatChurn(f.patch);
@@ -244,7 +258,7 @@ export const checkPr = (pr) => {
     }
   }
 
-  // 4. PR template fields (v2).
+  // 5. PR template fields (v2).
   {
     const contract = templateField(pr.body, 'Contract');
     const tier = templateField(pr.body, 'Tier');
@@ -262,7 +276,7 @@ export const checkPr = (pr) => {
     }
   }
 
-  // 5. Commit trailers and session links.
+  // 6. Commit trailers and session links.
   if (SESSION_LINK.test(pr.body || '')) {
     errors.push('PR body contains a chat/session link. Remove it (sessions stay private).');
   }
@@ -291,7 +305,7 @@ export const checkPr = (pr) => {
     }
   }
 
-  // 6. Size (soft cap).
+  // 7. Size (soft cap).
   const size = files
     .filter((f) => !SIZE_EXCLUDED.some((re) => re.test(f.filename)))
     .reduce((n, f) => n + (f.additions || 0), 0);
@@ -366,6 +380,14 @@ const main = async () => {
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('#'));
 
+  let manifestError;
+  if (isReleaseTitle(p.title) || isAddonReleaseTitle(p.title)) {
+    const check = spawnSync(process.execPath, ['tools/addon/build-manifest.mjs', '--check'], { encoding: 'utf8' });
+    if (check.status !== 0) {
+      manifestError = (check.stderr || check.error?.message || 'build-manifest.mjs --check failed.').trim();
+    }
+  }
+
   let release;
   if (isReleaseTitle(p.title)) {
     const newVersion = JSON.parse(readFromCheckout('release/app/package.json')).version;
@@ -401,6 +423,7 @@ const main = async () => {
     })),
     serverFiles,
     addonVersion,
+    manifestError,
     release,
   });
 

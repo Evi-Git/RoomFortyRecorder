@@ -10,10 +10,11 @@ raider clicks that prompt. Draft releases are invisible to the app.
 
 Fixes and audit work ship in **waves** (several PRs, one version): the updater only installs a higher version and drafts cannot be partly published. Risky changes (settings migrations, the server updater, anything you'd want to roll back alone) still get a release of their own.
 
-- **Feature / fix PRs:** branch from `origin/main` and merge **without** bumping the version or editing `CHANGELOG.md`, so parallel PRs don't conflict and can squash-merge in any order.
+- **Feature / fix PRs:** branch from `origin/main` and merge **without** bumping the version or editing `CHANGELOG.md`, so parallel PRs don't conflict and can squash-merge in any order. They leave `assets/addon/manifest.json` alone too: only release PRs write it, so it may be out of date on `main`.
+- **Running a dev build from `main`:** run `node tools/addon/build-manifest.mjs` first, or the app refuses to install the addon, and don't commit the result.
 - **Wave closing PR:** once the wave's PRs are merged, open one small PR that bumps the version, adds one `CHANGELOG.md` entry with a line per change, and bumps `SERVER_CHANGED_IN` if needed (below).
 
-1. **Bump the version.** Update `"version"` in `release/app/package.json` (line 3, not the root `package.json`) and `release/app/package-lock.json` (lines 3 and 9) to the next number, e.g. `1.4.0` -> `1.4.1`.
+1. **Bump the version** and run `node tools/addon/build-manifest.mjs` (commit `manifest.json` if it changed; the PR preflight refuses a stale one). Update `"version"` in `release/app/package.json` (line 3, not the root `package.json`) and `release/app/package-lock.json` (lines 3 and 9) to the next number, e.g. `1.4.0` -> `1.4.1`.
    - If any PR in the wave changed a file listed in `guild-cloud-server/server-files.txt`, also bump `SERVER_CHANGED_IN` in `src/renderer/serverVersion.ts` to this release's version so apps show "The guild server needs an update" until `update-server.cmd` runs. (Every new server module must be listed in `server-files.txt`; a test checks.)
 2. **Add a changelog entry** at the top of `CHANGELOG.md`.
 3. **Build it.** Squash-merge the closing PR, then on GitHub go to **Actions -> Release -> Run workflow** on `main`. It takes roughly 10-20 minutes. At the very end it creates a **draft** release called `v<version>` with four files attached: the installer, its `.blockmap`, `latest.yml` and `server-files.sha256`. Publish only a draft that shows all four; without `latest.yml` installed apps can't update, and without `server-files.sha256` the guild server updater refuses the release. Don't upload or replace files on a release by hand: the server updater only trusts a checksum list that the workflow uploaded.
