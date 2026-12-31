@@ -380,6 +380,32 @@ test('writes keep a backup, and a damaged file comes back from it', async () => 
   }
 });
 
+test('wrong shape, good backup', async () => {
+  const s = await setup([pull('p1', 1)]);
+  await s.debuffs.backfill();
+  s.desk.pulls.push(pull('p2', 2));
+  await s.debuffs.backfill();
+  await fsp.writeFile(s.file(), '{}');
+  // The very first read gives the backup.
+  assert.equal((await s.get()).body.pulls, 1);
+});
+
+test('wrong shape in the file and its backup: the file is kept, however often it is read', async (t) => {
+  // All in the same instant but for the clock's last digits.
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const s = await setup([pull('p1', 1)]);
+  const backups = path.join(path.dirname(s.file()), 'backups');
+  await fsp.mkdir(backups, { recursive: true });
+  await fsp.writeFile(s.file(), '{"main":1}');
+  await fsp.writeFile(path.join(backups, '3000-16.2026-01-01T00-00-00.json'), '{"backup":1}');
+  const kept = () => names(s).filter((n) => n.includes('.damaged-')).map((n) => fs.readFileSync(path.join(path.dirname(s.file()), n), 'utf8'));
+  await s.get();
+  assert.deepEqual(kept().sort(), ['{"backup":1}', '{"main":1}']);
+  t.mock.timers.tick(1);
+  await s.get();
+  assert.ok(kept().includes('{"main":1}'));
+});
+
 test('a file the disk will not give is left alone, and its logs are not opened', async () => {
   const s = await setup([pull('p1', 1)]);
   await fsp.mkdir(s.file(), { recursive: true }); // reading a folder fails with EISDIR

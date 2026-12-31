@@ -136,7 +136,8 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
         if (error.code !== 'DAMAGED_JSON') throw error;
       }
       if (usable(value)) return { v: 1, pulls: value.pulls, older: Array.isArray(value.older) ? value.older : [] };
-      const aside = `${file}.damaged-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`;
+      // Never a name used before: a bad backup put back must not replace what was kept.
+      const aside = `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}-${attempt}`;
       // eslint-disable-next-line no-await-in-loop
       await fsp.rename(file, aside);
       log(`[pulldesk] Boss debuffs ${key}.json was damaged, kept as ${path.basename(aside)}`);
