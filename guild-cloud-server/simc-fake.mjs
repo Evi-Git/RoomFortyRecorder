@@ -17,6 +17,9 @@ const input = fs.readFileSync(inFile, 'utf8');
 const names = [...new Set([...input.matchAll(/^profileset\."([^"]+)"/gm)].map((m) => m[1]))];
 fs.appendFileSync(path.join(here, 'calls.jsonl'), `${JSON.stringify({ pid: process.pid, input, names, env: Object.keys(process.env) })}\n`);
 
+// Runs until the test changes the mode.
+while (read().hold) await new Promise((resolve) => setTimeout(resolve, 20));
+
 // More than a pipe holds: it stalls unless the server reads it.
 process.stdout.write('progress\n'.repeat(100000));
 if (mode.flood) {

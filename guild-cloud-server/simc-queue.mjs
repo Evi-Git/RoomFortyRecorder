@@ -19,7 +19,7 @@ import { CALENDAR_TYPE, CONFIG_ID, nightsBetween } from './calendar.mjs';
 import { charIdOk } from './loot.mjs';
 import { characterKey } from './members.mjs';
 import { weekOf } from './plans.mjs';
-import { writeFileAtomic } from './safe-json.mjs';
+import { readJsonSafe, writeFileAtomic } from './safe-json.mjs';
 import { SimcError, SPECS, itemRows, specOf } from './simc-items.mjs';
 import { mayReplace, toSimRecord } from './simc-record.mjs';
 import { cleanRunDirs, runSimc, runStages, threadsFor } from './simc-runner.mjs';
@@ -180,19 +180,17 @@ export const createSimQueue = ({
   const file = path.join(context.dir, 'simc-queue.json');
   const store = context.createJsonStore('simc-queue.json', fresh);
   let checked = null;
-  /** Before the first read: a file that isn't a queue is set aside, and we start empty. */
+  /**
+   * Before the first read: a damaged file comes back from its backup, like any
+   * store's. What still isn't a queue is set aside, and we start empty.
+   */
   const check = () =>
     (checked ??= (async () => {
-      let text;
       try {
-        text = await fsp.readFile(file, 'utf8');
-      } catch {
-        return;
-      }
-      try {
-        if (queueOk(JSON.parse(text))) return;
-      } catch {
-        // Not JSON.
+        const { value } = await readJsonSafe(file, { log: (line) => log(line), backupOnRead: false });
+        if (value === null || queueOk(value)) return;
+      } catch (error) {
+        if (error.code !== 'DAMAGED_JSON') throw error;
       }
       const aside = `${file}.damaged-${now()}`;
       await fsp.rename(file, aside);
@@ -422,6 +420,8 @@ export const createSimQueue = ({
             jobs[at] = {
               ...jobs[at], reason: 'person', by: job.by, byName: job.byName,
               ...(job.replace ? { replace: true, askedAt: now() } : {}),
+              // Asking again tries right away.
+              notBefore: undefined, tries: undefined,
             };
           }
           ids.push(jobs[at].id);

@@ -79,6 +79,7 @@ const world = async ({ sims = {}, levels = { ilvl: 700 }, env = {}, config = nul
     simOf: async () => (armory.sim ? { at: armory.at, found: true, lastLogin: armory.lastLogin, sim: armory.sim } : null),
     refreshNow: async (list) => {
       armory.refreshed.push(list.map((c) => c.name));
+      await armory.onRefresh?.();
       armory.at = clock.at;
     },
   };
@@ -524,7 +525,8 @@ test('a calendar that cannot be read blocks: it is not an empty one', async () =
   const file = path.join(w.storage, 'docs', 'calendar', 'config.json');
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
   fs.mkdirSync(file, { recursive: true });
-  const collab = createCollab({ storage: w.storage, can: async () => true, charactersOf: () => [], sweepMs: HOUR, log: () => {} });
+  const logs = [];
+  const collab = createCollab({ storage: w.storage, can: async () => true, charactersOf: () => [], sweepMs: HOUR, log: (line) => logs.push(line) });
   registerCalendarTypes(collab);
   const q = w.make({ collab });
   await w.post(['haaaaaa1'], {}, q);
@@ -532,6 +534,8 @@ test('a calendar that cannot be read blocks: it is not an empty one', async () =
   await q.idle();
   assert.equal(w.fake.calls().length, 0);
   assert.equal((await w.get(q)).blocked.why, "The raid calendar can't be read");
+  await q.tick();
+  assert.equal(logs.filter((l) => String(l).includes('Could not read calendar')).length, 1);
 });
 
 test('raid time stops a running sim, also when the program has gone missing', async () => {
@@ -662,4 +666,105 @@ test('starting clears run folders left behind', async () => {
   for (let i = 0; fs.readdirSync(root).length > 1 && i < 100; i += 1) await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(fs.readdirSync(root), ['someone-else']);
   await q.close();
+});
+
+/** A weekly run switched on the week before, at its Tuesday; the paste is one only newer gear replaces. */
+const weeklyDue = async (more = {}) => {
+  const w = await world({ sims: { haaaaaa1: { 'raid-myth.66.st': pasted({ charIlvl: 600 }) } } });
+  await w.write('loot', 'settings', [set(['sims', 'weekly'], true)]);
+  await w.run();
+  w.clock.at = Date.parse('2026-12-15T17:00:00Z');
+  Object.assign(w.armory, { at: w.clock.at, ...more });
+  return w;
+};
+
+test('a person who joins while the weekly job runs straight through owns the sim', async () => {
+  const w = await weeklyDue();
+  w.armory.lastLogin = w.clock.at;
+  w.armory.sim = { ...w.armory.sim, since: w.clock.at };
+  w.fake.mode({ hold: true });
+  await w.queue.tick();
+  await w.started();
+  await w.post(['haaaaaa1'], { replace: true });
+  w.fake.mode({});
+  await w.queue.idle();
+  const record = await w.stored();
+  assert.deepEqual([record.source, record.by], ['simc', OFFICER.discordId]);
+});
+
+test('a person who joins before the weekly job would skip gets their sim', async () => {
+  const w = await weeklyDue();
+  w.armory.at -= 2 * HOUR;
+  w.armory.onRefresh = async () => {
+    w.armory.onRefresh = null;
+    await w.post(['haaaaaa1'], { replace: true });
+  };
+  await w.run();
+  assert.equal((await w.stored()).source, 'simc');
+});
+
+test('asking again with Replace covers a sim pasted since the first ask', async () => {
+  const w = await world({ sims: { haaaaaa1: { 'raid-myth.66.st': pasted() } } });
+  w.desk.busy = 'x';
+  await w.post(['haaaaaa1'], { replace: true });
+  w.clock.at += 60000;
+  await w.loot.sims.saveOwn(pasted({ reportId: 'newer', importedAt: w.clock.at }), () => true);
+  w.clock.at += 60000;
+  w.armory.at = w.clock.at;
+  await w.post(['haaaaaa1'], { replace: true });
+  await w.queue.tick(); // the one that still saw the desk busy
+  w.desk.busy = null;
+  await w.run();
+  assert.equal((await w.stored()).source, 'simc');
+});
+
+test('gear that changed while a pull held the sim starts the stages over', async () => {
+  const w = await world();
+  w.fake.mode({ hangStage: '0.2' });
+  await w.post(['haaaaaa1']);
+  await w.queue.tick();
+  await w.started(2);
+  await w.pull('start');
+  await w.queue.idle();
+  await w.pull('end');
+  w.armory.sim = character(66, [gearOf('MAIN_HAND', 100, { inv: 'WEAPON', ilvl: 704 }), gearOf('NECK', 101)]);
+  w.fake.mode({});
+  await w.run();
+  const stages = w.fake.calls().map((c) => /target_error=(\S+)/.exec(c.input)[1]);
+  assert.deepEqual(stages, ['1', '0.2', '1', '0.2', '0.1']);
+});
+
+test('switching the weekly run on starts nothing on the next ticks of that week', async () => {
+  const w = await world();
+  await w.write('loot', 'settings', [set(['sims', 'weekly'], true)]);
+  await w.run();
+  await w.run();
+  assert.equal(w.fake.calls().length, 0);
+  assert.deepEqual((await w.get()).queue, []);
+});
+
+test('a person asking again does not wait for the armory retry', async () => {
+  const w = await world();
+  const { sim } = w.armory;
+  w.armory.sim = null;
+  await w.post(['haaaaaa1']);
+  await w.run();
+  w.clock.at += 60000;
+  await w.run(); // the next try is five minutes away
+  w.armory.sim = sim;
+  w.armory.at = w.clock.at;
+  await w.post(['haaaaaa1']);
+  await w.queue.idle();
+  assert.ok(await w.stored());
+});
+
+test('a damaged queue file comes back from its backup', async () => {
+  const w = await world();
+  const dir = path.join(w.storage, 'loot');
+  fs.mkdirSync(path.join(dir, 'backups'), { recursive: true });
+  const job = { id: 'jabcdef12', cid: 'haaaaaa1', content: 'raid-myth', specId: 66, targets: 1, reason: 'person', at: NOON };
+  fs.writeFileSync(path.join(dir, 'backups', 'simc-queue.2026-12-09T16-00-00.json'), JSON.stringify({ v: 1, jobs: [job] }));
+  fs.writeFileSync(path.join(dir, 'simc-queue.json'), '{"v":1,"jo');
+  w.desk.busy = 'x';
+  assert.deepEqual((await w.get()).queue.map((j) => j.cid), ['haaaaaa1']);
 });
