@@ -857,3 +857,24 @@ test('sim gear and talents are asked for and saved only with SimC set up', async
     await p.close();
   }
 });
+
+test('a failed talent answer keeps the last talents of the same spec', async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let answer = () => reply({ specializations: [{ specialization: { id: 65 }, loadouts: [{ is_active: true, talent_loadout_code: 'CODE' }] }] });
+  const fetchImpl = async (url) => (String(url).includes('/specializations') ? answer() : net.fetchImpl(url));
+  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => (time += 3600000) });
+  let time = Date.now();
+  const list = chars('Evi');
+  const talents = async () => {
+    await p.refreshNow(list);
+    return Object.values(JSON.parse(fs.readFileSync(path.join(storage, 'roster', 'profiles.json'), 'utf8')).chars)[0].armory.data.sim.talents;
+  };
+  assert.equal(await talents(), 'CODE');
+  answer = () => reply({}, 500);
+  assert.equal(await talents(), 'CODE');
+  // Blizzard saying there are none is an answer.
+  answer = () => reply({}, 404);
+  assert.equal(await talents(), null);
+  await p.close();
+});

@@ -650,7 +650,7 @@ export const createCharacterProfiles = ({
     return null;
   };
 
-  const armoryChar = async (name, realm, signal) => {
+  const armoryChar = async (name, realm, signal, previous = null) => {
     const base = `/profile/wow/character/${encodeURIComponent(realmSlug(realm))}/${encodeURIComponent(name.toLowerCase())}`;
     const summary = await armoryGet(base, signal);
     if (!summary) return { notFound: true };
@@ -658,8 +658,11 @@ export const createCharacterProfiles = ({
       armoryGet(`${base}/equipment`, signal),
       armoryGet(`${base}/mythic-keystone-profile`, signal),
       // Only for our own sims; without it the rest of the refresh still counts.
-      simsOn ? armoryGet(`${base}/specializations`, signal).catch(() => null) : null,
+      // undefined: it failed, which is not the same as Blizzard having none (null).
+      simsOn ? armoryGet(`${base}/specializations`, signal).catch(() => undefined) : null,
     ]);
+    const sim = simsOn ? parseSimCharacter(summary, equipment, talents) : null;
+    if (sim && talents === undefined && previous?.sim?.specId === sim.specId) sim.talents = previous.sim.talents;
     const gear = parseEquipment(equipment);
     return {
       data: {
@@ -670,7 +673,7 @@ export const createCharacterProfiles = ({
         gear,
         tier: gear.filter((g) => g.tier).length,
         rating: num(mplus?.current_mythic_rating?.rating) === null ? null : Math.round(mplus.current_mythic_rating.rating),
-        ...(simsOn ? { sim: parseSimCharacter(summary, equipment, talents) } : {}),
+        ...(sim ? { sim } : {}),
       },
     };
   };
@@ -859,7 +862,7 @@ export const createCharacterProfiles = ({
           if (!enabled || down[src]) return;
           stats[`${src}Tried`] += 1;
           try {
-            const got = await fn(name, realm, control.signal);
+            const got = await fn(name, realm, control.signal, entry[src]?.data);
             consecutive[src] = 0;
             if (got.notFound) {
               entry[src] = { at: now(), data: null, error: src === 'armory' ? 'Not found on the armory' : 'Not found on Raider.io' };

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { itemRows } from './simc-items.mjs';
 import { buildSimcInput } from './simc-input.mjs';
-import { toSimRecord } from './simc-record.mjs';
+import { sameIlvl, toSimRecord } from './simc-record.mjs';
+import { parseRaidbotsReport } from './loot-sims.mjs';
 import { drop, gearOf, character, tableOf, CONTENT, TIER } from './simc-test-data.mjs';
 
 const CHARACTER = character(66, [gearOf('MAIN_HAND', 11, { inv: 'WEAPON' }), gearOf('OFF_HAND', 12, { inv: 'SHIELD', ilvl: 701 })]);
@@ -70,4 +71,28 @@ test('no result is an error, not an empty record', () => {
   const { rows, json } = run();
   assert.throws(() => record({ json: {} }), /no result/);
   assert.throws(() => toSimRecord({ json: { ...json, sim: { ...json.sim, profilesets: { results: [] } } }, rows, character: CHARACTER, table: TABLE, jobId: 'j' }), /any of the items/);
+});
+
+/** The item level an import reads from a Raidbots report wearing a head and this main hand. */
+const imported = (inventoryType, itemSubClass) => parseRaidbotsReport(
+  {
+    sim: { players: [{ collected_data: { dps: { mean: 100 } } }], profilesets: { results: [{ name: '1/2/raid-myth/3/700/0/neck', mean: 101 }] } },
+    simbot: { meta: { rawFormData: { profile: { identity: { specId: 253 } }, simcItems: { head: { itemLevel: 700 }, mainHand: { itemLevel: 730, inventoryType, itemSubClass } } } } },
+  },
+  { reportId: 'x', season: null, now: () => 1, lookup: { resolveCombatId: () => null } },
+).records[0].charIlvl;
+
+test('an import counts bows, guns and two-handers twice, and a lone wand once', () => {
+  assert.equal(imported(15, 2), 720);
+  assert.equal(imported(17, 8), 720);
+  assert.equal(imported(26, 3), 720);
+  assert.equal(imported(26, 19), 715);
+});
+
+test('a saved item level is matched under the old and new two-hander rules', () => {
+  const bow = character(253, [gearOf('HEAD', 1, { ilvl: 700 }), gearOf('MAIN_HAND', 2, { ilvl: 730, inv: 'RANGED' })]);
+  assert.equal(sameIlvl(720, bow), true);
+  assert.equal(sameIlvl(715, bow), true); // an import from before
+  assert.equal(sameIlvl(717, bow), false);
+  assert.equal(sameIlvl(null, bow), false);
 });

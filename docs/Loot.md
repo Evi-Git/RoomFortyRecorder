@@ -193,11 +193,13 @@ runs and nothing is reachable.
 - `simc-items.mjs` `itemRows({ character, table, content })`: which drops the
   spec can use and what to wear to try each. `content` is `{ difficulty, ilvl,
   bossIlvl?, tierSets? }`: item levels and tier pieces are passed in. Without
-  `tierSets`, tokens and catalyst versions are skipped with a warning.
+  `tierSets`, tokens and catalyst versions are skipped with a warning. A new
+  item gets the worn item's gems, and its enchant where that fits.
 - `simc-input.mjs` `buildSimcInput(...)`: the SimC text, one profileset per
   row. Every value is checked; no pasted line and no character name goes in.
 - `simc-record.mjs` `toSimRecord(...)`: SimC's json2 report, read by the
-  Raidbots parser.
+  Raidbots parser. `sameIlvl(saved, character)` there compares a saved sim's
+  `charIlvl` with the armory gear, older imports included.
 - Gear, race, level and talents come from the armory and are kept only when
   `GUILD_CLOUD_SIMC_PATH` is set.
 - Not simmed: healers, a one-hand or off-hand drop while wearing a two-hander,

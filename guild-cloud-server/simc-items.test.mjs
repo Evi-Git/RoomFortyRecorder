@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { itemRows, isTwoHander, specOf, SPECS } from './simc-items.mjs';
+import { itemRows, isTwoHander, specOf, SPECS, wornTwoHander } from './simc-items.mjs';
 import { drop, gearOf, character, tableOf, CONTENT, TIER } from './simc-test-data.mjs';
 
 const rows = (c, items, content = CONTENT) => itemRows({ character: c, table: tableOf(items), content });
@@ -111,4 +111,65 @@ test('healers and unknown specs are refused in one sentence', () => {
   for (const id of [65, 105, 256, 257, 264, 270, 1468]) assert.throws(() => specOf(id), /Healers use QE Live/);
   assert.throws(() => specOf(9999), /can't sim this spec/);
   assert.equal(Object.keys(SPECS).length, 33);
+});
+
+// The weapon types SimC's bundled raid profiles wear: [spec, hand, inventory type, item class, subclass].
+const PROFILE_WEAPONS = [
+  [250, 'main_hand', 'TWOHWEAPON', 2, 1], [251, 'main_hand', 'WEAPONMAINHAND', 2, 0], [251, 'off_hand', 'WEAPON', 2, 7],
+  [252, 'main_hand', 'TWOHWEAPON', 2, 1], [1480, 'main_hand', 'WEAPON', 2, 15], [1480, 'off_hand', 'WEAPON', 2, 7],
+  [577, 'main_hand', 'WEAPONMAINHAND', 2, 0], [577, 'off_hand', 'WEAPON', 2, 9], [581, 'main_hand', 'WEAPONMAINHAND', 2, 0],
+  [581, 'off_hand', 'WEAPON', 2, 9], [103, 'main_hand', 'TWOHWEAPON', 2, 6], [253, 'main_hand', 'RANGED', 2, 2],
+  [254, 'main_hand', 'RANGED', 2, 2], [255, 'main_hand', 'TWOHWEAPON', 2, 1], [62, 'main_hand', 'WEAPON', 2, 15],
+  [62, 'off_hand', 'HOLDABLE', 4, 0], [63, 'main_hand', 'WEAPON', 2, 15], [64, 'off_hand', 'HOLDABLE', 4, 0],
+  [268, 'main_hand', 'TWOHWEAPON', 2, 6], [269, 'main_hand', 'TWOHWEAPON', 2, 6], [66, 'main_hand', 'WEAPONMAINHAND', 2, 0],
+  [66, 'off_hand', 'SHIELD', 4, 6], [70, 'main_hand', 'TWOHWEAPON', 2, 1], [258, 'main_hand', 'WEAPON', 2, 15],
+  [258, 'off_hand', 'HOLDABLE', 4, 0], [259, 'main_hand', 'WEAPON', 2, 15], [259, 'off_hand', 'WEAPON', 2, 15],
+  [260, 'main_hand', 'WEAPONMAINHAND', 2, 0], [260, 'off_hand', 'WEAPON', 2, 15], [261, 'main_hand', 'WEAPON', 2, 15],
+  [261, 'off_hand', 'WEAPON', 2, 15], [262, 'main_hand', 'WEAPON', 2, 15], [262, 'off_hand', 'SHIELD', 4, 6],
+  [263, 'main_hand', 'WEAPONMAINHAND', 2, 0], [263, 'off_hand', 'WEAPON', 2, 0], [265, 'main_hand', 'WEAPON', 2, 15],
+  [266, 'off_hand', 'HOLDABLE', 4, 0], [267, 'main_hand', 'WEAPON', 2, 15], [71, 'main_hand', 'TWOHWEAPON', 2, 1],
+  [72, 'main_hand', 'TWOHWEAPON', 2, 1], [72, 'off_hand', 'TWOHWEAPON', 2, 6], [73, 'main_hand', 'WEAPONMAINHAND', 2, 0],
+  [73, 'off_hand', 'SHIELD', 4, 6],
+];
+
+test('every weapon type the bundled profiles wear is offered to its spec', () => {
+  for (const [specId, hand, inv, itemClass, subclass] of PROFILE_WEAPONS) {
+    const c = character(specId, [gearOf('MAIN_HAND', 1001, { inv: 'WEAPON' })]);
+    const out = rows(c, [drop(1, inv, itemClass, subclass)]);
+    assert.ok(out.items.some((r) => r.slot === hand), `${specId} ${hand} ${inv} ${subclass}`);
+  }
+});
+
+test('survival takes no maces; enhancement dual wields axes, maces, fists and daggers', () => {
+  const survival = character(255, [gearOf('MAIN_HAND', 1001, { inv: 'TWOHWEAPON' })]);
+  assert.deepEqual(rows(survival, [drop(1, 'TWOHWEAPON', 2, 5), drop(2, 'WEAPON', 2, 4)]).items, []);
+  const shaman = character(263, [gearOf('MAIN_HAND', 1001, { inv: 'WEAPON' }), gearOf('OFF_HAND', 1002, { inv: 'WEAPON' })]);
+  const out = rows(shaman, [0, 4, 13, 15, 7].map((sub) => drop(100 + sub, 'WEAPON', 2, sub)));
+  assert.deepEqual([...new Set(out.items.map((r) => r.itemId))], [100, 104, 113, 115]);
+  assert.equal(out.items.length, 8);
+});
+
+test('an off-hand enchant only goes from a weapon to a weapon', () => {
+  const holding = (inv) => character(262, [gearOf('MAIN_HAND', 1001, { inv: 'WEAPON' }), gearOf('OFF_HAND', 1002, { inv, enchantId: 7 })]);
+  assert.equal(rows(holding('SHIELD'), [drop(1, 'SHIELD', 4, 6)]).items[0].wear.off_hand.enchantId, undefined);
+  const rogue = (inv) => character(260, [gearOf('MAIN_HAND', 1001, { inv: 'WEAPON' }), gearOf('OFF_HAND', 1002, { inv, enchantId: 7 })]);
+  const dagger = (inv) => rows(rogue(inv), [drop(1, 'WEAPON', 2, 15)]).items[0].wear.off_hand;
+  assert.equal(dagger('WEAPON').enchantId, 7);
+  assert.equal(dagger('HOLDABLE').enchantId, undefined);
+});
+
+test('a weapon already worn in one hand only replaces that copy', () => {
+  const c = character(260, [gearOf('MAIN_HAND', 1001, { inv: 'WEAPON' }), gearOf('OFF_HAND', 40, { inv: 'WEAPON' })]);
+  assert.deepEqual(places(rows(c, [drop(40, 'WEAPON', 2, 7)])), ['40:off_hand']);
+});
+
+test('a lone wand leaves the off hand free, a gun does not', () => {
+  const holdable = [drop(1, 'HOLDABLE', 4, 0)];
+  assert.deepEqual(places(rows(character(62, [gearOf('MAIN_HAND', 1001, { inv: 'RANGEDRIGHT' })]), holdable)), ['1:off_hand']);
+  assert.equal(wornTwoHander({ inv: 'RANGEDRIGHT' }, 'hunter'), true);
+});
+
+test('a drop that is already a tier piece has no catalyst row', () => {
+  const out = rows(paladin(), [drop(TIER.PALADIN.CHEST, 'CHEST', 4, 4)], { ...CONTENT, tierSets: TIER });
+  assert.deepEqual(places(out), [`${TIER.PALADIN.CHEST}:chest`]);
 });

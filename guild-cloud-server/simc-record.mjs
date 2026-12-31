@@ -2,17 +2,27 @@
 // import makes (docs/Loot.md). The run is dressed as a Raidbots answer and
 // read by the same parser, so the stored shape can't drift from an import.
 
-import { parseRaidbotsReport } from './loot-sims.mjs';
+import { meanIlvl, parseRaidbotsReport } from './loot-sims.mjs';
 import { SimcError, simcSlot, specOf, wornTwoHander } from './simc-items.mjs';
 
-/** Equipped item level, a two-hander counted twice, as for an import. */
-const equippedIlvl = ({ gear, specId }) => {
-  const worn = (gear ?? []).filter((g) => g?.ilvl > 0);
-  if (!worn.length) return null;
-  const main = worn.find((g) => simcSlot(g.slot) === 'main_hand');
-  const both = wornTwoHander(main, specOf(Number(specId)).cls) && !worn.some((g) => simcSlot(g.slot) === 'off_hand');
-  const sum = worn.reduce((total, g) => total + g.ilvl, both ? main.ilvl : 0);
-  return Math.round((sum / (worn.length + (both ? 1 : 0))) * 10) / 10;
+const piecesOf = ({ gear, specId }) => {
+  const { cls } = specOf(Number(specId));
+  return (gear ?? [])
+    .filter((g) => g?.ilvl > 0)
+    .map((g) => ({ slot: simcSlot(g.slot), ilvl: g.ilvl, twoHand: wornTwoHander(g, cls) }));
+};
+
+/**
+ * Whether a saved record's `charIlvl` is this gear's item level. Imports saved
+ * before a two-hander rule change counted a bow once and a lone wand twice, and
+ * the report they came from is gone, so a lone main hand may count either way.
+ */
+export const sameIlvl = (saved, character) => {
+  const pieces = piecesOf(character);
+  return [true, false].some((twoHand) => {
+    const ilvl = meanIlvl(pieces.map((p) => (p.slot === 'main_hand' ? { ...p, twoHand } : p)));
+    return ilvl !== null && Math.abs(ilvl - saved) < 0.05;
+  });
 };
 
 // Our slot names that SimC's report spells differently.
@@ -49,7 +59,7 @@ const lookupOf = (table) => {
  * @param {object} o.character  { specId, gear }
  * @param {object} o.table      GET /loot/table
  * @param {string} o.jobId
- * @param {object} [o.season]
+ * @param {string} [o.season]  season id
  * @param {string[]} [o.warnings]  what itemRows and buildSimcInput left out
  * @param {string} [o.simcVersion]
  */
@@ -90,7 +100,7 @@ export const toSimRecord = ({ json, rows, character, table, jobId, season = null
     ...record,
     source: 'simc',
     ...(version ? { simcVersion: version } : {}),
-    charIlvl: equippedIlvl(character),
+    charIlvl: meanIlvl(piecesOf(character)),
     warnings: [
       ...record.warnings,
       ...warnings,
