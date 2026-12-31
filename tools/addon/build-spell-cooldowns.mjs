@@ -70,7 +70,7 @@ if (process.argv.includes('--check')) {
   const actual = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : '';
   if (actual !== lua) {
     console.error(
-      'SpellCooldowns.lua is out of date. Run: node tools/addon/build-spell-cooldowns.mjs, then node tools/addon/build-manifest.mjs',
+      'SpellCooldowns.lua is out of date. Run: node tools/addon/build-spell-cooldowns.mjs',
     );
     process.exit(1);
   }
