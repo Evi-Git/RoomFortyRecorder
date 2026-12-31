@@ -189,9 +189,14 @@ main spec, `st`; boss total = sum over seats. Tooltip lists the items.
 ## Our own sims (in progress)
 
 SimulationCraft run by the server, stored as a `SimRecord` with
-`source: 'simc'` and `simcVersion`. The server side is done; the app has no
-buttons yet. Mythic raid, one target, officers only. Off unless
-`GUILD_CLOUD_SIMC_PATH` points to SimC ([GuildCloudServer.md](GuildCloudServer.md)).
+`source: 'simc'` and `simcVersion`. Mythic raid, one target, officers only. Off
+unless `GUILD_CLOUD_SIMC_PATH` points to SimC
+([GuildCloudServer.md](GuildCloudServer.md)).
+
+In the app (`src/renderer/loot/sims/`): Team has "Sim the raid", the queue and
+who was left out; By player has Sim / Cancel per character. It asks before
+replacing a pasted sim. Loot settings has the weekly run and item levels. With
+SimC off or an older server, only one line in Loot settings shows.
 
 | Route | Access | |
 | --- | --- | --- |

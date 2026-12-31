@@ -57,7 +57,7 @@ const SimPanel = ({ runs, team }: Props) => {
         >
           Sim the raid
         </Button>
-        {queue.running && <Spinner size={14} />}
+        {queue.running && <Spinner size={14} decorative />}
         <span role="status" className="num text-foreground-lighter">
           {line}
         </span>
