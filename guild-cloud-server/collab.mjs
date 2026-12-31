@@ -637,6 +637,7 @@ export const createCollab = ({
    * exist or cannot be read. Unsaved changes are included. `strict`: a doc
    * that cannot be read is logged and throws, so it never counts as missing.
    */
+  const unreadable = new Map(); // key -> the problem already logged
   const peek = async (type, id, { strict = false } = {}) => {
     if (!types.has(type) || !LIMITS.docId.test(id || '') || RESERVED.test(id)) return null;
     const key = `${type}/${id}`;
@@ -651,9 +652,12 @@ export const createCollab = ({
       stored = await readStored(type, id);
     } catch (error) {
       if (!strict) return null;
-      log(`[collab] Could not read ${key}: ${error?.message || error}`);
+      const problem = String(error?.message || error);
+      if (unreadable.get(key) !== problem) log(`[collab] Could not read ${key}: ${problem}`);
+      unreadable.set(key, problem);
       throw error;
     }
+    unreadable.delete(key);
     // Loaded while we were reading: memory is newer than the file.
     const newer = fromMemory();
     if (newer) return newer;

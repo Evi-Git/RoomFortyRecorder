@@ -606,6 +606,7 @@ export const createPullDesk = (options) => {
     ) {
       return fail(res, 400, 'Invalid pull');
     }
+    if (DIFFICULTY_NAMES[difficultyId]) options.onClaim?.(String(req.cloudUserId || req.cloudUserName));
     if (!trackedDifficulties.has(DIFFICULTY_NAMES[difficultyId])) {
       return json(res, 200, { skip: true });
     }
@@ -1545,6 +1546,8 @@ export const createPullDesk = (options) => {
       return fail(res, 400, 'Invalid pull');
     }
 
+    // Any raid pull that reaches us, tracked or not (simc-queue.mjs).
+    if (DIFFICULTY_NAMES[difficultyId]) options.onClaim?.(String(req.cloudUserId || req.cloudUserName));
     if (!trackedDifficulties.has(DIFFICULTY_NAMES[difficultyId])) {
       return json(res, 200, { skip: true });
     }
@@ -1589,7 +1592,6 @@ export const createPullDesk = (options) => {
     }
 
     const who = String(req.cloudUserId || req.cloudUserName);
-    options.onClaim?.(who);
     pull.candidates ??= {};
     const previous = pull.candidates[who];
     pull.candidates[who] = {
