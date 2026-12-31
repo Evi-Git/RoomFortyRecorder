@@ -41,10 +41,7 @@ import {
   validateBaseConfig,
 } from '../utils/configUtils';
 import { ERecordingState } from './obsEnums';
-import {
-  isTestStart,
-  runRetailRecordingTest,
-} from '../utils/testButtonUtils';
+import { isTestStart, runRetailRecordingTest } from '../utils/testButtonUtils';
 import VideoProcessQueue from './VideoProcessQueue';
 import LogHandler from 'parsing/LogHandler';
 import { withWatcherState } from './watcherStatus';

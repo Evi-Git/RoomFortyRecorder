@@ -66,10 +66,12 @@ const Harness = () => {
     new Set(),
   );
   const [clipboard, setClipboard] = React.useState<Clipboard | null>(null);
-  theyRemove = (id) => {
-    setPlan((p) => applyOps(p, [{ op: 'del', path: ['cds', id] }]));
-    setSelection((s) => new Set([...s].filter((other) => other !== id)));
-  };
+  React.useEffect(() => {
+    theyRemove = (id) => {
+      setPlan((p) => applyOps(p, [{ op: 'del', path: ['cds', id] }]));
+      setSelection((s) => new Set([...s].filter((other) => other !== id)));
+    };
+  }, []);
   const value = {
     plan,
     doc: {
