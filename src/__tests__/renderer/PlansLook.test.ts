@@ -119,7 +119,7 @@ describe('plan look', () => {
       'TwoWords-Area52',
     );
     expect(glowName({ name: 'é'.repeat(24), realm: 'x'.repeat(40) })).toBe(
-      `${'é'.repeat(24)}-${'x'.repeat(15)}`,
+      `${'é'.repeat(24)}-${'x'.repeat(39)}`,
     );
   });
 });

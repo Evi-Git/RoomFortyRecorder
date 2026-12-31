@@ -770,9 +770,9 @@ test('validate: every look value in the contract file, on a field and in a whole
   assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], { 0: 'A', length: 1 })), true);
   assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['N'.repeat(64)])), true);
   assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['N'.repeat(65)])), true);
-  // The addon counts bytes: 'é' is two. And nobody is named twice.
-  assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['é'.repeat(32)])), true);
-  assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['é'.repeat(33)])), true);
+  // The addon counts characters (code points). And nobody is named twice.
+  assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['𐐷'.repeat(64)])), true);
+  assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['𐐷'.repeat(65)])), true);
   assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'glowUnits'], ['A', 'A'])), true);
   assert.equal(validatePlanOp(set(['cds', 'cabcdef1', 'ttsText'], 'x'.repeat(200))), true);
   assert.notEqual(validatePlanOp(set(['cds', 'cabcdef1', 'ttsText'], 'x'.repeat(201))), true);

@@ -129,8 +129,8 @@ const anchorOk = (v) =>
 const listOk = (v, min, max, ok) => Array.isArray(v) && v.length >= min && v.length <= max && Array.from(v).every(ok);
 // The separators are NSRT's and the addon's: a name with one would be read as two.
 const GLOW_NAME = /^[^\s;:,|]+$/;
-// In UTF-8 bytes, as the addon counts it.
-const glowName = (v) => str(v, 1, LOOK.glowName) && Buffer.byteLength(v) <= LOOK.glowName && GLOW_NAME.test(v);
+// Characters are code points, as the addon counts them (two UTF-16 units at most).
+const glowName = (v) => str(v, 1, LOOK.glowName * 2) && [...v].length <= LOOK.glowName && GLOW_NAME.test(v);
 
 // field -> [validator for a `set` value, message]
 const LOOK_FIELDS = {
