@@ -997,7 +997,7 @@ local rosterWatch = {}
 
 local function repaintBags()
   local btn = ui.actionButtons.lootBags
-  if btn and btn:IsShown() and ui.frame:IsShown() then paintAction(btn, "lootBags") end
+  if btn and btn:IsShown() then paintAction(btn, "lootBags") end
 end
 
 local function ensureWindow()

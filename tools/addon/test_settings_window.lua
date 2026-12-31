@@ -339,10 +339,13 @@ t.mocked(function(env)
   test("/tk window: it makes room for the timeline, but not in a fight, when that doesn't open", function()
     S.Open("timeline")
     local real, button = _G.InCombatLockdown, window().actions.timeline
+    -- Open already, so only the fight keeps `/tk` there.
+    local had = _G.RoomFortyTimelineFrame
+    _G.RoomFortyTimelineFrame = { IsShown = function() return true end }
     _G.InCombatLockdown = function() return true end
     button:Fire("OnClick")
     local stayed = window():IsShown()
-    _G.InCombatLockdown = real
+    _G.InCombatLockdown, _G.RoomFortyTimelineFrame = real, had
     assertTrue(stayed)
     button:Fire("OnClick")
     assertFalse(window():IsShown())
@@ -741,6 +744,22 @@ t.mocked(function(env)
     assertEqual(table.concat(order, " "), "RoomFortyTestChild RoomFortyTestUnder RoomFortyTestOver")
     under:Hide()
     over:Hide()
+  end)
+
+  test("Widgets: an open menu stays above a window that is raised", function()
+    W.ResetDialogStack()
+    local under = W.CreateWindowShell({ name = "RoomFortyTestMenuUnder" })
+    under:Show()
+    local list = W.CreateDropdown(under.body, { options = { { value = 1, label = "One" } }, value = 1 })
+    list:Fire("OnClick")
+    local menu = W.GetTopDialogName()
+    assertTrue(list.menu:IsShown() and menu ~= "RoomFortyTestMenuUnder")
+    under:Raise()
+    assertEqual(W.GetTopDialogName(), menu)
+    W.CloseTopDialog()
+    assertFalse(list.menu:IsShown())
+    assertTrue(under:IsShown())
+    under:Hide()
   end)
 
   restore()
