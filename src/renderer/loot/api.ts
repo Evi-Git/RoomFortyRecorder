@@ -68,9 +68,12 @@ export const startSims = (cids: string[] | 'raid', replace: boolean) =>
     ...(replace ? { replace: true } : {}),
   });
 
-/** Take a sim out of the queue, or stop it. */
+/** Take a sim out of the queue (or stop it), or dismiss a failed one. */
 export const cancelSim = (job: string) =>
   call<{ deleted: boolean }>('delete', `/simc/${job}`);
+
+/** Every waiting sim; the running one goes on. */
+export const clearSimQueue = () => call<{ deleted: number }>('delete', '/simc');
 
 // ---- Ledger (loot-ledger.mjs) --------------------------------------------------------
 

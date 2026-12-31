@@ -21,6 +21,7 @@ import { getLootOverview } from '../api';
 import { useLootContext } from '../context';
 import SimPanel from '../sims/SimPanel';
 import { useSimRuns } from '../sims/useSimRuns';
+import { HEALER_NOTE, isHealer } from '../sims/derive';
 import {
   CONTENT_LABEL,
   CONTENTS,
@@ -486,7 +487,11 @@ const TeamTab = () => {
                     </td>
                     {runs.queue && (
                       <td className="whitespace-nowrap px-3 py-2">
-                        {job ? (
+                        {isHealer(char.spec) ? (
+                          <span title={HEALER_NOTE} className="text-foreground">
+                            QE Live
+                          </span>
+                        ) : job ? (
                           <span className="inline-flex items-center gap-1.5 text-foreground">
                             {job === runs.queue.running ? 'Simming' : 'Waiting'}
                             <Button
@@ -494,7 +499,7 @@ const TeamTab = () => {
                               size="xs"
                               aria-label={`Cancel the sim for ${char.name}`}
                               disabled={runs.busy}
-                              onClick={() => runs.cancel([job.id])}
+                              onClick={() => runs.cancel(job.id)}
                             >
                               Cancel
                             </Button>

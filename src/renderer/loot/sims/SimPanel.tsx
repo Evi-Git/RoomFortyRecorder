@@ -1,6 +1,7 @@
 // [RoomFortyRecorder] Team tab, officers: "Sim the raid", what runs and waits,
 // and who was left out and why.
 import React from 'react';
+import { X } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
 import {
   Dialog,
@@ -30,8 +31,6 @@ const SimPanel = ({ runs, team }: Props) => {
   const nameOf = (cid: string) => team.chars?.[cid]?.name ?? 'Unknown';
   const line = queueLine(queue, nameOf);
   const blocked = blockedLine(queue.blocked);
-  // Waiting ones first: the running one is cancelled last.
-  const jobs = [...queue.queue, ...(queue.running ? [queue.running] : [])];
   const skipped = notSimmed(
     [
       ...queue.failed,
@@ -62,12 +61,12 @@ const SimPanel = ({ runs, team }: Props) => {
           {line}
         </span>
         {blocked && <span className="text-warning">{blocked}</span>}
-        {jobs.length > 0 && (
+        {(queue.running || queue.queue.length > 0) && (
           <Button
             variant="ghost"
             size="xs"
             disabled={busy}
-            onClick={() => runs.cancel(jobs.map((j) => j.id))}
+            onClick={runs.cancelAll}
           >
             Cancel all
           </Button>
@@ -80,11 +79,36 @@ const SimPanel = ({ runs, team }: Props) => {
       )}
       {skipped.length > 0 && (
         <div>
-          <p className="m-0 font-medium text-foreground-lighter">Not simmed</p>
+          <div className="flex items-center gap-2">
+            <p className="m-0 font-medium text-foreground-lighter">
+              Not simmed
+            </p>
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label="Clear the Not simmed list"
+              disabled={busy}
+              onClick={() => runs.dismiss(skipped.flatMap((s) => s.cids))}
+            >
+              Clear
+            </Button>
+          </div>
           <ul className="m-0 list-none p-0 text-foreground">
             {skipped.map((s) => (
-              <li key={s.message}>
-                {s.names}: {s.message}
+              <li key={s.message} className="flex items-center gap-1.5">
+                <span>
+                  {s.names}: {s.message}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Dismiss ${s.names}`}
+                  title="Dismiss"
+                  disabled={busy}
+                  onClick={() => runs.dismiss(s.cids)}
+                  className="rounded p-0.5 hover:bg-panel-raised hover:text-foreground-lighter disabled:opacity-50"
+                >
+                  <X size={13} />
+                </button>
               </li>
             ))}
           </ul>

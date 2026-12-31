@@ -123,7 +123,7 @@ const OwnSims = () => {
     <SettingsSection title="Our sims">
       <SettingRow
         label="Weekly run"
-        help="On Tuesdays after the reset, sim every main that has no sim or changed gear."
+        help="On Tuesdays after the reset, sim every main that has no sim or changed gear. The first run is the Tuesday after you switch it on."
         htmlFor={sid('sim-weekly')}
       >
         <Switch

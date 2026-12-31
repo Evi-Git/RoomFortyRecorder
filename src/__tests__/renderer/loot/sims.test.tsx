@@ -379,8 +379,88 @@ describe('Team tab', () => {
     server.calls.length = 0;
     await click(view.getByText('Cancel all'));
     expect(server.calls.filter((c) => c.startsWith('delete'))).toEqual([
-      'delete /simc/jwaiting1',
+      'delete /simc',
       'delete /simc/jrunning1',
+    ]);
+  });
+
+  test('healers get "QE Live", no button, and no replace question', async () => {
+    server.docs['roster/team'] = {
+      version: 3,
+      data: {
+        ...team,
+        chars: {
+          ...team.chars,
+          [OTHER]: { ...team.chars[OTHER], class: 'PRIEST', spec: 257 },
+        },
+      },
+    };
+    sims = {
+      [OTHER]: {
+        'raid-myth.257.st': record({
+          cid: OTHER,
+          specId: 257,
+          source: 'qelive',
+        }),
+      },
+    };
+    const answer = server.loot;
+    server.loot = async (path, body) =>
+      path === '/overview'
+        ? {
+            ok: true,
+            data: {
+              ...overview,
+              players: [
+                overview.players[0],
+                {
+                  ...overview.players[1],
+                  chars: [{ ...overviewChar(OTHER, 'Otherchar'), spec: 257 }],
+                },
+              ],
+            },
+          }
+        : answer(path, body);
+    const view = await open('team');
+    await byPlayer(view);
+    expect(view.queryByLabelText('Sim Otherchar')).toBeNull();
+    expect(view.getByText('QE Live').getAttribute('title')).toContain(
+      'Healers use QE Live',
+    );
+    await click(view.getByText('Sim the raid'));
+    expect(view.queryByText('Replace pasted sims?')).toBeNull();
+    expect(posted()).toHaveLength(1);
+  });
+
+  test('a reason can be dismissed, or the whole list cleared', async () => {
+    simc = {
+      ...idle,
+      failed: [
+        { id: 'jfailed01', cid: CID, content: 'raid-myth', message: 'A.' },
+        { id: 'jfailed02', cid: OTHER, content: 'raid-myth', message: 'B.' },
+      ],
+    };
+    started = {
+      queued: [],
+      kept: [],
+      skipped: [{ cid: 'hcccccc3', message: 'C.' }],
+    };
+    const view = await open('team');
+    await click(view.getByText('Sim the raid'));
+    const deleted = () => server.calls.filter((c) => c.startsWith('delete'));
+
+    await click(view.getByLabelText('Dismiss Unknown'));
+    expect(deleted()).toEqual([]);
+    expect(view.container.textContent).not.toContain('C.');
+
+    await click(view.getByLabelText('Dismiss Minechar'));
+    expect(deleted()).toEqual(['delete /simc/jfailed01']);
+
+    server.calls.length = 0;
+    await click(view.getByLabelText('Clear the Not simmed list'));
+    expect(deleted()).toEqual([
+      'delete /simc/jfailed01',
+      'delete /simc/jfailed02',
     ]);
   });
 
@@ -397,6 +477,23 @@ describe('Team tab', () => {
     expect(view.container.textContent).toContain(
       'Sims wait until raid is over (from 9:00 PM)',
     );
+    simc = {
+      ...idle,
+      blocked: { why: 'A pull is running (Fixture Boss)', until },
+    };
+    act(() => live('lootSimQueue', { cid: CID }));
+    await settle();
+    expect(view.container.textContent).toContain(
+      'A pull is running (Fixture Boss)',
+    );
+    expect(view.container.textContent).not.toContain('(from ');
+    simc = {
+      ...idle,
+      queue: [job('jwaiting1', CID)],
+      blocked: { why: 'Sims wait until raid is over', until },
+    };
+    act(() => live('lootSimQueue', { cid: CID }));
+    await settle();
     expect(
       within(view.getByRole('region', { name: 'Our sims' })).getByRole('status')
         .textContent,
@@ -406,7 +503,14 @@ describe('Team tab', () => {
   test('lists everyone left out once, by reason', async () => {
     simc = {
       ...idle,
-      failed: [{ cid: CID, content: 'raid-myth', message: 'No armory data.' }],
+      failed: [
+        {
+          id: 'jfailed01',
+          cid: CID,
+          content: 'raid-myth',
+          message: 'No armory data.',
+        },
+      ],
     };
     started = {
       queued: [],
@@ -448,6 +552,9 @@ describe('Loot settings', () => {
     const view = await open('settings');
     const toggle = view.getByLabelText('Weekly run');
     expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(view.container.textContent).toContain(
+      'The first run is the Tuesday after you switch it on.',
+    );
     await click(toggle);
     expect(JSON.stringify(server.posts)).toContain(
       '{"op":"set","path":["sims","weekly"],"value":true}',
@@ -584,6 +691,6 @@ describe('derive', () => {
         ],
         (cid) => cid.toUpperCase(),
       ),
-    ).toEqual([{ message: 'x', names: 'A, B' }]);
+    ).toEqual([{ message: 'x', cids: ['a', 'b'], names: 'A, B' }]);
   });
 });

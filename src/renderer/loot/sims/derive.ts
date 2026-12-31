@@ -1,5 +1,6 @@
 // [RoomFortyRecorder] Our own sims: the texts and rules the app needs. No React.
 import { dateTime, timeOfDay } from '../../clock';
+import { roleOfSpec } from '../../roster/classData';
 import type { RosterData } from '../../roster/model';
 import type { LootTableRaid, SimQueueAnswer, SimRecord } from '../model';
 
@@ -22,10 +23,13 @@ export const ownSimTitle = (sim: SimRecord) =>
     ...(sim.warnings ?? []),
   ].join('\n');
 
-/** The raid's mains, as the server picks them. */
+/** The raid's mains, as the server picks them (healers are never simmed). */
 export const raidMains = (team: RosterData) =>
   Object.entries(team.chars ?? {})
-    .filter(([, c]) => c.status === 'main' && team.players?.[c.player])
+    .filter(
+      ([, c]) =>
+        c.status === 'main' && team.players?.[c.player] && !isHealer(c.spec),
+    )
     .map(([cid, c]) => ({ cid, spec: c.spec }));
 
 /** Who has a pasted Mythic sim that ours would replace (spec 0: any spec). */
@@ -63,12 +67,18 @@ export const queueLine = (
   return parts.length ? parts.join(' · ') : null;
 };
 
+/** The server's reason; a time only for a raid night. */
 export const blockedLine = (blocked: SimQueue['blocked']) => {
   if (!blocked) return null;
-  return blocked.until === null
-    ? blocked.why
-    : `${blocked.why} (from ${timeOfDay(blocked.until)})`;
+  return blocked.until !== null && blocked.why.includes('raid is over')
+    ? `${blocked.why} (from ${timeOfDay(blocked.until)})`
+    : blocked.why;
 };
+
+/** As the server says it (simc-items.mjs). */
+export const HEALER_NOTE = 'Healers use QE Live. Paste a QE Live link.';
+
+export const isHealer = (spec: number) => roleOfSpec(spec) === 'healer';
 
 /** Everyone left out, one line per reason. */
 export const notSimmed = (
@@ -78,11 +88,12 @@ export const notSimmed = (
   const why = new Map(people.map((p) => [p.cid, p.message]));
   const byReason = new Map<string, string[]>();
   why.forEach((message, cid) =>
-    byReason.set(message, [...(byReason.get(message) ?? []), nameOf(cid)]),
+    byReason.set(message, [...(byReason.get(message) ?? []), cid]),
   );
-  return [...byReason].map(([message, names]) => ({
+  return [...byReason].map(([message, cids]) => ({
     message,
-    names: names.join(', '),
+    cids,
+    names: cids.map(nameOf).join(', '),
   }));
 };
 

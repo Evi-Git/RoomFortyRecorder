@@ -1,6 +1,6 @@
 // [RoomFortyRecorder] Starting and cancelling our own sims from the Team tab.
 import React from 'react';
-import { cancelSim, getSims, startSims } from '../api';
+import { Answer, cancelSim, clearSimQueue, getSims, startSims } from '../api';
 import type { SimRecord, SimStartAnswer } from '../model';
 import { pastedSims, SimQueue } from './derive';
 import { useSimQueue } from './useSimQueue';
@@ -48,16 +48,45 @@ export const useSimRuns = (enabled: boolean) => {
     else await send(cids, false);
   };
 
-  const cancel = async (jobs: string[]) => {
+  /** Delete in order, then ask again. */
+  const remove = async (calls: (() => Promise<Answer<unknown>>)[]) => {
     setBusy(true);
     setError(null);
-    // One at a time, so a waiting job doesn't start in between.
-    for (const job of jobs) {
-      const r = await cancelSim(job);
+    for (const call of calls) {
+      const r = await call();
       if (!r.ok) setError(r.error);
     }
     setBusy(false);
     reload();
+  };
+
+  const cancel = (job: string) => remove([() => cancelSim(job)]);
+
+  const cancelAll = () => {
+    const running = queue?.running?.id;
+    // The waiting ones first, so none starts when the running one stops.
+    return remove([
+      clearSimQueue,
+      ...(running ? [() => cancelSim(running)] : []),
+    ]);
+  };
+
+  /** Take people off the "Not simmed" list. */
+  const dismiss = (cids: string[]) => {
+    const gone = new Set(cids);
+    setLeft(
+      (l) =>
+        l && {
+          ...l,
+          kept: l.kept.filter((cid) => !gone.has(cid)),
+          skipped: l.skipped.filter((s) => !gone.has(s.cid)),
+        },
+    );
+    return remove(
+      (queue?.failed ?? [])
+        .filter((f) => gone.has(f.cid))
+        .map((f) => () => cancelSim(f.id)),
+    );
   };
 
   return {
@@ -69,6 +98,8 @@ export const useSimRuns = (enabled: boolean) => {
     sim,
     send,
     cancel,
+    cancelAll,
+    dismiss,
     closeAsk: () => setAsk(null),
   };
 };

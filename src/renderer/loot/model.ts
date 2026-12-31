@@ -439,7 +439,12 @@ export type SimQueueAnswer =
       running: (SimJob & { stage: number; stages: number }) | null;
       queue: SimJob[];
       blocked: { why: string; until: number | null } | null;
-      failed: { cid: string; content: LootContent; message: string }[];
+      failed: {
+        id: string;
+        cid: string;
+        content: LootContent;
+        message: string;
+      }[];
     };
 
 /** POST /loot/simc: what was queued, kept (a pasted sim stays) and left out. */
@@ -504,6 +509,8 @@ export type SimRecord = {
   enemyCount: number | null;
   /** Mean equipped item level at sim time (re-sim hint). */
   charIlvl: number | null;
+  /** Imports: how `charIlvl` counts two-handers (server). */
+  ilvlRule?: number;
   /** Raidbots smart-sim stage reached. */
   stage: number | null;
   /** itemId -> best row for that item. */
