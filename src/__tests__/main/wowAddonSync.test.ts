@@ -266,6 +266,14 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     });
   });
 
+  /** Wait for `check`, not for a fixed time: a busy machine is slow. */
+  const when = async (check: () => boolean) => {
+    for (const end = Date.now() + 15_000; !check() && Date.now() < end; ) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(check()).toBe(true);
+  };
+
   test('says whether the addon folders have been looked at yet', async () => {
     const sync = WowAddonSync.getInstance();
     expect(sync.getStatus().inspected).toBe(false);
@@ -597,8 +605,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     liveStatusListeners.forEach((fn) =>
       fn({ state: 'open', connectionId: 'conn-1' }),
     );
-    await new Promise((r) => setTimeout(r, 200));
-    expect(sync.getStatus().state).toBe('serverUnsupported');
+    await when(() => sync.getStatus().state === 'serverUnsupported');
 
     mockAddonBundleRequest.mockResolvedValueOnce({
       status: 200,
@@ -608,10 +615,10 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     liveStatusListeners.forEach((fn) =>
       fn({ state: 'open', connectionId: 'conn-2' }),
     );
-    await new Promise((r) => setTimeout(r, 2_900));
-    expect(sync.getStatus().state).toBe('synced');
+    await when(() => sync.getStatus().bundleHash === 'dddd4444');
+    await when(() => sync.getStatus().state === 'synced');
     expect(sync.getStatus().bundleHash).toBe('dddd4444');
-  });
+  }, 40000);
 
   test('coalesces concurrent syncNow(false) + syncNow(true) and runs queued forced sync (C10)', async () => {
     await writeBundledAddon(mockBundledRoot);
@@ -835,9 +842,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       });
       const first = sync.scanSavedVariablesAwards();
       const second = sync.scanSavedVariablesAwards();
-      await new Promise((r) => {
-        setTimeout(r, 50);
-      });
+      await when(() => mockPullDeskRequest.mock.calls.length > 0);
       expect(sent()).toHaveLength(1);
       release();
       await Promise.all([first, second]);
@@ -849,12 +854,21 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       await writeBundledAddon(mockBundledRoot);
       await writeAwards([award('rfaward-0001'), tombstone('rfaward-0002')]);
       const sync = await officerSync();
+      // start() and each sign-in begin a sync of their own, and `syncNow` only
+      // hands back the one already running: wait until none is left.
+      const settled = () => {
+        const s = sync as unknown as { inFlight: Promise<unknown> | null };
+        return when(() => !s.inFlight);
+      };
       sync.start(); // registers the sign-in listener
       mockPullDeskRequest.mockResolvedValue({
         imported: 1,
         undone: ['rfaward-0002'],
       });
       await sync.scanSavedVariablesAwards();
+      // A scan the watcher started may be the one sending.
+      await when(() => sent().length === 1);
+      await settled();
 
       const bundle = {
         status: 200,
@@ -873,7 +887,9 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         signInListeners.forEach((fn) => fn({ state }));
       });
       await sync.syncNow(false);
+      await settled();
       await sync.scanSavedVariablesAwards();
+      await when(() => sent().length >= 2);
       expect(sent()).toHaveLength(2);
       expect(sent()[1]).toMatchObject({
         awards: [{ rfAwardId: 'rfaward-0001' }],
@@ -881,9 +897,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       });
       expect(sync.getStatus().importedAwardsCount).toBe(1);
       // The syncs the sign-in started finish before the folder goes.
-      await new Promise((r) => {
-        setTimeout(r, 200);
-      });
+      await settled();
       expect(sync.getStatus().state).toBe('synced');
     });
 
@@ -939,9 +953,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         return { imported: 1 };
       });
       const scanning = sync.scanSavedVariablesAwards();
-      await new Promise((r) => {
-        setTimeout(r, 50);
-      });
+      await when(() => mockPullDeskRequest.mock.calls.length > 0);
       mockSignInState = 'signedOut';
       signInListeners.forEach((fn) => fn({ state: 'signedOut' }));
       release();
@@ -1245,7 +1257,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     const sync = WowAddonSync.getInstance();
     sync.start();
     // Initial start() kicks off syncNow(false, true) which blocks on syncGate.
-    await new Promise((r) => setTimeout(r, 20));
+    await when(() => mockAddonBundleRequest.mock.calls.length === 1);
 
     // Arm an SSE debounce timer right before uninstall AND queue a coalesced resync.
     liveEventListeners.forEach((fn) => fn({ event: 'addonBundle', data: {} }));
@@ -1544,7 +1556,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       await sync.syncNow(false);
       sync.start(); // the re-run only happens while the sync is started
       const first = sync.scanSavedVariablesPersonal();
-      await new Promise((r) => setTimeout(r, 20));
+      await when(() => mockAddonPersonalRequest.mock.calls.length === 1);
       // A second /reload writes a newer 2-16 while the first PUT is out.
       await fs.promises.writeFile(
         svPath(),
@@ -1600,7 +1612,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
           return putOk;
         });
         const scanning = sync.scanSavedVariablesPersonal();
-        await new Promise((r) => setTimeout(r, 20));
+        await when(() => mockAddonPersonalRequest.mock.calls.length > 0);
         mockAddonBundleRequest.mockResolvedValueOnce({
           status: 200,
           data: bundleWith(serverDoc),
@@ -1682,8 +1694,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         try {
           mockAddonPersonalRequest.mockResolvedValue(putOk);
           const scanning = sync.scanSavedVariablesPersonal();
-          await new Promise((r) => setTimeout(r, 20));
-          expect(held).toBe(true);
+          await when(() => held);
           mockAddonBundleRequest.mockResolvedValueOnce({
             status: 200,
             data: bundleWith({ ...serverDoc, owner: 'bbbbbbbbbbbb' }),
@@ -1712,7 +1723,7 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
           return putOk;
         });
         const first = sync.scanSavedVariablesPersonal();
-        await new Promise((r) => setTimeout(r, 20));
+        await when(() => mockAddonPersonalRequest.mock.calls.length === 1);
         await sync.scanSavedVariablesPersonal(); // sets pendingPersonalScan
         sync.stop();
         release();
@@ -2673,10 +2684,17 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     await fs.promises.writeFile(clip, 'damaged');
     const sync = WowAddonSync.getInstance();
     const real = global.setTimeout;
-    const timers = jest
-      .spyOn(global, 'setTimeout')
-      .mockImplementation(((fn: () => void, ms?: number) =>
-        real(fn, ms === 30_000 ? 20 : ms)) as typeof setTimeout);
+    let retried = 0;
+    const timers = jest.spyOn(global, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+    ) =>
+      ms === 30_000
+        ? real(() => {
+            retried += 1;
+            fn();
+          }, 20)
+        : real(fn, ms)) as typeof setTimeout);
     const tries = () => timers.mock.calls.filter((c) => c[1] === 30_000).length;
     try {
       const first = await sync.installAddons(false);
@@ -2685,7 +2703,9 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       expect(soundRow(first)?.state).toBe('updateAvailable');
 
       // Three retries, then left alone: the addon's success resets nothing.
-      await new Promise((r) => real(r, 500));
+      // The third one has run and finished, so a fourth would be there by now.
+      const busy = sync as unknown as { addonOpInFlight: unknown };
+      await when(() => retried === 3 && !busy.addonOpInFlight);
       expect(tries()).toBe(3);
 
       await fs.promises.writeFile(clip, 'ogg-1');

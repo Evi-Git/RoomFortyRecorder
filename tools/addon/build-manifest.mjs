@@ -6,8 +6,11 @@
  * Usage:
  *   node tools/addon/build-manifest.mjs          # regenerate assets/addon/manifest.json
  *   node tools/addon/build-manifest.mjs --check  # exit 1 if manifest.json is stale
+ *   node tools/addon/build-manifest.mjs --check-versions  # only the version check
  *
- * Both refuse when a .toc or RoomForty/Init.lua has another version than
+ * Only release PRs commit manifest.json, so it may be stale on main.
+ *
+ * All three refuse when a .toc or RoomForty/Init.lua has another version than
  * RoomForty.toc: the suite has one version.
  */
 import crypto from 'node:crypto';
@@ -88,7 +91,9 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-if (checkOnly) {
+if (process.argv.includes('--check-versions')) {
+  console.log(`Addon versions OK (${manifest.version})`);
+} else if (checkOnly) {
   let actual = '';
   try {
     actual = fs.readFileSync(MANIFEST_PATH, 'utf8');
