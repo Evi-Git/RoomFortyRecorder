@@ -116,7 +116,7 @@ end
 
 --- What should be registered now, in the order it gets a place, and how many don't fit.
 local function desired()
-  local list, seen, dropped, from = {}, {}, 0, {}
+  local list, seen, dropped, from, named = {}, {}, 0, {}, {}
   if not wanted() then return list, dropped, from end
   local difficulty = Rules.Difficulty()
   local identity = RF.GetPlayerIdentity()
@@ -135,8 +135,8 @@ local function desired()
         seen[key] = true
         if #list >= Sounds.MAX then
           dropped = dropped + 1
-          if not from[entry.doc] then
-            from[entry.doc] = true
+          if not named[entry.doc] then
+            named[entry.doc] = true
             from[#from + 1] = Rules.BossName(entry.doc)
           end
         else

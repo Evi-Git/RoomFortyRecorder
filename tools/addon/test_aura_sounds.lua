@@ -16,6 +16,13 @@ local function rule(id, spellId, unit, more)
 end
 
 -- A mocked WoW. `G.roster` is the raid as { name, role }; raid1 is me.
+-- As Data.lua writes them: a boss's id is a number there.
+local function asWritten(docs)
+  local out = {}
+  for id, rules in pairs(docs) do out[tonumber(id) or id] = rules end
+  return out
+end
+
 local function game(docs, fn)
   t.mocked(function(env)
     local saved = {}
@@ -76,7 +83,7 @@ local function game(docs, fn)
       G.made[#G.made + 1] = f
       return f
     end
-    _G.RoomForty_Data = docs and { auraRules = docs } or {}
+    _G.RoomForty_Data = docs and { auraRules = asWritten(docs) } or {}
 
     -- One frame: the timers due at once. The 3 s ones stay for `G.later`.
     function G.step()

@@ -59,7 +59,8 @@ function Rules.All()
   for id, list in pairs(docs) do
     if type(list) == "table" and (id == "always" or tonumber(id)) then ids[#ids + 1] = id end
   end
-  local function rank(id) return id == "always" and 0 or current[id] and 1 or 2 end
+  -- Data.lua writes a boss's id as a number.
+  local function rank(id) return id == "always" and 0 or current[tostring(id)] and 1 or 2 end
   table.sort(ids, function(a, b)
     if rank(a) ~= rank(b) then return rank(a) < rank(b) end
     return (tonumber(a) or 0) > (tonumber(b) or 0)
