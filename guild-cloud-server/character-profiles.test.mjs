@@ -858,6 +858,19 @@ test('sim gear and talents are asked for and saved only with SimC set up', async
   }
 });
 
+test('simOf gives what our own sims read from the last armory answer', async () => {
+  const net = fakeNet();
+  const { p } = make(net, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' } });
+  const list = chars('Evi');
+  assert.equal(await p.simOf(list[0].key), null);
+  await p.refreshNow(list);
+  const entry = await p.simOf(list[0].key);
+  assert.equal(entry.found, true);
+  assert.ok(entry.at > 0);
+  assert.equal(entry.sim.gear[0].slot, 'HEAD');
+  await p.close();
+});
+
 test('a failed talent answer keeps the last talents of the same spec', async () => {
   const storage = tmp();
   const net = fakeNet();
@@ -905,5 +918,33 @@ test("a failed talent answer doesn't keep another spec's talents", async () => {
   down = true;
   const after = await sim();
   assert.deepEqual([after.specId, after.talents], [66, null]);
+  await p.close();
+});
+
+test('sim gear remembers the refresh that first showed it', async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let ilvl = null;
+  const fetchImpl = async (url) => {
+    const res = await net.fetchImpl(url);
+    const body = await res.json();
+    if (ilvl && body.equipped_items) body.equipped_items[0].level.value = ilvl;
+    return reply(body, res.status);
+  };
+  let time = Date.now();
+  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => time });
+  const list = chars('Evi');
+  const since = async () => {
+    time += 3600000;
+    await p.refreshNow(list);
+    return (await p.simOf(list[0].key)).sim.since;
+  };
+  assert.equal(await since(), null);
+  assert.equal(await since(), null);
+  ilvl = 720;
+  const changed = await since();
+  assert.equal(changed, time);
+  assert.equal(await since(), changed);
+  assert.equal((await p.simOf(list[0].key)).lastLogin, 123);
   await p.close();
 });

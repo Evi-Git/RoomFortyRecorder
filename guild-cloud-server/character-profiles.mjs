@@ -650,6 +650,8 @@ export const createCharacterProfiles = ({
     return null;
   };
 
+  const wornOf = (sim) => JSON.stringify(sim.gear.map((g) => [g.slot, g.itemId, g.ilvl]));
+
   const armoryChar = async (name, realm, signal, previous = null) => {
     const base = `/profile/wow/character/${encodeURIComponent(realmSlug(realm))}/${encodeURIComponent(name.toLowerCase())}`;
     const summary = await armoryGet(base, signal);
@@ -663,6 +665,8 @@ export const createCharacterProfiles = ({
     ]);
     const sim = simsOn ? parseSimCharacter(summary, equipment, talents) : null;
     if (sim && talents === undefined && previous?.sim?.specId === sim.specId) sim.talents = previous.sim.talents;
+    // When the armory first showed this gear; null when it was already worn the first time we looked.
+    if (sim) sim.since = !previous?.sim ? null : wornOf(previous.sim) === wornOf(sim) ? (previous.sim.since ?? null) : now();
     const gear = parseEquipment(equipment);
     return {
       data: {
@@ -1163,6 +1167,14 @@ export const createCharacterProfiles = ({
     return lastSaveOk;
   };
 
-  return { start, close, flush, report, refresh, refreshNow, rosterChanged, guildMembers, isRunning: () => Boolean(running), ready: load, file, characterKey };
+  /** What our own sims read: `{ at, found, lastLogin, sim }` from the last armory answer, or null. */
+  const simOf = async (key) => {
+    await load();
+    const armory = entryOf(key)?.armory;
+    if (!armory?.at) return null;
+    return { at: armory.at, found: Boolean(armory.data), lastLogin: armory.data?.lastLogin ?? null, sim: armory.data?.sim ?? null };
+  };
+
+  return { simOf, start, close, flush, report, refresh, refreshNow, rosterChanged, guildMembers, isRunning: () => Boolean(running), ready: load, file, characterKey };
 };
 

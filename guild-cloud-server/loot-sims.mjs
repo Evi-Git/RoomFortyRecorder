@@ -1386,9 +1386,29 @@ export const createLootSims = (context) => {
     return out;
   };
 
+  /** Save a sim the server ran (simc-queue.mjs). False: `may(stored sim)` said it stays. */
+  const saveOwn = async (record, may) => {
+    const { cid, key } = record;
+    let saved = false;
+    await store.update((stored) => {
+      const sims = isPlain(stored?.sims) ? stored.sims : {};
+      const charSims = isPlain(sims[cid]) ? sims[cid] : {};
+      if (!may(own(charSims, key))) return stored;
+      saved = true;
+      return { v: 1, sims: { ...sims, [cid]: { ...charSims, [key]: record } } };
+    });
+    if (!saved) return false;
+    context.audit?.append?.({ by: record.by, byName: record.byName, action: 'loot.sim.own', target: cid, detail: { keys: [key] } });
+    const team = await context.team();
+    const id = own(team?.players, own(team?.chars, cid)?.player)?.discordId;
+    await context.notify('lootSims', { cid }, typeof id === 'string' && id ? [id] : []);
+    return true;
+  };
+
   return {
     handle,
     flush: () => store.flush(),
+    saveOwn,
     simsOf,
   };
 };
