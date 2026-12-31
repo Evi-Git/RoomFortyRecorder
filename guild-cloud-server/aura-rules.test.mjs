@@ -22,8 +22,9 @@ const fail = (res, status, error) => json(res, status, { error });
 const readBody = async (req) => req.body ?? {};
 
 let opCounter = 0;
-const setup = () => {
-  const collab = createCollab({ storage: tmp(), can: async (person, key) => caps[person.userName].includes(key), sweepMs: 3600000, log: () => {} });
+const setup = ({ log = () => {} } = {}) => {
+  const storage = tmp();
+  const collab = createCollab({ storage, can: async (person, key) => caps[person.userName].includes(key), sweepMs: 3600000, log });
   registerAuraType(collab);
   const call = async (user, method, rest, body) => {
     const res = {};
@@ -35,7 +36,7 @@ const setup = () => {
     return call(user, 'POST', [AURA_TYPE, id, 'ops'], { opId: `aura-op-${opCounter}`, ops });
   };
   const get = (user, id) => call(user, 'GET', [AURA_TYPE, id]);
-  return { collab, post, get };
+  return { collab, post, get, storage };
 };
 
 const RULE = CONTRACT.valid[0].rule;
@@ -144,5 +145,28 @@ test('list: always first, then bosses, with how many rules each has', async () =
   assert.ok(body.docs.every((d) => Number.isFinite(d.updatedAt)));
   assert.equal((await list(['3010'])).status, 404);
   assert.equal((await list([], 'POST')).status, 404);
+  await collab.close();
+});
+
+test('a sound of "None" is refused, whole or as one field', () => {
+  for (const sound of ['None', 'none', 'NONE']) {
+    for (const op of [set(['rules', 'uabc1234'], { ...RULE, sound }), set(['rules', 'uabc1234', 'sound'], sound)]) {
+      assert.equal(validateAuraOp(op), 'Pick a sound: a rule can\'t play "None"');
+    }
+  }
+  assert.equal(validateAuraOp(set(['rules', 'uabc1234', 'sound'], 'None of it')), true);
+});
+
+test('list: a doc that cannot be read is listed as broken and logged once', async () => {
+  const lines = [];
+  const { collab, post, storage } = setup({ log: (...args) => lines.push(args.join(' ')) });
+  await post('officer', 'always', [set(['rules', 'uabc1234'], RULE)]);
+  fs.mkdirSync(path.join(storage, 'docs', 'auras'), { recursive: true });
+  fs.writeFileSync(path.join(storage, 'docs', 'auras', '3009.json'), JSON.stringify({ version: 'x' }));
+  const res = {};
+  await createAuraRules({ collab }).handle({ method: 'GET' }, res, [], { json, fail });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.docs.map((d) => [d.id, d.rules, d.broken]), [['always', 1, undefined], ['3009', undefined, true]]);
+  assert.deepEqual(lines.filter((l) => l.includes('3009')).length, 1, lines.join('\n'));
   await collab.close();
 });

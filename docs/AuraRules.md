@@ -17,7 +17,7 @@ id `always` or `<encounterId>`. Data: `{ rules: { <ruleId>: Rule } }`, rule ids
 | `name` | the debuff's name, for people; 1 to 80 characters |
 | `on` | `gain`, `stack` or `fade` |
 | `unit` | whose aura: `me`, `cotank`, `raid` or `boss` |
-| `sound` | 1 to 100 characters, the same names as a plan line's `soundName` |
+| `sound` | 1 to 100 characters, the same names as a plan line's `soundName`; not `None` (any case) |
 | `who` | optional, 1 to 10 of a plan note's groups (not `row:`); absent: everyone |
 | `diffs` | optional, from 14, 15, 16, 17, each once; absent: all |
 | `every` | optional, 0 to 5 seconds between two plays |
@@ -33,6 +33,8 @@ Text has no control characters.
 
 `GET /api/guild/:guild/auras` (`planView`) → `{ docs: [{ id, rules, updatedAt }] }`:
 the documents that exist, `always` first, `rules` counting the `off` ones too.
+A document that can't be read is `{ id, broken: true }`; until it is repaired or
+restored it also fails every bundle. The server log names it.
 
 ## Bundle
 

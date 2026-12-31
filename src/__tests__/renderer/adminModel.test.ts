@@ -697,6 +697,16 @@ describe('describeAudit', () => {
       'Evi made 2 setup edits (Mythic, week of Dec 1)',
     );
     expect(edit('roster/team', 5)).toBe('Evi made 5 roster edits');
+    // Guild aura sounds, one document per boss and one for every fight.
+    expect(edit('auras/3182', 1)).toBe(
+      "Evi made 1 aura sound edit on Belo'ren, Child of Al'ar",
+    );
+    expect(edit('auras/3009', 2)).toBe(
+      'Evi made 2 aura sound edits on boss 3009',
+    );
+    expect(edit('auras/always')).toBe(
+      'Evi made 3 aura sound edits for every fight',
+    );
     // Wave 4: the calendar's documents.
     expect(edit('calendar/config', 2)).toBe('Evi made 2 calendar edits');
     expect(edit('calendar/away', 1)).toBe('Evi made 1 time away edit');

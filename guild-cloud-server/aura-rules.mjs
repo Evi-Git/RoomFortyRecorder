@@ -38,6 +38,7 @@ const MSG = {
   on: 'A sound plays on gain, stack or fade',
   unit: 'A rule watches me, the other tank, the raid or the boss',
   sound: 'A sound name must be 1 to 100 characters',
+  noSound: 'Pick a sound: a rule can\'t play "None"',
   who: 'A rule can be for 1 to 10 groups',
   diffs: 'Pick at least one difficulty, each only once',
   every: 'Seconds between plays must be 0 to 5',
@@ -65,13 +66,21 @@ const FIELDS = {
 const REQUIRED = ['spellId', 'name', 'on', 'unit', 'sound'];
 const OPTIONAL = ['who', 'diffs', 'every', 'off'];
 
+/** Why `value` can't be that field, or null. */
+const fieldProblem = (key, value) => {
+  // The game would play the Raid Warning for it.
+  if (key === 'sound' && typeof value === 'string' && value.toLowerCase() === 'none') return MSG.noSound;
+  const [ok, message] = FIELDS[key];
+  return ok(value) ? null : message;
+};
+
 const validateRule = (rule) => {
   if (!isPlain(rule)) return MSG.shape;
   if (Object.keys(rule).some((key) => !Object.hasOwn(FIELDS, key))) return MSG.shape;
   if (REQUIRED.some((key) => !Object.hasOwn(rule, key))) return MSG.shape;
   for (const [key, value] of Object.entries(rule)) {
-    const [ok, message] = FIELDS[key];
-    if (!ok(value)) return message;
+    const problem = fieldProblem(key, value);
+    if (problem) return problem;
   }
   return true;
 };
@@ -88,8 +97,7 @@ export const validateAuraOp = (op) => {
   if (!Object.hasOwn(FIELDS, field)) return MSG.notRule;
   if (op.op === 'del') return OPTIONAL.includes(field) || MSG.notDeletable;
   if (op.op !== 'set') return MSG.notRule;
-  const [ok, message] = FIELDS[field];
-  return ok(op.value) || message;
+  return fieldProblem(field, op.value) ?? true;
 };
 
 // ---- Authorization --------------------------------------------------------------
@@ -156,7 +164,8 @@ export const auraBundle = (docs) => {
 /**
  * GET /api/guild/:guild/auras : the docs that exist with their number of rules
  * (`off` ones included), `always` first, read through collab so unsaved edits
- * count.
+ * count. A doc that can't be read is `{ id, broken: true }`: it also fails
+ * every bundle (collab logs which).
  * @param {object} options
  * @param {ReturnType<import('./collab.mjs').createCollab>} [options.collab]
  */
@@ -167,13 +176,20 @@ export const createAuraRules = ({ collab } = {}) => {
     const ids = (await collab.listIds(AURA_TYPE)).filter(isAuraDocId);
     // `always` is 0, then the bosses by number.
     ids.sort((a, b) => (Number(a) || 0) - (Number(b) || 0));
-    const found = await Promise.all(ids.map((id) => collab.peek(AURA_TYPE, id)));
-    const docs = found.filter(Boolean).map((doc) => ({
-      id: doc.id,
-      rules: isPlain(doc.data?.rules) ? Object.keys(doc.data.rules).length : 0,
-      updatedAt: doc.updatedAt ?? null,
-    }));
-    return json(res, 200, { docs });
+    const found = await Promise.all(
+      ids.map(async (id) => {
+        let doc;
+        try {
+          doc = await collab.peek(AURA_TYPE, id, { strict: true });
+        } catch {
+          return { id, broken: true };
+        }
+        if (!doc) return null;
+        const rules = isPlain(doc.data?.rules) ? Object.keys(doc.data.rules).length : 0;
+        return { id, rules, updatedAt: doc.updatedAt ?? null };
+      }),
+    );
+    return json(res, 200, { docs: found.filter(Boolean) });
   };
   return { handle };
 };
