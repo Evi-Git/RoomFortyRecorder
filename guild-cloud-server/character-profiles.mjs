@@ -650,7 +650,9 @@ export const createCharacterProfiles = ({
     return null;
   };
 
-  const armoryChar = async (name, realm, signal) => {
+  const wornOf = (sim) => JSON.stringify(sim.gear.map((g) => [g.slot, g.itemId, g.ilvl]));
+
+  const armoryChar = async (name, realm, signal, previous = null) => {
     const base = `/profile/wow/character/${encodeURIComponent(realmSlug(realm))}/${encodeURIComponent(name.toLowerCase())}`;
     const summary = await armoryGet(base, signal);
     if (!summary) return { notFound: true };
@@ -658,8 +660,13 @@ export const createCharacterProfiles = ({
       armoryGet(`${base}/equipment`, signal),
       armoryGet(`${base}/mythic-keystone-profile`, signal),
       // Only for our own sims; without it the rest of the refresh still counts.
-      simsOn ? armoryGet(`${base}/specializations`, signal).catch(() => null) : null,
+      // undefined: it failed, which is not the same as Blizzard having none (null).
+      simsOn ? armoryGet(`${base}/specializations`, signal).catch(() => undefined) : null,
     ]);
+    const sim = simsOn ? parseSimCharacter(summary, equipment, talents) : null;
+    if (sim && talents === undefined && previous?.sim?.specId === sim.specId) sim.talents = previous.sim.talents;
+    // When the armory first showed this gear; null when it was already worn the first time we looked.
+    if (sim) sim.since = !previous?.sim ? null : wornOf(previous.sim) === wornOf(sim) ? (previous.sim.since ?? null) : now();
     const gear = parseEquipment(equipment);
     return {
       data: {
@@ -670,7 +677,7 @@ export const createCharacterProfiles = ({
         gear,
         tier: gear.filter((g) => g.tier).length,
         rating: num(mplus?.current_mythic_rating?.rating) === null ? null : Math.round(mplus.current_mythic_rating.rating),
-        ...(simsOn ? { sim: parseSimCharacter(summary, equipment, talents) } : {}),
+        ...(sim ? { sim } : {}),
       },
     };
   };
@@ -859,7 +866,7 @@ export const createCharacterProfiles = ({
           if (!enabled || down[src]) return;
           stats[`${src}Tried`] += 1;
           try {
-            const got = await fn(name, realm, control.signal);
+            const got = await fn(name, realm, control.signal, entry[src]?.data);
             consecutive[src] = 0;
             if (got.notFound) {
               entry[src] = { at: now(), data: null, error: src === 'armory' ? 'Not found on the armory' : 'Not found on Raider.io' };
@@ -1160,11 +1167,12 @@ export const createCharacterProfiles = ({
     return lastSaveOk;
   };
 
-  /** What our own sims read: `{ at, found, sim }` from the last armory answer, or null. */
+  /** What our own sims read: `{ at, found, lastLogin, sim }` from the last armory answer, or null. */
   const simOf = async (key) => {
     await load();
     const armory = entryOf(key)?.armory;
-    return armory?.at ? { at: armory.at, found: Boolean(armory.data), sim: armory.data?.sim ?? null } : null;
+    if (!armory?.at) return null;
+    return { at: armory.at, found: Boolean(armory.data), lastLogin: armory.data?.lastLogin ?? null, sim: armory.data?.sim ?? null };
   };
 
   return { simOf, start, close, flush, report, refresh, refreshNow, rosterChanged, guildMembers, isRunning: () => Boolean(running), ready: load, file, characterKey };

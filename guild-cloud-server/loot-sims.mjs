@@ -18,6 +18,7 @@ import {
   targetsOf,
 } from './loot.mjs';
 import { characterKey } from './members.mjs';
+import { isTwoHander } from './simc-items.mjs';
 
 const MAX_INPUT_CHARS = 2048;
 const MAX_REPORT_BYTES = 10 * 1024 * 1024; // 10 MB streamed cap
@@ -358,35 +359,35 @@ const fetchReportText = async (source, fetchImpl, timeoutMs = FETCH_TIMEOUT_MS, 
 // ---- Equipped item level helpers -------------------------------------------------------
 
 const IGNORED_SLOTS = new Set(['shirt', 'tabard']);
-const TWO_HAND_INV_TYPES = new Set([17, 26]); // TWOHWEAPON, RANGED
+// Blizzard's numeric inventory types that can take both hands.
+const TWO_HAND_INV_TYPES = { 15: 'RANGED', 17: 'TWOHWEAPON', 26: 'RANGEDRIGHT' };
+
+/** How `charIlvl` counts two-handers, saved with each import. */
+export const ILVL_RULE = 2;
+
+/**
+ * Equipped item level of `[{ slot, ilvl, twoHand }]`: the mean, with a
+ * two-hander and no off hand counted twice. For imports and our own sims.
+ */
+export const meanIlvl = (pieces) => {
+  const main = pieces.find((p) => p.slot === 'main_hand');
+  const both = main?.twoHand && !pieces.some((p) => p.slot === 'off_hand');
+  const sum = pieces.reduce((total, p) => total + p.ilvl, both ? main.ilvl : 0);
+  return pieces.length ? round1(sum / (pieces.length + (both ? 1 : 0))) : null;
+};
 
 const meanIlvlFromSimcItems = (simcItems) => {
   if (!isPlain(simcItems)) return null;
-  let sum = 0;
-  let count = 0;
-  let mainHandIlvl = null;
-  let mainHandIs2H = false;
-  let hasOffHand = false;
-
+  const pieces = [];
   for (const [slotKey, item] of Object.entries(simcItems)) {
-    const slot = String(slotKey).toLowerCase();
+    const slot = String(slotKey).toLowerCase().replace(/^(main|off)_?hand$/, '$1_hand');
     if (IGNORED_SLOTS.has(slot) || !isPlain(item)) continue;
     const ilvl = Number(item.itemLevel ?? item.baseItemLevel);
     if (!Number.isFinite(ilvl) || ilvl <= 0) continue;
-    sum += ilvl;
-    count += 1;
-    if (slot === 'mainhand' || slot === 'main_hand') {
-      mainHandIlvl = ilvl;
-      mainHandIs2H = TWO_HAND_INV_TYPES.has(Number(item.inventoryType));
-    } else if (slot === 'offhand' || slot === 'off_hand') {
-      hasOffHand = true;
-    }
+    const inv = TWO_HAND_INV_TYPES[Number(item.inventoryType)];
+    pieces.push({ slot, ilvl, twoHand: isTwoHander(inv, Number(item.itemSubClass)) });
   }
-  if (!hasOffHand && mainHandIs2H && mainHandIlvl !== null) {
-    sum += mainHandIlvl;
-    count += 1;
-  }
-  return count > 0 ? round1(sum / count) : null;
+  return meanIlvl(pieces);
 };
 
 const meanIlvlFromPlayerGear = (gear) => {
@@ -1027,18 +1028,6 @@ export const parseQeLiveReport = async (rawText, { reportId, season, now, lookup
   };
 };
 
-// ---- Our own sims ----------------------------------------------------------------------
-
-/**
- * May our own sim replace the stored one? A pasted sim stays, unless an officer
- * asked for it (`replace`), or for the weekly run the item level changed.
- */
-export const mayReplace = (existing, next, { reason, replace = false }) => {
-  if (!existing || existing.source === 'simc') return true;
-  if (reason === 'person') return replace === true;
-  return existing.charIlvl > 0 && next.charIlvl > 0 && Math.abs(existing.charIlvl - next.charIlvl) >= 0.1;
-};
-
 // ---- Sliding-window per-person rate limiter --------------------------------------------
 
 const createWindowLimiter = ({ limit, windowMs, now }) => {
@@ -1297,6 +1286,7 @@ export const createLootSims = (context) => {
         const fullRecords = records.map((rec) => ({
           cid,
           ...rec,
+          ilvlRule: ILVL_RULE,
           importedAt,
           by,
           byName,
@@ -1396,14 +1386,14 @@ export const createLootSims = (context) => {
     return out;
   };
 
-  /** Save a sim the server ran (simc-queue.mjs). False: the stored sim stays. */
-  const saveOwn = async (record, rule) => {
+  /** Save a sim the server ran (simc-queue.mjs). False: `may(stored sim)` said it stays. */
+  const saveOwn = async (record, may) => {
     const { cid, key } = record;
     let saved = false;
     await store.update((stored) => {
       const sims = isPlain(stored?.sims) ? stored.sims : {};
       const charSims = isPlain(sims[cid]) ? sims[cid] : {};
-      if (!mayReplace(own(charSims, key), record, rule)) return stored;
+      if (!may(own(charSims, key))) return stored;
       saved = true;
       return { v: 1, sims: { ...sims, [cid]: { ...charSims, [key]: record } } };
     });

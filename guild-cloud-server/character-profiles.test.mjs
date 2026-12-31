@@ -870,3 +870,81 @@ test('simOf gives what our own sims read from the last armory answer', async () 
   assert.equal(entry.sim.gear[0].slot, 'HEAD');
   await p.close();
 });
+
+test('a failed talent answer keeps the last talents of the same spec', async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let answer = () => reply({ specializations: [{ specialization: { id: 65 }, loadouts: [{ is_active: true, talent_loadout_code: 'CODE' }] }] });
+  const fetchImpl = async (url) => (String(url).includes('/specializations') ? answer() : net.fetchImpl(url));
+  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => (time += 3600000) });
+  let time = Date.now();
+  const list = chars('Evi');
+  const talents = async () => {
+    await p.refreshNow(list);
+    return Object.values(JSON.parse(fs.readFileSync(path.join(storage, 'roster', 'profiles.json'), 'utf8')).chars)[0].armory.data.sim.talents;
+  };
+  assert.equal(await talents(), 'CODE');
+  answer = () => reply({}, 500);
+  assert.equal(await talents(), 'CODE');
+  // Blizzard saying there are none is an answer.
+  answer = () => reply({}, 404);
+  assert.equal(await talents(), null);
+  await p.close();
+});
+
+test("a failed talent answer doesn't keep another spec's talents", async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let specId = 65;
+  let down = false;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('/specializations')) {
+      return down ? reply({}, 500) : reply({ specializations: [{ specialization: { id: 65 }, loadouts: [{ is_active: true, talent_loadout_code: 'CODE' }] }] });
+    }
+    const res = await net.fetchImpl(url);
+    const body = await res.json();
+    if (body.active_spec) body.active_spec.id = specId;
+    return reply(body, res.status);
+  };
+  let time = Date.now();
+  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => (time += 3600000) });
+  const list = chars('Evi');
+  const sim = async () => {
+    await p.refreshNow(list);
+    return Object.values(JSON.parse(fs.readFileSync(path.join(storage, 'roster', 'profiles.json'), 'utf8')).chars)[0].armory.data.sim;
+  };
+  assert.equal((await sim()).talents, 'CODE');
+  specId = 66;
+  down = true;
+  const after = await sim();
+  assert.deepEqual([after.specId, after.talents], [66, null]);
+  await p.close();
+});
+
+test('sim gear remembers the refresh that first showed it', async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let ilvl = null;
+  const fetchImpl = async (url) => {
+    const res = await net.fetchImpl(url);
+    const body = await res.json();
+    if (ilvl && body.equipped_items) body.equipped_items[0].level.value = ilvl;
+    return reply(body, res.status);
+  };
+  let time = Date.now();
+  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => time });
+  const list = chars('Evi');
+  const since = async () => {
+    time += 3600000;
+    await p.refreshNow(list);
+    return (await p.simOf(list[0].key)).sim.since;
+  };
+  assert.equal(await since(), null);
+  assert.equal(await since(), null);
+  ilvl = 720;
+  const changed = await since();
+  assert.equal(changed, time);
+  assert.equal(await since(), changed);
+  assert.equal((await p.simOf(list[0].key)).lastLogin, 123);
+  await p.close();
+});

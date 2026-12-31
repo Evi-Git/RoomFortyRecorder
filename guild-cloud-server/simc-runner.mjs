@@ -5,6 +5,7 @@
 // through a shell, and reads only a file written here.
 
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +25,10 @@ export class SimRunError extends Error {
 const TAIL_CHARS = 4000;
 const MAX_REPORT_BYTES = 64 * 1024 * 1024;
 const KILL_WAIT_MS = 10 * 1000;
+// What one run may hold on disk: the input, the report and anything else.
+const MAX_DISK_BYTES = MAX_REPORT_BYTES;
+const DISK_LOOK_MS = 2000;
+const RUN_DIR = 'rf-simc-run-';
 // SimC needs none of the server's settings, and gets none of its secrets.
 const CHILD_ENV = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE'];
 
@@ -47,6 +52,20 @@ const lowest = (pid) => {
   }
 };
 
+const dirBytes = async (dir) => {
+  const names = await fsp.readdir(dir, { recursive: true }).catch(() => []);
+  const sizes = await Promise.all(names.map((n) => fsp.stat(path.join(dir, n)).then((s) => (s.isFile() ? s.size : 0), () => 0)));
+  return sizes.reduce((a, b) => a + b, 0);
+};
+
+/** Run folders left behind by a server that was stopped in the middle. */
+export const cleanRunDirs = async (root = os.tmpdir()) => {
+  const names = await fsp.readdir(root).catch(() => []);
+  await Promise.all(
+    names.filter((n) => n.startsWith(RUN_DIR)).map((n) => fsp.rm(path.join(root, n), { recursive: true, force: true }).catch(() => {})),
+  );
+};
+
 const readReport = async (file) => {
   try {
     if ((await fsp.stat(file)).size > MAX_REPORT_BYTES) return null;
@@ -66,8 +85,18 @@ const readReport = async (file) => {
  * @param {number} o.timeoutMs
  * @param {AbortSignal} [o.signal]  kills the process
  */
-export const runSimc = async ({ command, input, timeoutMs, signal, spawnImpl = spawn, killWaitMs = KILL_WAIT_MS }) => {
-  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rf-simc-'));
+export const runSimc = async ({
+  command,
+  input,
+  timeoutMs,
+  signal,
+  spawnImpl = spawn,
+  killWaitMs = KILL_WAIT_MS,
+  tmpRoot = os.tmpdir(),
+  maxDiskBytes = MAX_DISK_BYTES,
+  diskLookMs = DISK_LOOK_MS,
+}) => {
+  const dir = await fsp.mkdtemp(path.join(tmpRoot, RUN_DIR));
   const inFile = path.join(dir, 'in.simc');
   const outFile = path.join(dir, 'out.json');
   try {
@@ -95,7 +124,9 @@ export const runSimc = async ({ command, input, timeoutMs, signal, spawnImpl = s
       if (child.pid) lowest(child.pid);
       let timer = null;
       let giveUp = null;
+      let look = null;
       const done = (error) => {
+        clearInterval(look);
         clearTimeout(timer);
         clearTimeout(giveUp);
         signal?.removeEventListener('abort', stop);
@@ -119,6 +150,9 @@ export const runSimc = async ({ command, input, timeoutMs, signal, spawnImpl = s
         kill('stopped');
       }
       timer = setTimeout(() => kill('timeout'), timeoutMs);
+      look = setInterval(async () => {
+        if ((await dirBytes(dir)) > maxDiskBytes) kill('disk');
+      }, diskLookMs);
       signal?.addEventListener('abort', stop, { once: true });
       // SimC prints a lot: read all of it, keep the end.
       child.stdout?.on('data', (chunk) => {
@@ -132,6 +166,7 @@ export const runSimc = async ({ command, input, timeoutMs, signal, spawnImpl = s
     });
     if (why === 'stopped') throw new SimRunError('stopped', 'The sim was stopped');
     if (why === 'timeout') throw new SimRunError('timeout', 'The sim took too long');
+    if (why === 'disk') throw new SimRunError('failed', 'SimC wrote too much to disk and was stopped');
     // SimC can end with an error code and still write a good report.
     const report = await readReport(outFile);
     if (report) return report;
@@ -159,23 +194,25 @@ export const survivors = (results, baseline) =>
  *
  * @param {object} o
  * @param {(input: string) => Promise<object>} o.run  one SimC run (runSimc)
+ * @param {object} [o.keep]  filled with the finished stages; passed again after a
+ *   stop, with the same character and items, it goes on from there
  * @returns {Promise<{ json: object, rows: object[], warnings: string[] }>} for toSimRecord
  */
-export const runStages = async ({ character, items, options = {}, run, onStage }) => {
-  const { rows, warnings } = buildSimcInput({ character, items, options });
+export const runStages = async ({ character, items, options = {}, run, onStage, keep = {} }) => {
+  const { text: whole, rows, warnings } = buildSimcInput({ character, items, options });
   const byKey = new Map(items.map((item) => [buildSimcInput({ character, items: [item] }).rows[0].key, item]));
-  let worn = character;
-  let releveled = false;
-  let left = rows.map((r) => r.key);
-  let unknown = 0;
-  let last = null;
-  const done = new Map();
-  let stage = 0;
-  while (stage < STAGES.length && (stage === 0 || left.length)) {
+  const key = crypto.createHash('sha1').update(whole).digest('hex');
+  if (keep.key !== key) {
+    Object.assign(keep, {
+      key, stage: 0, left: rows.map((r) => r.key), done: new Map(), last: null, worn: character, releveled: false, unknown: 0,
+    });
+  }
+  while (keep.stage < STAGES.length && (keep.stage === 0 || keep.left.length)) {
+    const { stage, worn, left } = keep;
     onStage?.({ stage: stage + 1, stages: STAGES.length, rows: left.length });
     const { text } = buildSimcInput({
       character: worn,
-      items: left.map((key) => byKey.get(key)),
+      items: left.map((k) => byKey.get(k)),
       options: { ...options, targetError: STAGES[stage] },
     });
     let json;
@@ -184,29 +221,30 @@ export const runStages = async ({ character, items, options = {}, run, onStage }
       json = await run(text);
     } catch (error) {
       // One item SimC doesn't know stops the whole run: leave its row out.
-      if (error.code !== 'item' || !left.includes(error.key) || unknown >= MAX_UNKNOWN) throw error;
-      unknown += 1;
-      left = left.filter((key) => key !== error.key);
+      if (error.code !== 'item' || !left.includes(error.key) || keep.unknown >= MAX_UNKNOWN) throw error;
+      keep.unknown += 1;
+      keep.left = left.filter((k) => k !== error.key);
       continue;
     }
     // The armory's stats on an item SimC reads at another level would be scaled twice.
-    if (!releveled) {
-      releveled = true;
+    if (!keep.releveled) {
+      keep.releveled = true;
       const off = offLevelSlots(worn.gear, json.sim.players[0].gear);
       const scaled = (g) => off.includes(simcSlot(g.slot)) && Object.keys(g.stats ?? {}).length > 0;
       if (worn.gear.some(scaled)) {
-        worn = { ...worn, gear: worn.gear.map((g) => (scaled(g) ? { ...g, stats: {} } : g)) };
+        keep.worn = { ...worn, gear: worn.gear.map((g) => (scaled(g) ? { ...g, stats: {} } : g)) };
         continue;
       }
     }
     const dps = json.sim.players[0].collected_data.dps;
     const baseline = { mean: dps.mean, error: 1.96 * (dps.mean_std_dev ?? 0) };
     const results = (json.sim.profilesets?.results ?? []).filter((r) => left.includes(r.name));
-    for (const r of results) done.set(r.name, { ...r, gainBase: dps.mean, simbot: { stage: stage + 1 } });
-    last = json;
-    left = survivors(results, baseline);
-    stage += 1;
+    for (const r of results) keep.done.set(r.name, { ...r, gainBase: dps.mean, simbot: { stage: stage + 1 } });
+    keep.last = json;
+    keep.left = survivors(results, baseline);
+    keep.stage += 1;
   }
+  const { last, done } = keep;
   return {
     json: {
       version: last.version,

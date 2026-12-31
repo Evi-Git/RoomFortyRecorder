@@ -1589,6 +1589,7 @@ export const createPullDesk = (options) => {
     }
 
     const who = String(req.cloudUserId || req.cloudUserName);
+    options.onClaim?.(who);
     pull.candidates ??= {};
     const previous = pull.candidates[who];
     pull.candidates[who] = {

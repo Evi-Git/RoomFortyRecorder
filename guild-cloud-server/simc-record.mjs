@@ -2,17 +2,45 @@
 // import makes (docs/Loot.md). The run is dressed as a Raidbots answer and
 // read by the same parser, so the stored shape can't drift from an import.
 
-import { parseRaidbotsReport } from './loot-sims.mjs';
+import { ILVL_RULE, meanIlvl, parseRaidbotsReport } from './loot-sims.mjs';
 import { SimcError, simcSlot, specOf, wornTwoHander } from './simc-items.mjs';
 
-/** Equipped item level, a two-hander counted twice, as for an import. */
-export const equippedIlvl = ({ gear, specId }) => {
-  const worn = (gear ?? []).filter((g) => g?.ilvl > 0);
-  if (!worn.length) return null;
-  const main = worn.find((g) => simcSlot(g.slot) === 'main_hand');
-  const both = wornTwoHander(main, specOf(Number(specId)).cls) && !worn.some((g) => simcSlot(g.slot) === 'off_hand');
-  const sum = worn.reduce((total, g) => total + g.ilvl, both ? main.ilvl : 0);
-  return Math.round((sum / (worn.length + (both ? 1 : 0))) * 10) / 10;
+const piecesOf = ({ gear, specId }) => {
+  const { cls } = specOf(Number(specId));
+  return (gear ?? [])
+    .filter((g) => g?.ilvl > 0)
+    .map((g) => ({ slot: simcSlot(g.slot), ilvl: g.ilvl, twoHand: wornTwoHander(g, cls) }));
+};
+
+/**
+ * Whether a saved record's `charIlvl` is this gear's item level. Imports without
+ * `ilvlRule` were saved when a bow counted once and a lone wand twice, and the
+ * report they came from is gone, so their lone main hand may count either way.
+ */
+export const sameIlvl = (record, character) => {
+  const pieces = piecesOf(character);
+  const old = record?.source !== 'simc' && !(record?.ilvlRule >= ILVL_RULE);
+  return (old ? [true, false] : [null]).some((twoHand) => {
+    const counted = twoHand === null ? pieces : pieces.map((p) => (p.slot === 'main_hand' ? { ...p, twoHand } : p));
+    const ilvl = meanIlvl(counted);
+    return ilvl !== null && Math.abs(ilvl - record?.charIlvl) < 0.05;
+  });
+};
+
+/**
+ * May our own sim replace the stored one? `rule`: { reason, replace, askedAt }.
+ * A pasted sim stays when it was imported after our sim was asked for, when a
+ * person didn't say `replace`, and in the weekly run unless the armory shows
+ * another item level in gear that is newer than the paste (`character.lastLogin`,
+ * and `since`: the refresh that first showed it).
+ */
+export const mayReplace = (existing, rule, character = null) => {
+  if (!existing || existing.source === 'simc') return true;
+  if (existing.importedAt > rule.askedAt) return false;
+  if (rule.reason === 'person') return rule.replace === true;
+  const pasted = existing.simmedAt ?? existing.importedAt;
+  if (!(character?.lastLogin > pasted && character.since > pasted && existing.charIlvl > 0)) return false;
+  return !sameIlvl(existing, character);
 };
 
 // Our slot names that SimC's report spells differently.
@@ -52,7 +80,7 @@ const lookupOf = (table) => {
  * @param {object} o.character  { specId, gear }
  * @param {object} o.table      GET /loot/table
  * @param {string} o.jobId
- * @param {object} [o.season]
+ * @param {string} [o.season]  season id
  * @param {string[]} [o.warnings]  what itemRows and buildSimcInput left out
  * @param {string} [o.simcVersion]
  */
@@ -93,7 +121,7 @@ export const toSimRecord = ({ json, rows, character, table, jobId, season = null
     ...record,
     source: 'simc',
     ...(version ? { simcVersion: version } : {}),
-    charIlvl: equippedIlvl(character),
+    charIlvl: meanIlvl(piecesOf(character)),
     warnings: [
       ...record.warnings,
       ...warnings,
