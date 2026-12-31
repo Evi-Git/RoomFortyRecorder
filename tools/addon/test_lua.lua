@@ -40,17 +40,23 @@ for _, name in ipairs({
   run("test_" .. name)
 end
 
--- Any other test file, by name.
+-- Any other test file, by name. One that returns `function(env)` gets a mocked
+-- world of its own.
 local windows = package.config:sub(1, 1) == "\\"
 local list = assert(io.popen(windows and 'dir /b "tools\\addon\\test_*.lua"' or "ls " .. DIR))
-local others = {}
+local others, listed = {}, false
 for line in list:lines() do
   local name = line:match("^(test_.+)%.lua%s*$")
+  if name == "test_lua" then listed = true end
   if name and not ran[name] then others[#others + 1] = name end
 end
 list:close()
+assert(listed, "could not list " .. DIR .. ", so new test files would be skipped")
 table.sort(others)
-for _, name in ipairs(others) do run(name) end
+for _, name in ipairs(others) do
+  local tests = run(name)
+  if type(tests) == "function" then t.mocked(tests) end
+end
 
 local passed, failed = t.results()
 print(string.format("\nLua 5.1 Results: %d passed, %d failed", passed, failed))
