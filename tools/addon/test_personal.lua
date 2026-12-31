@@ -496,6 +496,7 @@ test("personal: the server's 233 buckets only fill a gap in Mythic", function()
   local db = { personalReminders = { ["2-16"] = bucket(5, "here"), ["3-16"] = bucket(1, "moved") } }
   local data = { personal = { owner = "f00dfacecafe", buckets = {
     ["1-233"] = bucket(900, "old"), ["2-233"] = bucket(900, "old"),
+    ["6-233"] = {}, ["5-233"] = "broken",
     ["3-233"] = bucket(900, "old"), ["3-16"] = bucket(10, "server"),
     ["4-233"] = bucket(900, "old"), ["4-16"] = bucket(10, "server"),
   } } }

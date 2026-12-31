@@ -511,7 +511,7 @@ function PlanMerge.ReconcilePersonal(data, dbOverride)
     for serverKey, incoming in pairs(personal.buckets) do
       local key, rev = serverKey, type(incoming) == "table" and incoming.rev
       local flex = type(key) == "string" and string.match(key, "^(%d+)%-233$")
-      if flex then
+      if flex and type(rev) == "number" then
         -- Saved by an older version: it only fills a gap, a real Mythic bucket wins.
         key, rev = flex .. "-16", 1
         if personal.buckets[key] then rev = nil end
