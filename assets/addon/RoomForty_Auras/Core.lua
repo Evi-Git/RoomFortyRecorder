@@ -1,0 +1,99 @@
+-- [RoomForty_Auras] Module bootstrap: which display runs on which unit, and when.
+-- Blizzard's AuraContainer frames find and draw the auras; we never read one.
+-- Switched off, it makes no frame and registers no event.
+
+local RF = _G.RoomForty
+local Auras = RF.GetModule("Auras") or RF.RegisterModule("Auras", {})
+RF.Auras = Auras
+
+local WORLD_EVENT = "PLAYER_ENTERING_WORLD"
+local ROSTER_EVENTS = { "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }
+-- Blizzard locks the buttons while auras are secret. A changed look waits for these.
+local RETRY_EVENTS = { "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_REGEN_ENABLED" }
+
+local frame = nil
+local registered = {}
+local toldBossMod = false
+
+function Auras.IsOn()
+  return RF.IsModuleEnabled("Auras") == true
+end
+
+local function inPlace()
+  local where = RF.Profile.Get("auras.where")
+  if where == "everywhere" then return true end
+  if type(IsInInstance) ~= "function" then return false end
+  local ok, inside, kind = pcall(IsInInstance)
+  if not ok or RF.IsSecret(inside) or RF.IsSecret(kind) then return false end
+  if where == "instances" then return inside == true end
+  return kind == "raid"
+end
+
+local function listen(events, want)
+  if want and not frame then
+    if type(CreateFrame) ~= "function" then return end
+    frame = CreateFrame("Frame")
+    frame:SetScript("OnEvent", function(_, event) Auras.OnEvent(event) end)
+  end
+  if not frame then return end
+  for _, event in ipairs(events) do
+    if want and not registered[event] then
+      registered[event] = pcall(frame.RegisterEvent, frame, event)
+    elseif not want and registered[event] then
+      pcall(frame.UnregisterEvent, frame, event)
+      registered[event] = nil
+    end
+  end
+end
+
+local function watchPending()
+  listen(RETRY_EVENTS, Auras.Display.IsPending())
+end
+
+local function tellAboutOthers()
+  if toldBossMod then return end
+  local nsrt = type(C_AddOns) == "table" and type(C_AddOns.IsAddOnLoaded) == "function"
+    and C_AddOns.IsAddOnLoaded("NorthernSkyRaidTools")
+  if not _G.BigWigsLoader and not nsrt then return end
+  toldBossMod = true
+  RF.Print("BigWigs or NSRT can show the same debuffs. Switch one of them off.")
+end
+
+--- Apply the on/off switch and the settings. Safe to call at any time.
+function Auras.Refresh()
+  if not RF.IsWoW then return end
+  local on = Auras.IsOn()
+  listen({ WORLD_EVENT }, on)
+  listen(ROSTER_EVENTS, on and RF.Profile.Get("auras.cotank") == true)
+  if on then tellAboutOthers() end
+  Auras.Display.Update(on and inPlace())
+  watchPending()
+end
+
+function Auras.OnEvent(event)
+  if event == "PLAYER_REGEN_ENABLED" or event == "ADDON_RESTRICTION_STATE_CHANGED" then
+    Auras.Display.Retry()
+    watchPending()
+  elseif event == WORLD_EVENT then
+    Auras.Refresh()
+  else
+    Auras.Display.UpdateCoTank(Auras.IsOn() and inPlace())
+    watchPending()
+  end
+end
+
+Auras.OnEnable = Auras.Refresh
+Auras.OnDisable = Auras.Refresh
+
+RF.RegisterCallback("CORE_READY", Auras, Auras.Refresh)
+RF.RegisterCallback("PROFILE_CHANGED", Auras, Auras.Refresh)
+RF.RegisterCallback("SETTING_CHANGED", Auras, function(_, key)
+  key = tostring(key or "")
+  -- `core.*` too: fonts, bar texture and icon crop are part of the look.
+  if string.sub(key, 1, 6) == "auras." or string.sub(key, 1, 14) == "modules.Auras."
+    or string.sub(key, 1, 5) == "core." then
+    Auras.Refresh()
+  end
+end)
+RF.RegisterCallback("PREVIEW_ENTERED", Auras, function() Auras.Display.SetPreviewing(true) end)
+RF.RegisterCallback("PREVIEW_EXITED", Auras, function() Auras.Display.SetPreviewing(false) end)

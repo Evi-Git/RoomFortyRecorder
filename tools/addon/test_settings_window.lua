@@ -64,7 +64,7 @@ t.mocked(function(env)
       seen[item.key], left[item.key] = true, nil
       assertTrue(P.DEFAULTS[item.key] ~= nil or item.kind == "button", "no default: " .. item.key)
     end
-    assertEqual(#P.SCHEMA, 112)
+    assertEqual(#P.SCHEMA, 142)
     local names = {}
     for key in pairs(left) do names[#names + 1] = key end
     table.sort(names)
@@ -354,7 +354,7 @@ t.mocked(function(env)
     reset()
     S.Open("overview")
     local cards = window().content.overview.cards
-    assertEqual(#cards, 6)
+    assertEqual(#cards, 7)
     for _, c in ipairs(cards) do assertTrue(P.GetItem(c.entry[1]).kind == "toggle" and c.icon ~= nil) end
     local c = card("Raid note")
     assertEqual(c.desc:GetText(), "Assignments as a list")

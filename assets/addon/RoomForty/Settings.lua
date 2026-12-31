@@ -933,10 +933,10 @@ local function buildMenu(sidebar)
     if page.section ~= section then
       section = page.section
       local head = sidebar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      head:SetPoint("BOTTOMLEFT", sidebar, "TOPLEFT", 17, y - 21)
+      head:SetPoint("BOTTOMLEFT", sidebar, "TOPLEFT", 17, y - 19)
       RF.Theme.StyleFontString(head, 12.5, "textSecondary", "window")
       head:SetText(section)
-      y = y - 24
+      y = y - 22
     end
     local btn = CreateFrame("Button", nil, sidebar)
     btn:SetSize(MENU_W - 16, 26)
