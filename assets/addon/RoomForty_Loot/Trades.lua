@@ -903,7 +903,7 @@ local function build()
     end,
   })
   if RF.Mover then
-    RF.Mover.RegisterAnchor("lootTrades", frame, { label = "Loot Trades", point = "CENTER", x = 0, y = 0 })
+    RF.Mover.RegisterAnchor("lootTrades", frame, { point = "CENTER", x = 0, y = 0 })
     frame:HookScript("OnDragStop", function(self) RF.Mover.SaveFramePosition("lootTrades", self) end)
   end
   local scroll = RF.Widgets.CreateScrollContainer(frame.body, {

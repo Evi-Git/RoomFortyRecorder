@@ -5,7 +5,7 @@ local test, assertEqual, assertTrue, assertFalse = t.test, t.assertEqual, t.asse
 
 -- Kept in a profile, but set where they are used and not on a page.
 local NOT_ON_A_PAGE = {
-  -- the gear menus of Preview (Move on screen, 6.9c)
+  -- "Size and look" in Move on screen
   "reminders.barSpacing", "reminders.iconGrowth", "reminders.iconSpacing", "reminders.iconFontSize", "reminders.iconTimerSize",
   "reminders.textFontSize", "reminders.textGrowth", "reminders.textSpacing", "reminders.circleGrowth", "reminders.circleSpacing",
   "reminders.circleFontSize", "note.width", "note.height",

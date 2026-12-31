@@ -98,11 +98,11 @@ if RF.IsWoW and RF.Preview then
   local def = Timers.Display.ANCHORS.timersWarnings
   local SAMPLES = { "Big hit on you in 3", "Adds are coming" }
   RF.Preview.RegisterGroup({
-    id = "timerWarnings", anchorKey = "timersWarnings", label = def.label, buttonWidth = 104,
+    id = "timerWarnings", anchorKey = "timersWarnings", label = def.label, page = "timers", needs = { "modules.Timers.enabled", "timers.warnings" }, tagAt = "BOTTOMRIGHT",
     width = def.width, height = def.height, savePoint = def.savePoint, default = def.default,
     rows = {
-      { kind = "slider", key = "timers.warningFontSize", label = "Font Size", min = 14, max = 44, step = 2 },
-      { kind = "toggle", key = "timers.warnings", label = "Show Warnings" },
+      { kind = "slider", key = "timers.warningFontSize", label = "Text size", min = 14, max = 44, step = 2 },
+      { kind = "toggle", key = "timers.warnings", label = "Show warnings" },
     },
     build = function(stage, samples)
       for i = 1, #SAMPLES do samples[i] = newLine(stage) end
@@ -117,6 +117,7 @@ if RF.IsWoW and RF.Preview then
         line:SetPoint("TOP", stage, "TOP", 0, -(i - 1) * (st.warnFont + 6))
         line.text:SetText(SAMPLES[i])
       end
+      return 0, 0, stage:GetWidth(), #samples * (st.warnFont + 6)
     end,
   })
 end

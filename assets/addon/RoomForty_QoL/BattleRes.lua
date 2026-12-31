@@ -141,7 +141,7 @@ end
 
 function draw()
   local d = display.frame
-  local live = d ~= nil and not (display.unlocked or display.previewing)
+  local live = d ~= nil and not display.previewing
   local fighting = live and BattleRes.IsOn() and BattleRes.InFight()
   local show = fighting and render(d)
   if show then
@@ -224,9 +224,9 @@ function BattleRes.OnEvent(event)
 end
 
 display = {
-  id = "battleRes", label = "Battle Res", buttonWidth = 78, prefix = "qol.battleRes",
+  id = "battleRes", label = "Battle res", prefix = "qol.battleRes",
   anchorKey = "qolBattleRes", frameName = "RoomFortyQoLBattleRes",
-  anchor = { label = "Battle Res", point = "TOPLEFT", relPoint = "CENTER", savePoint = "TOPLEFT", x = 380, y = 150 },
+  anchor = { point = "TOPLEFT", relPoint = "CENTER", savePoint = "TOPLEFT", x = 380, y = 150 },
   create = create, style = style, sample = sample, refresh = BattleRes.Refresh,
 }
 if RF.IsWoW then QoL.RegisterDisplay(display) end

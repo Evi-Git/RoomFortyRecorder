@@ -569,7 +569,7 @@ end
 local ICONS = {
   "home", "bell", "note", "timeline", "clock", "chest", "check", "share",
   "invite", "feast", "shield", "heart", "wrench", "log", "sound", "font",
-  "person", "search", "logo",
+  "person", "search", "logo", "move",
 }
 local iconCells = {}
 for i = 1, #ICONS do

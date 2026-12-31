@@ -921,7 +921,7 @@ function Engine.HandleTestCommand(arg)
     return
   end
   if RF.Preview and RF.Preview.IsActive() then
-    RF.Preview.Exit(false)
+    RF.Preview.Exit()
   end
   Engine.RunLiveTest()
 end
@@ -991,7 +991,7 @@ function Engine.RunLiveTest(now)
     { id = "test-3", kind = "cd", isMine = true, ownerName = "You", timer = "pull", ph = 1, pt = 25, t = 25, absT = 25, spellId = 31821, text = "Aura Mastery + Healthstone", countdown = 10, duration = 10 },
   }
   takeOver(t, 16, sample)
-  runtime.staticLines = { "Live Test Mode — drag frames with /tk unlock" }
+  runtime.staticLines = { "Live Test Mode — drag frames with /tk move" }
   RF.Print("Running 30s live reminder test. Esc or /tk test stops it.")
   announceTest("REMINDER TEST RUNNING")
   Engine.Evaluate(t)
@@ -1106,10 +1106,7 @@ function Engine.StartSimulation(encounterId, difficultyId, from, now)
   end
   Engine.CancelTest()
   if RF.Preview and RF.Preview.IsActive() then
-    RF.Preview.Exit(false)
-  end
-  if RF.Mover and RF.Mover.IsUnlocked() then
-    RF.Mover.Lock()
+    RF.Preview.Exit()
   end
   from = tonumber(from) or 0
   local t = now or RF.Now()
@@ -1244,13 +1241,9 @@ if RF.IsWoW then
     Engine.HandleTestCommand(arg)
   end)
 
-  -- Preview Mode hides live reminders, so a test would go on as sound only.
+  -- Move on screen hides live reminders, so a test would go on as sound only.
   RF.RegisterCallback("PREVIEW_ENTERED", Engine, function()
     Engine.CancelTest()
-  end)
-
-  RF.RegisterCallback("MOVER_UNLOCKED", Engine, function()
-    Engine.StopSimulation()
   end)
 
   RF.RegisterCallback("SELECT_BOSS", Engine, function(_, arg)

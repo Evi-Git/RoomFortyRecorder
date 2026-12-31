@@ -233,61 +233,50 @@ function RC.BuildAuditChips()
   return chips
 end
 
+local AUDIT_W, AUDIT_H = 440, 42
+local AUDIT_ANCHOR = { point = "CENTER", relPoint = "CENTER", x = 0, y = -170 }
+
+-- The live bar, and its sample in Move on screen.
+local function createAuditBar(name, parent)
+  local f = CreateFrame("Frame", name, parent, "BackdropTemplate")
+  f:SetSize(AUDIT_W, AUDIT_H)
+  f.chips = {}
+  f.header = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  f.header:SetPoint("LEFT", 12, 0)
+  return f
+end
+
 local function ensureAuditFrame()
   if auditFrame or not RF.IsWoW then
     return
   end
-  auditFrame = CreateFrame("Frame", "RoomFortyReadyCheckBar", UIParent, "BackdropTemplate")
-  auditFrame:SetSize(440, 42)
+  auditFrame = createAuditBar("RoomFortyReadyCheckBar", UIParent)
   auditFrame:SetFrameStrata("MEDIUM")
-  RF.Theme.ApplyGlassFrame(auditFrame, "bgShell", { hairlineKey = "accentCyan", specular = true })
-  auditFrame.chips = {}
   auditFrame:Hide()
-
-  local header = auditFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  header:SetPoint("LEFT", 12, 0)
-  RF.Theme.StyleFontString(header, 11.5, "accentCyan", "hud")
-  header:SetText("READY")
-  auditFrame.header = header
-
   if RF.Mover then
-    RF.Mover.RegisterAnchor("readyCheckBar", auditFrame, {
-      label = "Ready Check Audit",
-      point = "CENTER",
-      x = 0,
-      y = -170,
-    })
+    RF.Mover.RegisterAnchor("readyCheckBar", auditFrame, AUDIT_ANCHOR)
   end
 end
 
-function RC.ShowAuditBar()
-  if not RF.IsWoW then
-    return
-  end
-  if RF.Profile and not RF.Profile.Get("core.readyCheckBar") then
-    return
-  end
-  ensureAuditFrame()
-  if not auditFrame then
-    return
-  end
-  RF.Theme.ApplyGlassFrame(auditFrame, "bgShell", { hairlineKey = "accentCyan", specular = true })
-  local chips = RC.BuildAuditChips()
+local function drawAuditBar(f, chips)
+  RF.Theme.ApplyGlassFrame(f, "bgShell", { hairlineKey = "accentCyan", specular = true })
+  RF.Theme.StyleFontString(f.header, 11.5, "accentCyan", "hud")
+  f.header:SetText("READY")
   local pal = RF.Theme.GetPalette()
   local xOffset = 66
-  for i = 1, #auditFrame.chips do
-    auditFrame.chips[i]:Hide()
+  for i = 1, #f.chips do
+    f.chips[i]:Hide()
   end
   for i = 1, #chips do
     local c = chips[i]
-    local badge = auditFrame.chips[i]
+    local badge = f.chips[i]
     if not badge then
-      badge = CreateFrame("Frame", nil, auditFrame, "BackdropTemplate")
+      badge = CreateFrame("Frame", nil, f, "BackdropTemplate")
       badge:SetHeight(24)
       local fs = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       fs:SetPoint("CENTER")
       badge.text = fs
-      auditFrame.chips[i] = badge
+      f.chips[i] = badge
     end
     local st = c.state or (c.ok and "ok" or "missing")
     RF.Theme.ApplyBackdrop(badge, "bgCard", "borderHairline")
@@ -299,11 +288,25 @@ function RC.ShowAuditBar()
     local w = math.max(68, (badge.text:GetStringWidth() or 50) + 18)
     badge:SetWidth(w)
     badge:ClearAllPoints()
-    badge:SetPoint("LEFT", auditFrame, "LEFT", xOffset, 0)
+    badge:SetPoint("LEFT", f, "LEFT", xOffset, 0)
     badge:Show()
     xOffset = xOffset + w + 6
   end
-  auditFrame:SetWidth(math.max(240, xOffset + 10))
+  f:SetWidth(math.max(240, xOffset + 10))
+end
+
+function RC.ShowAuditBar()
+  if not RF.IsWoW then
+    return
+  end
+  if RF.Profile and not RF.Profile.Get("core.readyCheckBar") then
+    return
+  end
+  if RF.Preview and RF.Preview.IsActive() then
+    return -- Move on screen shows a sample there; the real one comes after it
+  end
+  ensureAuditFrame()
+  drawAuditBar(auditFrame, RC.BuildAuditChips())
   auditFrame:Show()
 end
 
@@ -1061,11 +1064,27 @@ RF.RegisterCallback("ENCOUNTER_ENDED", RC, function()
 end)
 
 if RF.IsWoW then
-  RF.RegisterCallback("MOVER_LOCKED", RC, function()
-    if not readyCheckActive then
-      RC.HideAuditBar()
-    end
+  RF.RegisterCallback("PREVIEW_ENTERED", RC, RC.HideAuditBar)
+  RF.RegisterCallback("PREVIEW_EXITED", RC, function()
+    if readyCheckActive then RC.ShowAuditBar() end
   end)
+  if RF.Preview then
+    RF.Preview.RegisterGroup({
+      id = "ready", label = "Ready check", anchorKey = "readyCheckBar", page = "ready", needs = { "core.readyCheckBar" }, tagAt = "BOTTOMLEFT",
+      width = AUDIT_W, height = AUDIT_H, savePoint = "CENTER", default = AUDIT_ANCHOR, rows = {},
+      build = function(stage, samples)
+        samples[1] = createAuditBar(nil, stage)
+        samples[1]:SetPoint("CENTER", stage, "CENTER", 0, 0)
+      end,
+      layout = function(stage, samples)
+        drawAuditBar(samples[1], {
+          { label = "Flask", state = "ok" }, { label = "Food", state = "missing" },
+          { label = "Intellect", state = "ok" }, { label = "Fortitude", state = "ok" },
+        })
+        stage:SetSize(samples[1]:GetWidth(), AUDIT_H)
+      end,
+    })
+  end
 
   local frame = CreateFrame("Frame")
   frame:RegisterEvent("PLAYER_LOGIN")
@@ -1074,7 +1093,7 @@ if RF.IsWoW then
   frame:RegisterEvent("PLAYER_REGEN_DISABLED")
   frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
-      -- Register Ready Check anchor at login so `/tk unlock` can position it right away.
+      -- Register the anchor at login, so a saved place holds from the first ready check.
       ensureAuditFrame()
       if RF.Comms then
         RC.RegisterHandlers()

@@ -51,9 +51,9 @@ loadAddonFile("assets/addon/RoomForty/Comms.lua")
 loadAddonFile("assets/addon/RoomForty/Audio.lua")
 loadAddonFile("assets/addon/RoomForty/EncounterBus.lua")
 loadAddonFile("assets/addon/RoomForty/Mover.lua")
+loadAddonFile("assets/addon/RoomForty/Preview.lua")
 loadAddonFile("assets/addon/RoomForty/Glow.lua")
 loadAddonFile("assets/addon/RoomForty/Break.lua")
-loadAddonFile("assets/addon/RoomForty/Preview.lua")
 loadAddonFile("assets/addon/RoomForty/ReadyCheck.lua")
 loadAddonFile("assets/addon/RoomForty/Settings.lua")
 
@@ -2902,9 +2902,9 @@ local function runMockedWoWTests(extraTests, only)
   loadAddonFile("assets/addon/RoomForty/Audio.lua")
   loadAddonFile("assets/addon/RoomForty/EncounterBus.lua")
   loadAddonFile("assets/addon/RoomForty/Mover.lua")
-loadAddonFile("assets/addon/RoomForty/Glow.lua")
-loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty/Preview.lua")
+  loadAddonFile("assets/addon/RoomForty/Glow.lua")
+  loadAddonFile("assets/addon/RoomForty/Break.lua")
   loadAddonFile("assets/addon/RoomForty/ReadyCheck.lua")
   loadAddonFile("assets/addon/RoomForty/Settings.lua")
   loadAddonFile("assets/addon/RoomForty_Reminders/TagMatcher.lua")
@@ -2968,19 +2968,20 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.Profile.SetOverride("core.snapSize", 12)
 
     MRF.Preview.Enter()
-    -- C13: first gear click opens and retains openGearId; second click toggles closed
+    -- C13: the first click opens the sizes and they stay; the second closes them
     local barsPreview = MRF.Preview.GetAnchorFrame("bars")
-    barsPreview.gearBtn:Fire("OnClick")
-    assertEqual(MRF.Preview.GetOpenGearId(), "bars")
-    barsPreview.gearBtn:Fire("OnClick")
-    assertEqual(MRF.Preview.GetOpenGearId(), nil)
+    MRF.Preview.Select("bars")
+    _G.RoomFortyMoveBar.sizesBtn:Fire("OnClick")
+    assertEqual(MRF.Preview.GetOpenSizesId(), "bars")
+    _G.RoomFortyMoveBar.sizesBtn:Fire("OnClick")
+    assertEqual(MRF.Preview.GetOpenSizesId(), nil)
 
     -- C18: drag Bars anchor in Preview to (left=413, top=805) -> relative to (960, 540) = (-547, +265)
     -- Snapped to core.snapSize=12 -> (-552, +264)
     barsPreview:ClearAllPoints()
     barsPreview._dragL = 413
     barsPreview._dragT = 805
-    barsPreview.handle:Fire("OnDragStop")
+    barsPreview.box:Fire("OnDragStop")
     local savedBars = MRF.Profile.GetAnchor("remindersBars")
     assertEqual(savedBars.point, "TOPLEFT")
     assertEqual(savedBars.x, -552)
@@ -2991,11 +2992,11 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     local groupIds = { "bars", "icons", "text", "circles", "note" }
     for _, gid in ipairs(groupIds) do
       local af = MRF.Preview.GetAnchorFrame(gid)
-      local target = (gid == "note") and af.notePanel or af.samples[1]
+      local target = af.samples[1]
       previewRects[gid] = { l = target:GetLeft(), t = target:GetTop() }
     end
 
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
 
     -- Render live HUD reminders & note and assert exact 0px parity
     local sampleVis = {
@@ -3099,21 +3100,29 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     })
     assertEqual(pool[3].label:GetWidth(), 0, "C21: recycled icon->text widget must clear stale label width to 0")
 
-    -- C24: Preview Mode growth == UP places drag handle below content so sample 2 never lands on handle
-    MRF.Profile.SetOverride("reminders.growth", "UP")
-    MRF.Profile.SetOverride("reminders.iconGrowth", "UP")
-    MRF.Profile.SetOverride("reminders.textGrowth", "UP")
-    MRF.Profile.SetOverride("reminders.circleGrowth", "UP")
-    MRF.Preview.Enter()
-    for _, gid in ipairs({ "bars", "icons", "text", "circles" }) do
-      local af = MRF.Preview.GetAnchorFrame(gid)
-      local handleTop = af.handle:GetTop()
-      local sample1Bottom = af.samples[1]:GetTop() - af.samples[1]:GetHeight()
-      local sample2Bottom = af.samples[2]:GetTop() - af.samples[2]:GetHeight()
-      assertTrue(handleTop < sample1Bottom, "C24: " .. gid .. " UP handle must sit below sample 1")
-      assertTrue(sample2Bottom > handleTop, "C24: " .. gid .. " UP sample 2 must not overlap handle")
+    -- C24: growing up or sideways, the box still stands around every sample
+    for _, grow in ipairs({ "UP", "LEFT", "RIGHT", "DOWN" }) do
+      local flat = (grow == "LEFT" or grow == "RIGHT") and "DOWN" or grow -- bars and text only stack
+      MRF.Profile.SetOverride("reminders.growth", flat)
+      MRF.Profile.SetOverride("reminders.textGrowth", flat)
+      MRF.Profile.SetOverride("reminders.iconGrowth", grow)
+      MRF.Profile.SetOverride("reminders.circleGrowth", grow)
+      MRF.Preview.Enter()
+      for _, gid in ipairs({ "bars", "icons", "text", "circles" }) do
+        local af = MRF.Preview.GetAnchorFrame(gid)
+        local l, t = af.box:GetLeft(), af.box:GetTop()
+        local right, bottom = l + af.box:GetWidth(), t - af.box:GetHeight()
+        for i, item in ipairs(af.samples) do
+          local name = gid .. " " .. grow .. " " .. i
+          assertTrue(item:GetLeft() >= l and item:GetTop() <= t, name .. ": top left")
+          assertTrue(item:GetLeft() + item:GetWidth() <= right, name .. ": right")
+          local under = gid == "icons" and 14 or 0 -- the name below it
+          assertTrue(item:GetTop() - item:GetHeight() - under >= bottom, name .. ": bottom")
+        end
+        assertTrue(af.tag:GetTop() - af.tag:GetHeight() >= t, "the name stands above it")
+      end
+      MRF.Preview.Exit()
     end
-    MRF.Preview.Exit(false)
     MRF.Profile.ResetToGuildDefault("reminders.growth")
     MRF.Profile.ResetToGuildDefault("reminders.iconGrowth")
     MRF.Profile.ResetToGuildDefault("reminders.textGrowth")
@@ -3140,7 +3149,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertTrue(string.find(noteFrame.header:GetText(), "All done", 1, true) ~= nil)
   end)
 
-  test("Mocked IsWoW C8/C10/C15/C17/C19: Slider revert, Reset confirm, Delete btn, Mover Esc/Enter & locked hover", function()
+  test("Mocked IsWoW C8/C10/C15/C17/C19: Slider revert, Reset confirm, Delete btn, X and Y Esc/Enter & locked hover", function()
     -- C8: clearing slider input reverts instead of clamping to minVal
     local savedVal = 320
     local sl = MRF.Widgets.CreateSliderWithInput(mockUIParent, {
@@ -3153,9 +3162,10 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertEqual(savedVal, 320, "clearing slider input must not clamp to minVal")
     assertEqual(sl.editBox:GetText(), "320")
 
-    -- C17: Mover X box clears focus on Enter and cancels on Esc without committing
-    MRF.Mover.Unlock()
-    local insp = _G.RoomFortyMoverInspector
+    -- C17: the X box clears focus on Enter and cancels on Esc without committing
+    MRF.Preview.Enter()
+    MRF.Preview.Select("bars")
+    local insp = _G.RoomFortyMoveBar
     local beforeAnchor = MRF.Profile.GetAnchor("remindersBars")
     insp.xBox:SetFocus()
     insp.xBox:SetText("999")
@@ -3166,9 +3176,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     insp.xBox:SetFocus()
     insp.xBox:SetText("-100")
     insp.xBox:Fire("OnEnterPressed")
-    assertFalse(insp.xBox:HasFocus(), "Enter must clear focus from Mover X input")
+    assertFalse(insp.xBox:HasFocus(), "Enter must clear focus from the X box")
     assertEqual(MRF.Profile.GetAnchor("remindersBars").x, -100)
-    MRF.Mover.Lock()
+    MRF.Preview.Exit()
 
     -- C10 & C15: Settings Reset Overrides needs two clicks; Delete Profile button exists & works
     MRF.Profile.SetOverride("reminders.lookahead", 15)
@@ -3476,7 +3486,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     start()
     MRF.Preview.Enter()
     assertStopped("preview")
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
     MRF.Audio.ClearTTSQueue = realClear
   end)
 
@@ -3505,25 +3515,30 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     E.StopSession()
   end)
 
-  test("/tk preview and /tk unlock close on Escape, one layer at a time", function()
+  test("/tk move, preview and unlock are one mode, and Escape closes one layer at a time", function()
     local slash = _G.SlashCmdList.ROOMFORTY
     slash("preview")
-    MRF.Preview.GetAnchorFrame("circles").gearBtn:Fire("OnClick")
-    assertEqual(MRF.Preview.GetOpenGearId(), "circles")
+    MRF.Preview.Select("circles")
+    _G.RoomFortyMoveBar.sizesBtn:Fire("OnClick")
+    assertEqual(MRF.Preview.GetOpenSizesId(), "circles")
     pressEscape()
-    assertEqual(MRF.Preview.GetOpenGearId(), nil)
-    assertTrue(MRF.Preview.IsActive(), "the first Escape only closes the gear panel")
+    assertEqual(MRF.Preview.GetOpenSizesId(), nil)
+    assertTrue(MRF.Preview.IsActive(), "the first Escape only closes the sizes")
     pressEscape()
     assertFalse(MRF.Preview.IsActive())
-    slash("preview")
-    slash("preview cancel")
+    slash("move")
+    slash("move cancel")
     assertFalse(MRF.Preview.IsActive())
     slash("preview cancel")
     assertFalse(MRF.Preview.IsActive(), "cancel never opens it")
     slash("unlock")
-    assertTrue(MRF.Mover.IsUnlocked())
+    slash("unlock")
+    assertTrue(MRF.Preview.IsActive())
+    slash("lock")
+    assertFalse(MRF.Preview.IsActive())
+    slash("unlock")
     pressEscape()
-    assertFalse(MRF.Mover.IsUnlocked())
+    assertFalse(MRF.Preview.IsActive())
     assertFalse(pressEscape())
   end)
 
@@ -3879,7 +3894,7 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     local sample = MRF.Preview.GetAnchorFrame("notice")
     assertTrue(sample ~= nil and sample:IsShown(), "the notice is a Preview group")
     assertTrue(string.find(sample.samples[1].text:GetText(), "Silvermoon Parade", 1, true) ~= nil)
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
     assertFalse(sample:IsShown())
     MRF.Profile.ResetActiveProfileOverrides()
   end)
@@ -5060,7 +5075,6 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
         { "stop button", function() _G.RoomFortyTestBar.stopBtn:Fire("OnClick") end },
         { "/tk test", function() MRF.FireCallback("RUN_LIVE_TEST") end },
         { "preview", function() MRF.FireCallback("PREVIEW_ENTERED") end },
-        { "unlock", function() MRF.FireCallback("MOVER_UNLOCKED") end },
         { "combat", function() E.OnGameEvent("PLAYER_REGEN_DISABLED") end },
         { "encounter start", function() E.OnGameEvent("ENCOUNTER_START") end },
         { "ready check", function() MRF.FireCallback("READY_CHECK_STARTED") end },
@@ -5474,16 +5488,12 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
       D.ClearReminders()
     end)
 
-    test("6.1b review C6: Simulate leaves Preview and Unlock, and the ticker calls Tick", function()
+    test("6.1b review C6: Simulate leaves Move on screen, and the ticker calls Tick", function()
       setUp()
       MRF.Preview.Enter()
       clock = P + 8
       assertTrue(E.StartSimulation(3420, 16, 8))
       assertFalse(MRF.Preview.IsActive())
-      E.CancelTest()
-      MRF.Mover.Unlock()
-      assertTrue(E.StartSimulation(3420, 16, 8))
-      assertFalse(MRF.Mover.IsUnlocked())
       local tick, ticked = E.Tick, nil
       E.Tick = function(now) ticked = now end
       engineTicker:Fire("OnUpdate", 0.06)
@@ -9939,7 +9949,7 @@ local function qolDisplayTests(env)
       local af = MRF.Preview.GetAnchorFrame("icons")
       assertEqual(af.samples[1].label:GetWidth(), c.width, name .. " Preview")
       assertEqual(af.samples[2].label:GetWidth(), c.width, name .. " Preview, second")
-      MRF.Preview.Exit(false)
+      MRF.Preview.Exit()
     end
     -- One line only, on both sides.
     local function watch(label)
@@ -9956,7 +9966,7 @@ local function qolDisplayTests(env)
     watch(sample)
     MRF.Profile.SetOverride("reminders.iconSize", 52)
     MRF.FireCallback("PROFILE_CHANGED")
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
     for _, label in ipairs({ live, sample }) do
       assertEqual(label.wrap, false)
       assertEqual(label.nonSpaceWrap, false)
@@ -9978,74 +9988,61 @@ local function qolDisplayTests(env)
       savePoint = "TOPLEFT", default = { point = "TOPLEFT", relPoint = "CENTER", x = 10, y = -300 },
       rows = { { kind = "toggle", key = "qol.tooltipIds", label = "Probe Row" } },
       build = function(stage, samples) calls.build = calls.build + 1; samples[1] = env.frame("Frame", nil, stage) end,
-      layout = function(stage) calls.layout = calls.layout + 1; stage:SetSize(300, 20); return true, 9, 300 end,
+      layout = function(stage) calls.layout = calls.layout + 1; stage:SetSize(300, 20); return -10, 40, 320, 60 end,
       update = function(_, t) calls.update = calls.update + 1; calls.t = t end,
     }
     assertTrue(MRF.Preview.RegisterGroup(def))
     assertFalse(MRF.Preview.RegisterGroup(def), "an id registers once")
     assertFalse(MRF.Preview.RegisterGroup({ id = "nolayout", build = function() end }))
     assertFalse(MRF.Preview.RegisterGroup(nil))
-    assertTrue(MRF.Preview.RegisterGroup({
-      id = "off", label = "Off", anchorKey = "probeOff", width = 10, height = 10, savePoint = "TOPLEFT",
-      default = def.default, rows = {}, shown = false, build = function() end, layout = function() end,
-    }))
-
     MRF.Preview.Enter()
     local af = MRF.Preview.GetAnchorFrame("probe")
     assertTrue(af:IsShown())
-    assertFalse(MRF.Preview.GetAnchorFrame("off"):IsShown(), "shown = false starts switched off")
     assertEqual(calls.build, 1)
     assertTrue(calls.layout >= 1 and calls.update >= 1)
-    assertEqual(af.handle:GetWidth(), 300)
-    assertEqual(af.handle:GetTop(), af:GetTop() - af:GetHeight() - 9, "layout's growUp puts the handle below")
+    assertEqual(af.box:GetWidth(), 328, "the box stands 4 around what layout says the samples cover")
+    assertEqual(af.box:GetTop(), af:GetTop() + 44)
+    assertEqual(af.box:GetLeft(), af:GetLeft() - 14)
     af.UpdateSamples(4.5)
     assertEqual(calls.t, 4.5)
-    af.gearBtn:Fire("OnClick")
-    assertEqual(MRF.Preview.GetOpenGearId(), "probe")
-    local pop = _G.RoomFortyPreviewGearPopover
-    assertEqual(pop._rows[1].lbl:GetText(), "Probe Row")
-    local bar = _G.RoomFortyPreviewBar
-    for i, id in ipairs({ "icons", "text", "bars", "circles", "note" }) do
-      assertEqual(bar.toggles[id]:GetLeft() - bar:GetLeft(), 122 + (i - 1) * 72, id .. " toggle")
-    end
-    assertEqual(bar:GetWidth(), bar.nextX + 146)
-    bar.toggles.probe:Fire("OnClick")
-    assertFalse(af:IsShown(), "its toggle hides it")
-    assertEqual(MRF.Preview.GetOpenGearId(), nil)
-    bar.toggles.probe:Fire("OnClick")
-    assertTrue(af:IsShown())
-    MRF.Preview.Exit(false)
+    MRF.Preview.Select("probe")
+    _G.RoomFortyMoveBar.sizesBtn:Fire("OnClick")
+    assertEqual(MRF.Preview.GetOpenSizesId(), "probe")
+    assertEqual(_G.RoomFortyMoveSizes.rows[1].lbl:GetText(), "Probe Row")
+    assertFalse(_G.RoomFortyMoveSizes.rows[2] ~= nil and _G.RoomFortyMoveSizes.rows[2]:IsShown())
+    MRF.Preview.Exit()
     assertFalse(af:IsShown())
+    local list = MRF.Preview.GetAnchorConfigs()
+    list[#list] = nil -- keep the probe out of the later tests
   end)
 
-  test("6.4b Q10: the Consumable Notice has a toggle, a drag handle and a gear in Preview", function()
+  test("6.4b Q10: group notices can be moved and sized", function()
     MRF.Profile.ResetActiveProfileOverrides()
     MRF.Preview.Enter()
     local af = MRF.Preview.GetAnchorFrame("notice")
     assertTrue(af ~= nil and af:IsShown())
-    assertTrue(_G.RoomFortyPreviewBar.toggles.notice ~= nil)
     local width = af.samples[1]:GetWidth()
-    assertEqual(af:GetWidth(), width, "the handle and the content are as wide as the notice")
-    af.gearBtn:Fire("OnClick")
-    assertEqual(MRF.Preview.GetOpenGearId(), "notice")
-    local pop = _G.RoomFortyPreviewGearPopover
-    assertEqual(pop._rows[1].lbl:GetText(), "Font Size")
+    assertEqual(af:GetWidth(), width, "the stage is as wide as the notice")
+    MRF.Preview.Select("notice")
+    _G.RoomFortyMoveBar.sizesBtn:Fire("OnClick")
+    local pop = _G.RoomFortyMoveSizes
+    assertEqual(pop.rows[1].lbl:GetText(), "Text size")
     local _, before = af.samples[1].text:GetFont()
-    local box = pop._rows[1].slider.editBox
+    local box = pop.rows[1].slider.editBox
     box:SetFocus()
     box:SetText("30")
     box:ClearFocus()
     local _, after = af.samples[1].text:GetFont()
     assertEqual(before, 22)
-    assertEqual(after, 30, "the gear restyles the sample at once")
+    assertEqual(after, 30, "the sample follows at once")
     af:ClearAllPoints()
     af._dragL, af._dragT = 900, 800
-    af.handle:Fire("OnDragStop")
+    af.box:Fire("OnDragStop")
     local saved = MRF.Profile.GetAnchor("qolNotice")
     assertEqual(saved.point, "TOP")
     assertEqual(saved.y, 800 - 540)
     assertEqual(saved.x, math.floor(900 + af:GetWidth() / 2 - 960 + 0.5))
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
     MRF.Profile.ResetAnchor("qolNotice")
     MRF.Profile.ResetActiveProfileOverrides()
   end)
@@ -10757,7 +10754,7 @@ local function qolDisplayTests(env)
     w.encounter = true
     Res.OnEvent("ENCOUNTER_START")
     w.advance(2)
-    -- Off, Preview and unlock each stop it at once.
+    -- Off and Move on screen each stop it at once.
     MRF.Profile.SetOverride("qol.battleRes", false)
     assertEqual(w.tickers, 0, "off")
     MRF.Profile.SetOverride("qol.battleRes", true)
@@ -10765,10 +10762,6 @@ local function qolDisplayTests(env)
     MRF.Preview.Enter()
     assertEqual(w.tickers, 0, "preview")
     MRF.Preview.Exit()
-    assertEqual(w.tickers, 1)
-    MRF.FireCallback("MOVER_UNLOCKED")
-    assertEqual(w.tickers, 0, "unlocked")
-    MRF.FireCallback("MOVER_LOCKED")
     assertEqual(w.tickers, 1)
     w.encounter = false
     Res.OnEvent("ENCOUNTER_END")
@@ -11190,23 +11183,24 @@ local function qolDisplayTests(env)
     timerDone(w)
   end)
 
-  test("6.4b: /tk unlock shows samples even when off, and Preview leaves nothing running", function()
+  test("6.4b: Move on screen shows samples only, and leaves nothing running", function()
     local w = timerWorld()
-    MRF.Profile.SetOverride("qol.combatTimer", false)
     local res, timer = resDisplay(), timerDisplay()
-    MRF.Mover.Unlock()
-    assertTrue(res:IsShown() and timer:IsShown())
-    assertEqual(res.count:GetText(), "2")
-    assertEqual(res.label:GetText(), "1:23")
-    assertEqual(timer.label:GetText(), "1:23")
-    MRF.Mover.Lock()
+    MRF.Preview.Enter()
+    MRF.Preview.Select("battleRes")
+    MRF.Preview.Select("combatTimer")
+    assertFalse(res:IsShown() or timer:IsShown(), "the live ones stay hidden")
+    local sample = MRF.Preview.GetAnchorFrame("battleRes").samples[1]
+    assertEqual(sample.count:GetText(), "2")
+    assertEqual(sample.label:GetText(), "1:23")
+    MRF.Preview.Exit()
     assertFalse(res:IsShown())
     assertFalse(timer:IsShown())
 
     MRF.Profile.SetOverride("qol.combatTimer", true)
     w.event("PLAYER_REGEN_DISABLED")
     w.run(2.1)
-    w.combat = false -- Preview opens out of combat
+    w.combat = false -- it opens out of combat
     MRF.Preview.Enter()
     assertFalse(timer:IsShown(), "Preview draws its own sample")
     assertEqual(timer:GetScript("OnUpdate"), nil)
@@ -11216,7 +11210,7 @@ local function qolDisplayTests(env)
     assertEqual(group.samples[1].label:GetText(), "1:27")
     MRF.Profile.SetOverride("qol.combatTimerTenths", true) -- a settings change while previewing
     assertFalse(timer:IsShown())
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
     assertFalse(group:IsShown())
     assertTrue(timer:IsShown(), "the running fight is back")
     assertEqual(timer.label:GetText(), "0:02.1")
@@ -11260,53 +11254,53 @@ local function qolDisplayTests(env)
     timerDone(w)
   end)
 
-  test("6.4b: a setting changed while unlocked redraws the sample", function()
+  test("6.4b: a setting changed while moving things redraws the sample", function()
     local w = timerWorld()
-    MRF.Mover.Unlock()
-    assertEqual(timerDisplay().label:GetText(), "1:23")
+    MRF.Preview.Enter()
+    MRF.Preview.Select("combatTimer")
+    local sample = MRF.Preview.GetAnchorFrame("combatTimer").samples[1]
+    assertEqual(sample.label:GetText(), "1:23")
     MRF.Profile.SetOverride("qol.combatTimerTenths", true)
-    assertEqual(timerDisplay().label:GetText(), "1:23.0")
-    MRF.Mover.Lock()
+    assertEqual(sample.label:GetText(), "1:23.0")
+    MRF.Preview.Exit()
     timerDone(w)
   end)
 
-  test("6.4b: both displays have a Preview gear for icon size, text size and text side", function()
+  test("6.4b: both displays have sizes in Move on screen for icon size, text size and text side", function()
     MRF.Profile.ResetActiveProfileOverrides()
     MRF.Preview.Enter()
     for id, prefix in pairs({ battleRes = "qol.battleRes", combatTimer = "qol.combatTimer" }) do
       local af = MRF.Preview.GetAnchorFrame(id)
-      af.gearBtn:Fire("OnClick")
-      local pop = _G.RoomFortyPreviewGearPopover
-      assertEqual(pop._rows[1].lbl:GetText(), "Icon Size")
-      assertEqual(pop._rows[2].lbl:GetText(), "Text Size")
-      assertEqual(pop._rows[3].lbl:GetText(), "Text Side")
+      MRF.Preview.Select(id)
+      if MRF.Preview.GetOpenSizesId() ~= id then _G.RoomFortyMoveBar.sizesBtn:Fire("OnClick") end
+      local pop = _G.RoomFortyMoveSizes
+      assertEqual(pop.rows[1].lbl:GetText(), "Icon size")
+      assertEqual(pop.rows[2].lbl:GetText(), "Text size")
+      assertEqual(pop.rows[3].lbl:GetText(), "The text goes")
       local sample = af.samples[1]
       local size = MRF.Profile.Get(prefix .. "Size")
       assertEqual(sample.icon:GetWidth(), size)
       for _, side in ipairs({ "LEFT", "TOP", "BOTTOM", "RIGHT" }) do
-        pop._rows[3].dropdown._onChange(side)
+        pop.rows[3].dropdown._onChange(side)
         local l, t = sample:GetLeft(), sample:GetTop()
         local textL, textT = sample.text:GetLeft(), sample.text:GetTop()
         if side == "RIGHT" then assertTrue(textL >= l + size, id .. " right") end
         if side == "LEFT" then assertEqual(textL, l, id .. " left") end
         if side == "TOP" then assertEqual(textT, t, id .. " above") end
         if side == "BOTTOM" then assertTrue(textT <= t - size, id .. " below") end
-        assertEqual(af:GetWidth(), sample:GetWidth(), id .. " handle follows the size")
+        assertEqual(af:GetWidth(), sample:GetWidth(), id .. " stage follows the size")
         assertEqual(af:GetHeight(), sample:GetHeight(), id)
       end
       MRF.Profile.SetOverride(prefix .. "Size", 60)
       MRF.FireCallback("PROFILE_CHANGED")
       assertEqual(sample.icon:GetWidth(), 60)
     end
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
     MRF.Profile.ResetActiveProfileOverrides()
   end)
 
   test("6.4b: at their default spots the notice, battle res and timer cover nothing at common UI sizes", function()
     MRF.Profile.ResetActiveProfileOverrides()
-    MRF.EncounterBus.StartBreak(60, "Officer-Area52") -- these two register their anchors when first used
-    MRF.ReadyCheck.ShowAuditBar()
-    MRF.EncounterBus.StartBreak(0, "Officer-Area52")
     MRF.Preview.Enter()
 
     -- The rectangles each Preview group covers, relative to its anchored corner.
@@ -11314,15 +11308,15 @@ local function qolDisplayTests(env)
     local groups, previewKeys = {}, {}
     for _, def in ipairs(MRF.Preview.GetAnchorConfigs()) do
       local af = MRF.Preview.GetAnchorFrame(def.id)
-      if not def.id:match("^probe") and def.id ~= "off" then
+      if not def.id:match("^probe") then
         previewKeys[def.anchorKey] = true
         local rect = MRF.Mover.GetHudAnchorRect(def.anchorKey) or def
         local width, height = af:GetWidth(), af:GetHeight()
         local boxes = { box(0, 0, width, height) }
-        local parts = { af.handle, af.notePanel }
+        local parts = { af.tag }
         for i = 1, #(af.samples or {}) do parts[#parts + 1] = af.samples[i] end
         for _, part in pairs(parts) do
-          local under = (def.id == "icons" and part ~= af.handle) and 18 or 0 -- the name below the icon
+          local under = (def.id == "icons" and part ~= af.tag) and 18 or 0 -- the name below the icon
           boxes[#boxes + 1] = box(part:GetLeft() - af:GetLeft(), part:GetTop() - af:GetTop(),
             part:GetWidth(), part:GetHeight() + under)
         end
@@ -11340,12 +11334,12 @@ local function qolDisplayTests(env)
           boxes = { box(0, 0, width, height) } }
       end
     end
-    local barWidth = _G.RoomFortyPreviewBar:GetWidth()
-    MRF.Preview.Exit(false)
+    local barWidth = _G.RoomFortyMoveBar:GetWidth()
+    MRF.Preview.Exit()
 
     local others = {}
     for _, g in ipairs(groups) do others[g.id] = true end
-    assertTrue(others.breakBar and others.readyCheckBar and others.note, "the break, ready check and note anchors")
+    assertTrue(others["break"] and others.ready and others.note, "the break timer, ready check and note")
 
     local function place(g, W, H, into)
       local d = g.default
@@ -11455,7 +11449,7 @@ local function qolDisplayTests(env)
     end
   end)
 
-  test("6.4b: a group that errors reports once and leaves the rest of Preview working", function()
+  test("6.4b: a group that errors reports once and leaves the rest working", function()
     local errors, realError = {}, MRF.PrintError
     MRF.PrintError = function(msg) errors[#errors + 1] = msg end
     local function boom() error("boom") end
@@ -11469,16 +11463,16 @@ local function qolDisplayTests(env)
       assertTrue(MRF.Preview.GetAnchorFrame(def.id) ~= nil, def.id .. " must still be built")
     end
     assertTrue(MRF.Preview.GetAnchorFrame("bars"):IsShown())
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
     MRF.Preview.Enter()
-    MRF.Preview.Exit(false)
+    MRF.Preview.Exit()
     assertEqual(#errors, 1)
     MRF.PrintError = realError
     local list = MRF.Preview.GetAnchorConfigs()
     list[#list] = nil -- keep the broken group out of the later tests
   end)
 
-  test("6.4b: RegisterGroup refuses an incomplete group, and a bad one can't leave Preview half open", function()
+  test("6.4b: RegisterGroup refuses an incomplete group, and a bad one can't leave Move on screen half open", function()
     local function def(id, without, extra)
       local d = {
         id = id, label = id, anchorKey = id, width = 10, height = 10, savePoint = "TOPLEFT",
@@ -11499,9 +11493,9 @@ local function qolDisplayTests(env)
     local entered = 0
     local owner = {}
     MRF.RegisterCallback("PREVIEW_ENTERED", owner, function() entered = entered + 1 end)
-    -- No size: its anchor cannot even be made. A bad toggle width fails the bar.
+    -- No size: its stage cannot even be made. A layout that answers nonsense fails the box.
     assertTrue(MRF.Preview.RegisterGroup(def("probeNoSize", "width")))
-    assertTrue(MRF.Preview.RegisterGroup(def("probeBadToggle", nil, { buttonWidth = {} })))
+    assertTrue(MRF.Preview.RegisterGroup(def("probeBadLayout", nil, { layout = function() return "x", 0, 1, 1 end })))
     assertTrue(MRF.Preview.RegisterGroup(def("probeAfter")))
     for round = 1, 2 do
       assertTrue(MRF.Preview.Enter())
@@ -11510,7 +11504,7 @@ local function qolDisplayTests(env)
       local stray = _G.RoomFortyPreviewAnchor_probeNoSize
       assertFalse(stray:IsShown(), "no half-made anchor on screen")
       assertTrue(MRF.Preview.GetAnchorFrame("probeAfter"):IsShown(), "later groups still open")
-      MRF.Preview.Exit(false)
+      MRF.Preview.Exit()
       assertFalse(MRF.Preview.GetAnchorFrame("probeAfter"):IsShown())
     end
     assertEqual(#errors, 2, "each bad group reports once")
@@ -11534,16 +11528,6 @@ local function qolDisplayTests(env)
     assertTrue(note:IsShown(), "Reset Overrides turns it back on")
     MRF.Profile.SelectProfile(before)
     MRF.Profile.DeleteProfile("Quiet")
-  end)
-
-  test("/tk unlock twice, then lock, hides what was hidden before", function()
-    local frame = CreateFrame("Frame", nil, UIParent)
-    frame:Hide()
-    MRF.Mover.RegisterAnchor("qolNotice2", frame, { x = 0, y = 0 })
-    MRF.Mover.Unlock()
-    MRF.Mover.Unlock()
-    MRF.Mover.Lock()
-    assertFalse(frame:IsShown())
   end)
 end
 
@@ -14498,6 +14482,10 @@ assert(loadfile("tools/addon/test_audit_core.lua"))({
 })
 
 assert(loadfile("tools/addon/test_settings_window.lua"))({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  mocked = function(tests) return runMockedWoWTests(tests, true) end,
+})
+assert(loadfile("tools/addon/test_move_on_screen.lua"))({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
   mocked = function(tests) return runMockedWoWTests(tests, true) end,
 })

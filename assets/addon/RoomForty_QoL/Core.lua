@@ -113,11 +113,11 @@ function QoL.LayoutIconText(d, prefix, chars)
   return font
 end
 
---- Wire a movable display: its anchor, the samples for /tk unlock and Preview,
---- and the Preview gear. `display` gives id, label, buttonWidth, prefix (settings
---- keys), anchorKey, frameName, anchor (default position), create(name, parent),
+--- Wire a movable display: its anchor, and its sample and sizes in Move on screen.
+--- `display` gives id, label, prefix (settings keys, and with nothing after it the
+--- switch), anchorKey, frameName, anchor (default position), create(name, parent),
 --- style(frame), sample(frame, t), refresh(fromSetting) and animate. It must not
---- draw over its frame while `unlocked` or `previewing` is set.
+--- show its frame while `previewing` is set.
 function QoL.RegisterDisplay(display)
   local function frame()
     if not display.frame then
@@ -130,26 +130,9 @@ function QoL.RegisterDisplay(display)
     return display.frame
   end
 
-  local function sampleLive()
-    display.style(frame())
-    display.sample(display.frame, 0)
-    display.frame:Show()
-  end
-
   QoL.WatchSettings(display, function(fromSetting)
     display.style(frame())
     display.refresh(fromSetting)
-    if display.unlocked then sampleLive() end
-  end)
-  RF.RegisterCallback("MOVER_UNLOCKED", display, function()
-    display.unlocked = true
-    frame()
-    display.refresh(false) -- stops anything running on the live frame
-    sampleLive()
-  end)
-  RF.RegisterCallback("MOVER_LOCKED", display, function()
-    display.unlocked = false
-    display.refresh(false)
   end)
   RF.RegisterCallback("PREVIEW_ENTERED", display, function()
     display.previewing = true
@@ -164,12 +147,13 @@ function QoL.RegisterDisplay(display)
   end)
 
   RF.Preview.RegisterGroup({
-    id = display.id, anchorKey = display.anchorKey, label = display.label, buttonWidth = display.buttonWidth,
+    id = display.id, anchorKey = display.anchorKey, label = display.label, page = "fight",
+    needs = { "modules.QoL.enabled", display.prefix },
     width = 100, height = 40, savePoint = "TOPLEFT", default = display.anchor,
     rows = {
-      { kind = "slider", key = display.prefix .. "Size", label = "Icon Size", min = 20, max = 72, step = 2 },
-      { kind = "slider", key = display.prefix .. "FontSize", label = "Text Size", min = 10, max = 32, step = 1 },
-      { kind = "dropdown", key = display.prefix .. "TextSide", label = "Text Side", options = TEXT_SIDES },
+      { kind = "slider", key = display.prefix .. "Size", label = "Icon size", min = 20, max = 72, step = 2 },
+      { kind = "slider", key = display.prefix .. "FontSize", label = "Text size", min = 10, max = 32, step = 1 },
+      { kind = "dropdown", key = display.prefix .. "TextSide", label = "The text goes", options = TEXT_SIDES },
     },
     build = function(stage, samples)
       samples[1] = display.create(nil, stage)
@@ -180,7 +164,6 @@ function QoL.RegisterDisplay(display)
       display.style(sample)
       display.sample(sample, 0)
       stage:SetSize(sample:GetWidth(), sample:GetHeight())
-      return false, nil, sample:GetWidth()
     end,
     update = display.animate and function(samples, t) display.sample(samples[1], t) end or nil,
   })

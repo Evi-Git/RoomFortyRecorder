@@ -38,15 +38,10 @@ function Break.IsRunning(now)
   return endAt > (now or RF.Now())
 end
 
-local function ensureBar()
-  if bar or not RF.IsWoW then
-    return bar
-  end
-  bar = CreateFrame("Frame", "RoomFortyBreakBar", UIParent, "BackdropTemplate")
+-- The live bar, and its sample in Move on screen.
+local function createBar(name, parent)
+  local bar = CreateFrame("Frame", name, parent, "BackdropTemplate")
   bar:SetSize(BAR_WIDTH, BAR_HEIGHT)
-  bar:SetFrameStrata("MEDIUM")
-  bar:Hide()
-
   bar.icon = bar:CreateTexture(nil, "ARTWORK")
   bar.icon:SetPoint("TOPLEFT", bar, "TOPLEFT", 1, -1)
   bar.icon:SetSize(BAR_HEIGHT - 2, BAR_HEIGHT - 2)
@@ -61,21 +56,25 @@ local function ensureBar()
   bar.label:SetPoint("LEFT", bar.fill, "LEFT", 8, 0)
   bar.timer = bar.fill:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   bar.timer:SetPoint("RIGHT", bar.fill, "RIGHT", -6, 0)
+  return bar
+end
 
+local ANCHOR = { point = "TOP", relPoint = "TOP", savePoint = "TOP", x = 0, y = -190 }
+
+local function ensureBar()
+  if bar or not RF.IsWoW then
+    return bar
+  end
+  bar = createBar("RoomFortyBreakBar", UIParent)
+  bar:SetFrameStrata("MEDIUM")
+  bar:Hide()
   if RF.Mover then
-    RF.Mover.RegisterAnchor("breakBar", bar, {
-      label = "Break Timer",
-      point = "TOP",
-      relPoint = "TOP",
-      savePoint = "TOP",
-      x = 0,
-      y = -190,
-    })
+    RF.Mover.RegisterAnchor("breakBar", bar, ANCHOR)
   end
   return bar
 end
 
-local function styleBar()
+local function styleBar(bar)
   RF.Theme.ApplyBackdrop(bar, "barBg", "borderHairline")
   RF.Theme.ApplyIconCrop(bar.icon)
   bar.fill:SetStatusBarTexture(RF.Theme.GetBarTexture())
@@ -103,14 +102,11 @@ function Break.Refresh()
   end
   ensureBar()
   bar._whole = nil
-  styleBar()
+  styleBar(bar)
   local now = RF.Now()
   draw(now)
-  if Break.IsRunning(now) and RF.Profile.Get("core.breakBar") ~= false then
-    bar:Show()
-  elseif not (RF.Mover and RF.Mover.IsUnlocked()) then
-    bar:Hide()
-  end
+  local moving = RF.Preview ~= nil and RF.Preview.IsActive() -- which shows a sample
+  bar:SetShown(Break.IsRunning(now) and RF.Profile.Get("core.breakBar") ~= false and not moving)
 end
 
 function Break.OnStarted(seconds, breakEndAt, sender)
@@ -168,7 +164,7 @@ if RF.IsWoW then
   local driver = CreateFrame("Frame")
   driver:RegisterEvent("PLAYER_LOGIN")
   driver:SetScript("OnEvent", function()
-    -- Register and style the bar at login so `/tk unlock` can place it before any break.
+    -- Register and style the bar at login, so a saved place holds from the first break.
     Break.Refresh()
   end)
   local accum = 0
@@ -192,11 +188,24 @@ if RF.IsWoW then
       Break.Refresh()
     end
   end)
-  RF.RegisterCallback("MOVER_LOCKED", Break, function()
-    if bar then
-      Break.Refresh()
-    end
-  end)
+  for _, event in ipairs({ "PREVIEW_ENTERED", "PREVIEW_EXITED" }) do
+    RF.RegisterCallback(event, Break, Break.Refresh)
+  end
+  if RF.Preview then
+    RF.Preview.RegisterGroup({
+      id = "break", label = "Break timer", anchorKey = "breakBar", page = "ready", needs = { "core.breakBar" },
+      width = BAR_WIDTH, height = BAR_HEIGHT, savePoint = ANCHOR.savePoint, default = ANCHOR, rows = {},
+      build = function(stage, samples)
+        samples[1] = createBar(nil, stage)
+        samples[1]:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, 0)
+      end,
+      layout = function(_, samples)
+        styleBar(samples[1])
+        samples[1].fill:SetValue(0.84)
+        samples[1].timer:SetText("4:12")
+      end,
+    })
+  end
 end
 
 return Break

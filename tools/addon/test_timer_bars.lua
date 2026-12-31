@@ -402,6 +402,20 @@ return function(game)
     game.noFailures()
   end)
 
+  test("Timer bars: Move on screen ends the test, and the test ends Move on screen (#377 A4)", function()
+    fresh()
+    SlashCmdList.ROOMFORTY("timers test")
+    assertTrue(Timers.Test.IsRunning())
+    assertTrue(RF.Preview.Enter())
+    assertFalse(Timers.Test.IsRunning())
+    SlashCmdList.ROOMFORTY("timers test")
+    assertTrue(Timers.Test.IsRunning())
+    assertFalse(RF.Preview.IsActive())
+    SlashCmdList.ROOMFORTY("timers test cancel")
+    advance(0.15)
+    game.noFailures()
+  end)
+
   test("Timer bars: drawing them creates no garbage", function()
     fresh()
     on()
@@ -419,7 +433,7 @@ return function(game)
     assertTrue(grown < 2, string.format("200 frames allocated %.1f KB", grown))
   end)
 
-  test("Timer bars: default places clear the reminders and each other; preview and unlock have all three", function()
+  test("Timer bars: default places clear the reminders and each other; Move on screen has all three", function()
     local W, H = 1365, 768
     local function rect(def, name, rows, up)
       local d, w, ht = def.default, def.width, def.height
@@ -463,7 +477,7 @@ return function(game)
     for _, id in ipairs({ "timerBars", "timerBig", "timerWarnings" }) do
       assertTrue(RF.Preview.GetAnchorFrame(id) ~= nil, id)
     end
-    RF.Preview.Exit(true)
+    RF.Preview.Exit()
     advance(0.1)
     assertEqual(count(), 1)
     game.noFailures()
