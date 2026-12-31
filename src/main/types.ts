@@ -30,6 +30,8 @@ enum RecStatus {
 type ActivityStatus = {
   category: VideoCategory;
   start: number;
+  /** Set when the recording is a test, not a pull. */
+  test?: boolean;
 };
 
 enum MicStatus {

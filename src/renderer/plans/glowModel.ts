@@ -119,22 +119,30 @@ export const glowCells = (
   const matched = new Set(
     groups.flatMap((g) => g.cells).flatMap((c) => c.stored),
   );
+  // One cell for a name however it is written, as a click takes all of them.
+  const gone = new Map<string, string[]>();
+  storedNames
+    .filter((s) => !matched.has(s))
+    .forEach((s) => {
+      const key = s.toLowerCase();
+      gone.set(key, [...(gone.get(key) ?? []), s]);
+    });
   groups.push({
     key: 'gone',
     label: 'Not in this raid',
-    cells: storedNames
-      .filter((s) => !matched.has(s))
-      .map((name) => {
-        const lines = all.filter((list) => list.includes(name)).length;
-        return {
-          name,
-          label: name,
-          class: '',
-          absent: false,
-          on: lines === all.length ? 'all' : 'some',
-          stored: [name],
-        };
-      }),
+    cells: [...gone.values()].map((stored) => {
+      const lines = all.filter((list) =>
+        list.some((s) => stored.includes(s)),
+      ).length;
+      return {
+        name: stored[0],
+        label: stored[0],
+        class: '',
+        absent: false,
+        on: lines === all.length ? 'all' : 'some',
+        stored,
+      };
+    }),
   });
   return groups.filter((g) => g.cells.length > 0);
 };

@@ -203,6 +203,63 @@ export const parseEquipment = (answer) => {
   return out.sort((a, b) => SLOT_KEYS.indexOf(a.slot) - SLOT_KEYS.indexOf(b.slot));
 };
 
+// The armory's stat types -> SimC's names (only used by our own sims).
+const SIM_STATS = {
+  STRENGTH: 'str', AGILITY: 'agi', INTELLECT: 'int', STAMINA: 'sta', CRIT_RATING: 'crit', HASTE_RATING: 'haste',
+  MASTERY_RATING: 'mastery', VERSATILITY: 'vers', COMBAT_RATING_LIFESTEAL: 'leech', COMBAT_RATING_SPEED: 'runspeed',
+  COMBAT_RATING_AVOIDANCE: 'avoidance',
+};
+const posInt = (v) => (Number.isInteger(v) && v > 0 ? v : null);
+const posInts = (v, max) => (Array.isArray(v) ? v.map(posInt).filter(Boolean).slice(0, max) : []);
+
+/**
+ * What a sim needs that the report doesn't keep (simc-input.mjs): the summary,
+ * equipment and specializations answers -> { class, specId, race, level,
+ * talents, gear }. Numbers only, but for tokens checked again before SimC.
+ */
+export const parseSimCharacter = (summary, equipment, specializations) => {
+  const specId = Number(summary?.active_spec?.id) || 0;
+  const loadouts = (Array.isArray(specializations?.specializations) ? specializations.specializations : [])
+    .find((s) => s?.specialization?.id === specId)?.loadouts;
+  const code = (Array.isArray(loadouts) ? loadouts : []).find((l) => l?.is_active)?.talent_loadout_code;
+  const answered = Array.isArray(equipment?.equipped_items) ? equipment.equipped_items : [];
+  const gear = parseEquipment(equipment).map(({ slot, itemId, ilvl }) => {
+    const it = answered.find((x) => x?.slot?.type === slot);
+    const enchant = (Array.isArray(it.enchantments) ? it.enchantments : []).find(
+      (e) => e?.enchantment_slot?.type === 'PERMANENT' || e?.enchantment_slot?.id === 0,
+    );
+    const gems = (Array.isArray(it.sockets) ? it.sockets : []).filter((s) => posInt(s?.item?.id)).slice(0, 4);
+    const stats = {};
+    for (const s of Array.isArray(it.stats) ? it.stats : []) {
+      // A negated stat is the other specs' main stat: not on this character.
+      const key = SIM_STATS[s?.type?.type];
+      if (key && !s.is_negated && posInt(s.value)) stats[key] = s.value;
+    }
+    return {
+      slot,
+      itemId,
+      ilvl,
+      inv: typeof it.inventory_type?.type === 'string' ? it.inventory_type.type : '',
+      bonusIds: posInts(it.bonus_list, 30),
+      enchantId: posInt(enchant?.enchantment_id),
+      gemIds: gems.map((s) => s.item.id),
+      gemBonusIds: gems.map((s) => posInts(s.bonus_list, 10)),
+      craftedStats: posInts((Array.isArray(it.modified_crafting_stat) ? it.modified_crafting_stat : []).map((c) => c?.id), 2),
+      dropLevel: posInt(it.timewalker_level),
+      stats,
+    };
+  });
+  return {
+    class: CLASS_TOKEN_OF_NAME[String(summary?.character_class?.name ?? '').toLowerCase()] ?? '',
+    specId,
+    // "Mag'har Orc" -> maghar_orc
+    race: String(summary?.race?.name ?? '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z]+/g, '_').slice(0, 30),
+    level: posInt(summary?.level),
+    talents: typeof code === 'string' ? code.slice(0, 300) : null,
+    gear,
+  };
+};
+
 /** What a gear list is missing: slots with no enchant, sockets with no gem. */
 export const missingOf = (gear) => ({
   enchants: gear.filter((g) => g.enchantable && g.enchant === null).map((g) => g.slot),
@@ -320,6 +377,8 @@ export const createCharacterProfiles = ({
   const oauthUrl = env.GUILD_CLOUD_BLIZZARD_OAUTH || 'https://oauth.battle.net/token';
   const raiderioBase = env.GUILD_CLOUD_RAIDERIO_API || 'https://raider.io/api/v1';
   const armoryOn = Boolean(clientId && clientSecret);
+  // Our own sims are on once SimC's path is set (.env).
+  const simsOn = Boolean(env.GUILD_CLOUD_SIMC_PATH);
   // The guild whose member list "Add a character" offers (Blizzard guild roster).
   const guildName = String(env.GUILD_CLOUD_GUILD || 'Room Forty').trim();
   const guildRealm = String(env.GUILD_CLOUD_GUILD_REALM || "Zul'jin").trim();
@@ -591,11 +650,23 @@ export const createCharacterProfiles = ({
     return null;
   };
 
-  const armoryChar = async (name, realm, signal) => {
+  const wornOf = (sim) => JSON.stringify(sim.gear.map((g) => [g.slot, g.itemId, g.ilvl]));
+
+  const armoryChar = async (name, realm, signal, previous = null) => {
     const base = `/profile/wow/character/${encodeURIComponent(realmSlug(realm))}/${encodeURIComponent(name.toLowerCase())}`;
     const summary = await armoryGet(base, signal);
     if (!summary) return { notFound: true };
-    const [equipment, mplus] = await Promise.all([armoryGet(`${base}/equipment`, signal), armoryGet(`${base}/mythic-keystone-profile`, signal)]);
+    const [equipment, mplus, talents] = await Promise.all([
+      armoryGet(`${base}/equipment`, signal),
+      armoryGet(`${base}/mythic-keystone-profile`, signal),
+      // Only for our own sims; without it the rest of the refresh still counts.
+      // undefined: it failed, which is not the same as Blizzard having none (null).
+      simsOn ? armoryGet(`${base}/specializations`, signal).catch(() => undefined) : null,
+    ]);
+    const sim = simsOn ? parseSimCharacter(summary, equipment, talents) : null;
+    if (sim && talents === undefined && previous?.sim?.specId === sim.specId) sim.talents = previous.sim.talents;
+    // When the armory first showed this gear; null when it was already worn the first time we looked.
+    if (sim) sim.since = !previous?.sim ? null : wornOf(previous.sim) === wornOf(sim) ? (previous.sim.since ?? null) : now();
     const gear = parseEquipment(equipment);
     return {
       data: {
@@ -606,6 +677,7 @@ export const createCharacterProfiles = ({
         gear,
         tier: gear.filter((g) => g.tier).length,
         rating: num(mplus?.current_mythic_rating?.rating) === null ? null : Math.round(mplus.current_mythic_rating.rating),
+        ...(sim ? { sim } : {}),
       },
     };
   };
@@ -794,7 +866,7 @@ export const createCharacterProfiles = ({
           if (!enabled || down[src]) return;
           stats[`${src}Tried`] += 1;
           try {
-            const got = await fn(name, realm, control.signal);
+            const got = await fn(name, realm, control.signal, entry[src]?.data);
             consecutive[src] = 0;
             if (got.notFound) {
               entry[src] = { at: now(), data: null, error: src === 'armory' ? 'Not found on the armory' : 'Not found on Raider.io' };
@@ -1095,6 +1167,14 @@ export const createCharacterProfiles = ({
     return lastSaveOk;
   };
 
-  return { start, close, flush, report, refresh, refreshNow, rosterChanged, guildMembers, isRunning: () => Boolean(running), ready: load, file, characterKey };
+  /** What our own sims read: `{ at, found, lastLogin, sim }` from the last armory answer, or null. */
+  const simOf = async (key) => {
+    await load();
+    const armory = entryOf(key)?.armory;
+    if (!armory?.at) return null;
+    return { at: armory.at, found: Boolean(armory.data), lastLogin: armory.data?.lastLogin ?? null, sim: armory.data?.sim ?? null };
+  };
+
+  return { simOf, start, close, flush, report, refresh, refreshNow, rosterChanged, guildMembers, isRunning: () => Boolean(running), ready: load, file, characterKey };
 };
 

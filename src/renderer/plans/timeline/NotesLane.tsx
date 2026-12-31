@@ -13,6 +13,7 @@ import {
   newId,
   NoteWho,
   PlanNote,
+  PLAN_LIMITS,
   setNoteField,
   TimerMode,
 } from '../model';
@@ -257,7 +258,7 @@ const NotePopover = ({
             </label>
           </div>
           <div className="flex justify-between gap-2">
-            <Button size="xs" disabled={!draft.text.trim()} onClick={add}>
+            <Button size="xs" disabled={!planText(draft.text)} onClick={add}>
               Add
             </Button>
             <Button size="xs" variant="ghost" onClick={onClose}>
@@ -354,7 +355,11 @@ const NotesLane = ({ onAdded }: { onAdded: (id: string) => void }) => {
             setAdding({
               t: Math.max(
                 0,
-                Math.min(timeline.duration, Math.round(timeAt(e.clientX))),
+                Math.min(
+                  PLAN_LIMITS.maxTime,
+                  timeline.duration,
+                  Math.round(timeAt(e.clientX)),
+                ),
               ),
               at: { x: e.clientX, y: e.clientY },
             });

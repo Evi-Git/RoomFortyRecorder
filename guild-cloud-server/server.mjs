@@ -33,9 +33,11 @@ import { registerRosterTypes, createRoster } from './roster.mjs';
 import { registerCalendarTypes } from './calendar.mjs';
 import { createAttendance } from './attendance.mjs';
 import { registerLootTypes, createLoot } from './loot.mjs';
+import { createSimQueue } from './simc-queue.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import { createBossDebuffs } from './boss-debuffs.mjs';
 import { createAddonSync } from './addon-sync.mjs';
+import { registerAuraType, createAuraRules } from './aura-rules.mjs';
 import { createPersonal } from './personal.mjs';
 import { createTimerLengths } from './timer-lengths.mjs';
 import {
@@ -595,6 +597,9 @@ registerRosterTypes(collab);
 registerCalendarTypes(collab);
 // Loot (loot.mjs): the `wishlist` and `loot` document types.
 registerLootTypes(collab);
+// Guild aura sounds (aura-rules.mjs): the `auras` document type and the boss list.
+registerAuraType(collab);
+const auraRules = createAuraRules({ collab });
 const plans = createPlans({ storage: STORAGE, collab });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));
@@ -681,6 +686,8 @@ const handleFlush = async (req, res) => {
     part('roster', () => roster.flush()),
     part('attendance', () => attendance.flush()),
     part('loot', () => loot.flush()),
+    // Stops a running sim: it runs again after the restart.
+    part('sims', () => simQueue.flush()),
   ]);
   const ms = Date.now() - started;
   return json(res, 200, failed.length ? { ok: false, failed: failed.sort(), ms } : { ok: true, ms });
@@ -1588,6 +1595,7 @@ const wcl = createWclClient({
 
 // Pull desk: per-pull wipe reports from raiders' combat logs. See pulldesk.mjs.
 const pullDesk = createPullDesk({
+  onClaim: (member) => simQueue.claimed(member),
   wcl,
   storage: STORAGE,
   readBody,
@@ -1641,6 +1649,14 @@ const loot = createLoot({
   pullDesk: () => pullDesk,
   members,
   onNotify: (event, recipients) => addonSync.onLootNotify(event, recipients),
+});
+// Our own sims (simc-queue.mjs): off unless GUILD_CLOUD_SIMC_PATH is set.
+const simQueue = createSimQueue({
+  env: process.env,
+  loot,
+  collab,
+  profiles: () => roster.profiles,
+  pullDesk: () => pullDesk,
 });
 // Boss timer lengths the addon saw, and which spell each one is (timer-lengths.mjs).
 const timerLengths = createTimerLengths({
@@ -2058,6 +2074,16 @@ const handleApi = async (req, res, url, parts) => {
     return attendance.handle(req, res, parts.slice(4), { json, fail, url });
   }
 
+  if (parts[3] === 'loot' && parts[4] === 'simc') {
+    return simQueue.handle(req, res, parts.slice(5), {
+      readBody,
+      json,
+      fail,
+      person: personOf(req),
+      can: (key) => permissions.can(req, key),
+    });
+  }
+
   if (parts[3] === 'loot') {
     return loot.handle(req, res, parts.slice(4), {
       readBody,
@@ -2078,6 +2104,10 @@ const handleApi = async (req, res, url, parts) => {
       person: personOf(req),
       can: (key) => permissions.can(req, key),
     });
+  }
+
+  if (parts[3] === 'auras') {
+    return auraRules.handle(req, res, parts.slice(4), { json, fail });
   }
 
   if (parts[3] === 'timers') {
@@ -2102,6 +2132,7 @@ const handleApi = async (req, res, url, parts) => {
   }
 
   if (parts[3] === 'pulldesk') {
+    if (parts[4] === 'pulling') return simQueue.pulling(req, res, { readBody, json, fail, person: personOf(req) });
     return pullDesk.handle(req, res, parts.slice(4), url);
   }
 
@@ -2868,6 +2899,7 @@ const main = async () => {
     // hold up or stop start-up.
     warnUnmatchedRoles();
     timerLengths.warm();
+    simQueue.start();
   });
 };
 

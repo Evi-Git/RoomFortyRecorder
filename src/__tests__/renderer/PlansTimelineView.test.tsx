@@ -57,12 +57,21 @@ const start: PlanData = {
   notes: { n1: { t: 50, text: 'Stack' } },
 };
 
+/** Someone else removes a line: it leaves the plan and the selection. */
+let theyRemove: (id: string) => void = () => {};
+
 const Harness = () => {
   const [plan, setPlan] = React.useState(start);
   const [selection, setSelection] = React.useState<ReadonlySet<string>>(
     new Set(),
   );
   const [clipboard, setClipboard] = React.useState<Clipboard | null>(null);
+  React.useEffect(() => {
+    theyRemove = (id) => {
+      setPlan((p) => applyOps(p, [{ op: 'del', path: ['cds', id] }]));
+      setSelection((s) => new Set([...s].filter((other) => other !== id)));
+    };
+  }, []);
   const value = {
     plan,
     doc: {
@@ -178,6 +187,16 @@ describe('timeline settings panel', () => {
     // Boxing the same lines again brings it back.
     marquee(0, 120);
     expect(manyLines()).not.toBeNull();
+  });
+
+  it('stays open for the lines left when someone removes its own', () => {
+    render(<Harness />);
+    fireEvent.click(chip('c2'), { ctrlKey: true });
+    fireEvent.click(chip('n1'), { ctrlKey: true });
+    fireEvent.click(chip('c1'), { ctrlKey: true });
+    expect(manyLines()).toBeTruthy();
+    act(() => theyRemove('c1'));
+    expect(manyLines()).toBeTruthy();
   });
 
   it('opens for Ctrl+double-click', () => {

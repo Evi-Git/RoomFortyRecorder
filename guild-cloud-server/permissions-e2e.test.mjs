@@ -384,6 +384,25 @@ test('overrides apply at once, and the owner sees roles, buckets, overrides, ver
   }
 });
 
+test('aura sounds: an officer writes a rule, a raider cannot, and it reaches the bundle', { timeout: 60000 }, async () => {
+  const { call, stop } = await startServer();
+  try {
+    const rule = { spellId: 900101, name: 'Synthetic Brand', on: 'gain', unit: 'me', sound: 'Raid Warning' };
+    const edit = (who, opId) =>
+      call('POST', `${G}/docs/auras/3009/ops`, { who, body: { opId, ops: [{ op: 'set', path: ['rules', 'uabc1234'], value: rule }] } });
+    assert.equal((await edit(owner, 'e2e-aura-1')).status, 200);
+    const refused = await edit(alice, 'e2e-aura-2');
+    assert.equal(refused.status, 403);
+    assert.equal(refused.body.error, 'Only officers can change aura sounds');
+    const list = await call('GET', `${G}/auras`, { who: alice });
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.docs.map((d) => [d.id, d.rules]), [['3009', 1]]);
+    assert.deepEqual((await call('GET', `${G}/addon/bundle`, { who: alice })).body.auraRules, { 3009: [{ id: 'uabc1234', ...rule }] });
+  } finally {
+    await stop();
+  }
+});
+
 test('CORS lets the app send its version', { timeout: 60000 }, async () => {
   const { stop, base } = await startServer();
   try {

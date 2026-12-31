@@ -59,8 +59,14 @@ boss-debuffs.mjs
 boss-debuffs-extract.mjs
 loot.mjs
 loot-sims.mjs
+simc-items.mjs
+simc-input.mjs
+simc-record.mjs
+simc-runner.mjs
+simc-queue.mjs
 loot-ledger.mjs
 loot-overview.mjs
 addon-sync.mjs
+aura-rules.mjs
 timer-lengths.mjs
 timer-lengths-learn.mjs

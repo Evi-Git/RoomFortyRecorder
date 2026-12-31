@@ -153,7 +153,7 @@ const buildBossMatcher = async (context) => {
     }
   }
 
-  return (bossName, itemId) => {
+  const resolve = (bossName, itemId) => {
     const clean = String(bossName || '').trim();
     if (clean && clean.toLowerCase() !== 'unknown') {
       const hit = byBossName.get(norm(clean));
@@ -162,6 +162,12 @@ const buildBossMatcher = async (context) => {
     const fromItem = byItemId.get(itemId);
     return fromItem?.encounterId ?? null;
   };
+  /** The name of the boss the item drops from, when that is this encounter. */
+  resolve.nameOf = (encounterId, itemId) => {
+    const fromItem = byItemId.get(itemId);
+    return fromItem && fromItem.encounterId === encounterId ? fromItem.bossName : '';
+  };
+  return resolve;
 };
 
 const sortRows = (rows) =>
@@ -374,9 +380,10 @@ export const parseToolkitAwards = async (awards, { existingIds, settings, team, 
     const kind = kindOf({ response, responseID: responseId }, responsesMap);
     const unmapped = Boolean(!SYSTEM_KINDS[responseId.toUpperCase()] && response && !own(responsesMap, responseKey(response)));
     if (unmapped) unknownResponses.add(response);
-    const bossName = cleanText(award.bossName, 80);
+    const givenBoss = cleanText(award.bossName, 80);
     const givenEncounter = Number(award.encounterId);
-    const encounterId = Number.isInteger(givenEncounter) && givenEncounter > 0 ? givenEncounter : resolveBoss(bossName, itemId);
+    const encounterId = Number.isInteger(givenEncounter) && givenEncounter > 0 ? givenEncounter : resolveBoss(givenBoss, itemId);
+    const bossName = givenBoss || (encounterId ? resolveBoss.nameOf(encounterId, itemId) : '');
     const givenDifficulty = Number(award.difficultyId);
     const difficultyId = DIFFICULTY_IDS.includes(givenDifficulty) ? givenDifficulty : null;
     const ilvl = Number(award.ilvl);

@@ -310,6 +310,7 @@ local function dropdownOptions(item)
 end
 
 local function paintText(row, item, value, locked)
+  local profile = RF.Profile.GetActiveProfileName()
   local box = row.textInput
   box.placeholder:SetText(item.placeholder or "")
   local saved = tostring(value or "")
@@ -322,6 +323,8 @@ local function paintText(row, item, value, locked)
   box:SetAlpha(locked and 0.45 or 1)
   local function commit(self)
     if self._suppressCommit or locked then return end
+    -- Typed for another profile (a spec change switched it): not this one's.
+    if RF.Profile.GetActiveProfileName() ~= profile then return end
     local typed = RF.Trim(self:GetText() or "")
     if typed ~= saved then
       saved = typed
@@ -356,7 +359,10 @@ local function paintControl(row, item, locked)
   row.action:SetShown(kind == "button")
 
   -- Saves without drawing the page again, which would end a drag or close a menu.
+  local profile = RF.Profile.GetActiveProfileName()
   local function saveInPlace(val)
+    -- As above: the page was drawn for another profile.
+    if RF.Profile.GetActiveProfileName() ~= profile then return end
     ui.suppressFullRefresh = true
     RF.Profile.SetOverride(item.key, val)
     ui.suppressFullRefresh = false

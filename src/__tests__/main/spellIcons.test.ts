@@ -33,10 +33,19 @@ describe('SpellIcons', () => {
       path.join(os.tmpdir(), 'rf-spellicons-'),
     );
     mockPullDeskReady.mockReturnValue(true);
+    // The save comes 2 s later, when the temp folder is gone, and its warning
+    // after the tests are done fails the whole run.
+    jest
+      .spyOn(
+        SpellIcons.prototype as unknown as { scheduleSave: () => void },
+        'scheduleSave',
+      )
+      .mockImplementation(() => {});
   });
 
   afterEach(async () => {
     global.fetch = originalFetch;
+    jest.restoreAllMocks();
     await fs.promises.rm(userDataDir, { recursive: true, force: true });
   });
 

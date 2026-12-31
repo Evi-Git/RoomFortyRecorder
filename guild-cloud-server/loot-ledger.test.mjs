@@ -457,6 +457,15 @@ test('W6: toolkit awards import deduped on rfAwardId, linked, audited and notifi
   assert.equal(again.body.duplicates, 3);
 });
 
+test('W6: an award with no boss name gets the one its item drops from', async () => {
+  const { loot, call } = await makeHarness();
+  await call('officer', 'POST', ['ledger', 'import'], {
+    body: { source: 'toolkit', awards: [award(1, { itemId: 900001, bossName: '', encounterId: undefined })] },
+  });
+  const [row] = await loot.ledger.rowsOf('all');
+  assert.deepEqual([row.encounterId, row.bossName], [6001, 'First Warden']);
+});
+
 test('W6: Blizzard-normalized realms (hyphen dropped) match hyphenated roster realms; ilvl capped at 2000', async () => {
   const { loot, call } = await makeHarness();
   const imp = await call('officer', 'POST', ['ledger', 'import'], {

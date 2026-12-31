@@ -41,6 +41,11 @@ export const cancelRetailRecordingTest = () => {
   testRunning = false;
 };
 
+/** The start of the last test's activity. No pull starts on the same ms. */
+let lastTestStart: number | undefined;
+
+export const isTestStart = (start: number) => start === lastTestStart;
+
 /**
  * Function to invoke if the user clicks the "run a test" button
  * in the GUI. Uses sample retail raid and Mythic+ log lines.
@@ -88,6 +93,7 @@ export const runRetailRecordingTest = (
   const startDate = getAdjustedDate();
   // The start an activity made from these lines gets.
   const testStart = new LogLine(`${startDate}  TEST`).date().getTime();
+  lastTestStart = testStart;
   let testLines: string[];
   let testDuration = 5;
 

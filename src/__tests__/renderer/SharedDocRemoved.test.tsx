@@ -2,7 +2,13 @@
 // Undoing a change to something another officer has just removed: the page
 // keeps drawing what is there, and leaves the removed line out of what it sends.
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import type { LiveEvent } from '../../renderer/liveEvents';
 import * as api from '../../renderer/plans/api';
 import { PlanDoc, usePlanDoc } from '../../renderer/plans/usePlanDoc';
@@ -32,6 +38,17 @@ jest.mock('../../renderer/plans/api', () => ({
   subscribeDocs: jest.fn(),
   unsubscribeDocs: jest.fn(),
 }));
+
+// The add popup is placed at the click; jsdom has no DOMRect.
+global.DOMRect ??= class {
+  x = 0;
+
+  y = 0;
+
+  width = 0;
+
+  height = 0;
+} as unknown as typeof DOMRect;
 
 // jsdom has no structuredClone.
 global.structuredClone ??= <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -236,4 +253,55 @@ it('a later split batch leaves out a line removed meanwhile', async () => {
   await waitFor(() => expect(doc.saving).toBe(false));
   expect(sent(1)).toEqual(setNoteField(OTHER, 't', 40));
   expect(doc.refusal).toBeNull();
+});
+
+it('a poll already on its way does not decide what a refused undo leaves out', async () => {
+  await twoNotes();
+  mocked.postDocOps.mockResolvedValueOnce(saved(2));
+  await act(async () => doc.send(both));
+
+  // Asked before the removal: it answers that nothing happened.
+  let answer: (v: never) => void = () => {};
+  mocked.docOpsSince.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }) as never,
+  );
+  await act(async () => emit({ event: 'resync', data: null }));
+  mocked.docOpsSince.mockResolvedValueOnce({
+    ok: true,
+    data: { version: 3, batches: [theirs(3)] },
+  } as never);
+  mocked.postDocOps.mockResolvedValueOnce({
+    ok: false,
+    status: 400,
+    error: 'That line is gone',
+  } as never);
+  await act(async () => doc.undo());
+  mocked.postDocOps.mockResolvedValueOnce(saved(4));
+  await act(async () =>
+    answer({ ok: true, data: { version: 2, batches: [] } } as never),
+  );
+
+  expect(doc.refusal).toBeNull();
+  expect(sent(2)).toEqual(setNoteField(OTHER, 't', 30));
+});
+
+it('a new assignment: nothing but control characters is no text, and the time stays within the limit', async () => {
+  const win = { a: 0, b: 4000 };
+  Object.assign(lane as object, {
+    win,
+    timeline: { phases: [], casts: [], duration: 4000 },
+    timeAt: () => 3000,
+  });
+  await twoNotes();
+  mocked.postDocOps.mockResolvedValueOnce(saved(2));
+  fireEvent.click(document.querySelector('[data-lane="notes"]')!);
+  const text = screen.getByPlaceholderText(/./);
+  const add = () => screen.getByRole('button', { name: 'Add' });
+  fireEvent.change(text, { target: { value: '\u007f' } });
+  expect(add()).toHaveProperty('disabled', true);
+  fireEvent.change(text, { target: { value: 'Stack' } });
+  await act(async () => fireEvent.click(add()));
+  expect((sent(0)[0] as { value: { t: number } }).value.t).toBe(1800);
 });

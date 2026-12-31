@@ -36,7 +36,7 @@ local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
 local replyEra = 0 -- bumped when `replies` is forgotten: older timers are void
 local asked = false
 local registered = false
-local runs = {} -- council key -> their addon said it rolls for the raid (L_RUN)
+local runs = {} -- council key -> their addon said it rolls for the raid (L_RUN): true, or "flex"
 local saidRun = false -- the same about ours, as this group last heard it
 local runMsg = nil -- our last L_RUN, while Comms may still hold it
 local runSoon = false
@@ -806,7 +806,8 @@ end
 --- A council member's addon rolls for the raid from now on, or doesn't any more.
 function handle.L_RUN(data, sender)
   local by = inOurGroup(sender)
-  if by and Setup.IsCouncil(by) then runs[by] = data.on == 1 or nil end
+  if not by or not Setup.IsCouncil(by) then return end
+  runs[by] = data.on == 1 and (data.f == 1 and "flex" or true) or nil
 end
 
 -- ---- Catching up: L_SYNC and L_STATE ---------------------------------------
@@ -1332,7 +1333,7 @@ function Loot.TellRun(again)
   saidRun = on
   -- Not through the outbox: that waits for the plan a ready check sends, and is gone when
   -- loot is switched off. Comms lets this one go first and keeps it through a fight.
-  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = on and 1 or 0 })
+  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = on and 1 or 0, f = 1 }) -- f: in flex Mythic too
   runMsg = msg
 end
 
@@ -1345,11 +1346,19 @@ function Loot.TellRunSoon()
   end)
 end
 
+-- The game's own number: 0.2.13 and older don't roll on 233, whatever their L_RUN says.
+local function inFlexMythic()
+  if type(GetInstanceInfo) ~= "function" then return false end
+  local _, _, difficulty = GetInstanceInfo()
+  return not RF.IsSecret(difficulty) and difficulty == 233
+end
+
 --- Is the loot leader there, with an addon that said it rolls for the raid? Not for the
 --- leader. Offline or far from the boss, they get no roll of their own.
 function Loot.LeaderRuns()
   local key = Loot.LootLeader()
   if not registered or not key or key == RF.GetPlayerKey() or not runs[key] then return false end
+  if runs[key] ~= "flex" and inFlexMythic() then return false end
   local m = roster()[key]
   if not m or not m.online then return false end
   -- No answer, or a hidden one, is no yes: then we wait for word of each roll.

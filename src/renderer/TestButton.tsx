@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { VideoCategory } from 'types/VideoCategory';
 import { ActivityStatus, AppState, RecStatus } from 'main/types';
 import { FlaskConical } from 'lucide-react';
@@ -23,24 +23,11 @@ interface IProps {
   activityStatus: ActivityStatus | null;
 }
 
-/** A recording that starts this close to the click is the test, not a pull. */
-const TEST_START_MS = 2000;
-
-/** Start a test recording. Returns when. */
-const sendTest = (category: VideoCategory, endTest: boolean) => {
-  ipc.sendMessage('test', [category, endTest]);
-  return Date.now();
-};
-
 const TestButton: React.FC<IProps> = (props: IProps) => {
   const { recorderStatus, appState, activityStatus } = props;
-  const [testClickedAt, setTestClickedAt] = useState<number | null>(null);
-
+  // The main process says so: a boss pulled as "Raids" is clicked is no test.
   const recordingTest =
-    recorderStatus === RecStatus.Recording &&
-    activityStatus !== null &&
-    testClickedAt !== null &&
-    Math.abs(activityStatus.start - testClickedAt) < TEST_START_MS;
+    recorderStatus === RecStatus.Recording && activityStatus?.test === true;
 
   const testCategories = [VideoCategory.Raids, VideoCategory.MythicPlus];
 
@@ -52,7 +39,7 @@ const TestButton: React.FC<IProps> = (props: IProps) => {
     // 'Ctrl-Alt-Click' will initiate a test but won't finish it
     // and requires a force stop of the recording.
     const endTest = !(event.ctrlKey && event.altKey);
-    setTestClickedAt(sendTest(category, endTest));
+    ipc.sendMessage('test', [category, endTest]);
   };
 
   const getPopover = () => {

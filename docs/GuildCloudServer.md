@@ -690,6 +690,22 @@ This is a private guild service restricted to Room Forty Discord members. It
 is not intended to be an internet-facing multi-tenant service or a replacement
 for a real backup system.
 
+## Our own sims (SimulationCraft)
+
+Optional. The server can run SimulationCraft on this PC for the Loot page
+([Loot.md](Loot.md) "Our own sims"). Set in `.env`, then restart:
+
+```
+GUILD_CLOUD_SIMC_PATH=C:\RoomForty\simc\simc.exe
+```
+
+SimC is a separate program; the server only starts it. It runs at the lowest
+priority on at most half the cores (`GUILD_CLOUD_SIMC_THREADS` for fewer),
+never around raid time, and one character is stopped after 30 minutes
+(`GUILD_CLOUD_SIMC_TIMEOUT_MINUTES`). Armory keys (`GUILD_CLOUD_BLIZZARD_*`)
+are needed for the gear; it is read only while the path is set. The updater's
+flush stops a running sim, which runs again afterwards.
+
 ## Bug button
 
 The bug icon at the bottom of the app's sidebar sends a short report, with the raider's Discord name, app version and the page they were on, to one Discord channel. Set one of these in the server's `.env` and restart Node:

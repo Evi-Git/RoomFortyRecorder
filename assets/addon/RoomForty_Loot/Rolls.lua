@@ -136,7 +136,7 @@ local function raidDifficulty()
   local _, kind = IsInInstance()
   local _, _, difficulty = GetInstanceInfo()
   if RF.IsSecret(kind) or kind ~= "raid" then return nil end
-  difficulty = int(difficulty)
+  difficulty = RF.RaidDifficulty(int(difficulty))
   return difficulty and DIFFICULTIES[difficulty] and difficulty or nil
 end
 
@@ -147,7 +147,7 @@ local function notOurs()
   local _, kind = IsInInstance()
   local _, _, difficulty = GetInstanceInfo()
   if RF.IsSecret(kind) or kind == nil then return false end
-  difficulty = int(difficulty) or 0
+  difficulty = RF.RaidDifficulty(int(difficulty) or 0)
   return kind ~= "raid" or (difficulty ~= 0 and not DIFFICULTIES[difficulty])
 end
 
