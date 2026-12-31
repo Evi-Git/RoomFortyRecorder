@@ -69,7 +69,7 @@ const OPTIONAL = ['who', 'diffs', 'every', 'off'];
 /** Why `value` can't be that field, or null. */
 const fieldProblem = (key, value) => {
   // The game would play the Raid Warning for it.
-  if (key === 'sound' && typeof value === 'string' && value.toLowerCase() === 'none') return MSG.noSound;
+  if (key === 'sound' && typeof value === 'string' && ['', 'none'].includes(value.trim().toLowerCase())) return MSG.noSound;
   const [ok, message] = FIELDS[key];
   return ok(value) ? null : message;
 };
