@@ -160,6 +160,33 @@ test('loading: damaged with no usable copy stops, and the file is left alone', a
   assert.equal(fs.readFileSync(file, 'utf8'), '{"videos": [');
 });
 
+test('loading: a damaged file that cannot be set aside is not written over', async (t) => {
+  const dir = tempDir();
+  const file = path.join(dir, 'state.json');
+  fs.writeFileSync(file, '{"v":"good"}');
+  await backupNow(file);
+  fs.writeFileSync(file, '{"v":"cut off');
+
+  const rename = fsp.rename;
+  let busy = Infinity;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (from === file && busy > 0) {
+      busy -= 1;
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    }
+    return rename(from, to);
+  });
+  await assert.rejects(readJsonSafe(file, { log: quiet }), { code: 'DAMAGED_JSON' });
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"v":"cut off');
+
+  // Busy only for a moment: set aside on a later try.
+  busy = 2;
+  const read = await readJsonSafe(file, { log: quiet });
+  assert.deepEqual(read.value, { v: 'good' });
+  const aside = fs.readdirSync(dir).find((n) => n.startsWith('state.json.damaged-'));
+  assert.equal(fs.readFileSync(path.join(dir, aside), 'utf8'), '{"v":"cut off');
+});
+
 test('coach: a failed save is reported and the next one still works', async () => {
   const storage = tempDir();
   const coach = createCoach({ storage, env: {}, fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) }) });
