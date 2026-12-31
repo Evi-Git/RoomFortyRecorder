@@ -225,14 +225,17 @@ export const formatDataStubLua = (status: 'serverUnsupported'): string =>
     '',
   ].join('\n');
 
+/** The game versions the addon runs on, when its manifest doesn't say. */
+const INTERFACES = '120107, 120105, 120100, 120200';
+
 /** Generate the companion `RoomForty_Data/RoomForty_Data.toc` manifest. */
 export const formatDataToc = (
   version = '1.0.0',
-  interfaceVersion = '120107, 120105, 120100',
+  interfaceVersion = INTERFACES,
 ): string => {
   const safeVer = version.replace(/[\r\n]/g, '').trim() || '1.0.0';
   const safeIface =
-    interfaceVersion.replace(/[\r\n]/g, '').trim() || '120107, 120105, 120100';
+    interfaceVersion.replace(/[\r\n]/g, '').trim() || INTERFACES;
   return [
     `## Interface: ${safeIface}`,
     '## Title: Toolkit - Data',
