@@ -37,6 +37,7 @@ const FLUSH_HOLD_MS = 2 * MINUTE;
 // Waits before trying again: the loot table loads, the armory answers.
 const RETRIES = { table: Array(10).fill(MINUTE), armory: [MINUTE, 5 * MINUTE, 15 * MINUTE] };
 const MAX_JOBS = 200;
+const KEPT = 'Kept the pasted sim. Choose Replace to sim over it.';
 const MAX_FAILED = 40;
 const TIMEOUT_MINUTES = 30;
 // Tuesday's reset (15:00 UTC) and two hours.
@@ -314,6 +315,8 @@ export const createSimQueue = ({
       const same = existing.source === 'simc' && (await read()).gear[printKey] === print;
       if (same || !mayReplace(existing, ruleOf(asked), character)) return null;
     }
+    // One pasted while this waited: don't run for minutes for nothing.
+    if (asked.reason === 'person' && !mayReplace(existing, ruleOf(asked), character)) return KEPT;
 
     const table = await context.table();
     if (table.pending > 0) throw new Later('table', 'The loot table is still loading. Try again in a few minutes.');
@@ -349,7 +352,7 @@ export const createSimQueue = ({
       { cid: job.cid, ...record, importedAt: now(), by: final.by, byName: final.byName },
       (stored) => mayReplace(stored, ruleOf(final), character),
     );
-    if (!saved) return final.reason === 'weekly' ? null : 'Kept the pasted sim. Choose Replace to sim over it.';
+    if (!saved) return final.reason === 'weekly' ? null : KEPT;
     await change((d) => ({ gear: { ...d.gear, [printKey]: print } }));
     return null;
   };
@@ -537,7 +540,7 @@ export const createSimQueue = ({
     // No point in running what may not be saved.
     const stays = jobs.filter((job) => !mayReplace(own(own(sims, job.cid), `${job.content}.${job.specId}.st`), { ...job, askedAt: now() }));
     const queued = await enqueue(jobs.filter((job) => !stays.includes(job)));
-    if (queued.length) changed(jobs[0].cid);
+    if (queued.length) changed(jobs.find((job) => !stays.includes(job)).cid);
     void tick();
     return io.json(res, 200, { queued, kept: stays.map((j) => j.cid), skipped });
   };
