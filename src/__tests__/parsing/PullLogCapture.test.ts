@@ -209,3 +209,23 @@ test('without an app version the meters line has no app field', () => {
   expect(meters.rules).toBe(METER_RULES_VERSION);
   expect('app' in meters).toBe(false);
 });
+
+test('signals when a raid pull starts and ends', () => {
+  const seen: [string, number][] = [];
+  const capturer = new PullLogCapture(
+    () => {},
+    () => true,
+    undefined,
+    (state, encounterId) => seen.push([state, encounterId]),
+  );
+  const at = '4/30/2026 20:05:17.7771  ';
+  capturer.onLine(`${at}ENCOUNTER_START,3182,"A Boss",16,20,2913`);
+  expect(seen).toEqual([['start', 3182]]);
+  capturer.onLine(`${at}ENCOUNTER_END,3182,"A Boss",16,20,0,1000`);
+  // A dungeon boss is not a raid pull.
+  capturer.onLine(`${at}ENCOUNTER_START,3200,"Keystone Boss",8,5,2913`);
+  expect(seen).toEqual([
+    ['start', 3182],
+    ['end', 3182],
+  ]);
+});

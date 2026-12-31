@@ -146,6 +146,8 @@ export default class PullLogCapture {
     private enabled: () => boolean = () => true,
     /** The app version, written into the meters (parsing can't ask Electron). */
     private appVersion?: string,
+    /** A raid pull started or ended, as it happens. */
+    private onPulling?: (state: 'start' | 'end', encounterId: number) => void,
   ) {}
 
   public get capturing() {
@@ -212,12 +214,14 @@ export default class PullLogCapture {
       lines: [line],
       bytes: line.length + 1,
     };
+    this.onPulling?.('start', Number(encounterId));
   }
 
   private finish(line: string) {
     const pull = this.current;
     this.current = null;
     if (!pull) return;
+    this.onPulling?.('end', pull.encounterId);
 
     const [, encounterId, , , , success, fightMs] = leadingFields(line, 7);
     if (Number(encounterId) !== pull.encounterId) {

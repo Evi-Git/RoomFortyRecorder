@@ -319,6 +319,7 @@ export default class PullDesk {
     (pull) => this.onPullFinished(pull),
     () => this.cfg.get<boolean>('pullDeskUpload'),
     app.getVersion(),
+    (state, encounterId) => this.sendPulling(state, encounterId),
   );
 
   /** An encounter has started in the combat log and not ended yet. */
@@ -507,6 +508,16 @@ export default class PullDesk {
   /** Called by the log handler as a raid encounter ends. */
   public reportBossPercent(encounterId: number, percent: number) {
     if (Number.isFinite(percent)) this.bossPercents.set(encounterId, percent);
+  }
+
+  // The guild server holds its own sims back while a pull runs. Fire and
+  // forget: an older server has no such route.
+  private sendPulling(state: 'start' | 'end', encounterId: number) {
+    (async () =>
+      CloudClient.getInstance().pullDeskRequest('post', '/pulling', {
+        state,
+        encounterId,
+      }))().catch(() => {});
   }
 
   private onPullFinished(pull: CapturedPull) {
