@@ -105,6 +105,8 @@ const setup = async ({ hub = null, timelines = null, extra = {} } = {}) => {
           halice01: {
             'raid-myth.66.st': { content: 'raid-myth', specId: 66, targets: 'st', items: { 900001: { gain: 1200, pct: 1.5 } } },
             'mplus.66.st': { content: 'mplus', specId: 66, targets: 'st', items: { 900001: { gain: 9, pct: 9 } } },
+            // An earlier season's sim (`old`) must not reach the addon.
+            'raid-heroic.66.st': { content: 'raid-heroic', specId: 66, targets: 'st', old: true, items: { 900001: { gain: 50, pct: 5 } } },
           },
           hbob0001: { 'raid-myth.257.st': { content: 'raid-myth', specId: 257, targets: 'st', items: { 900001: { gain: 777, pct: 7.77 } } } },
         };

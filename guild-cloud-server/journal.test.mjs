@@ -117,6 +117,14 @@ const env = {
   GUILD_CLOUD_BLIZZARD_API: 'https://api.example',
 };
 
+/** Waits for background work: a busy machine is slow, so not for a fixed time. */
+const until = async (check) => {
+  for (const end = Date.now() + 15_000; Date.now() < end; await new Promise((r) => setTimeout(r, 5))) {
+    if (await check()) return;
+  }
+  assert.fail(`still not true: ${check}`);
+};
+
 test('tooltip text and merged difficulty versions', () => {
   assert.equal(
     tooltipText('<table><tr><td>Venom Roar</td><td>3 sec cast</td></tr></table><div class="q">Inflicts 1250110 Nature &amp; Physical.<br>Knocks back.</div>'),
@@ -355,7 +363,7 @@ test('spell batches answer with what is cached without waiting on slow lookups',
   assert.deepEqual(Object.keys(first.spells), ['1']);
   assert.equal(first.pending, 1);
   release();
-  await new Promise((r) => setTimeout(r, 200));
+  await until(async () => (await journal.spells([1, 2], 0, 24, 50)).pending === 0);
   const second = await journal.spells([1, 2], 0, 24, 50);
   assert.equal(second.spells[2].icon, 'b');
   assert.equal(second.pending, 0);
@@ -562,7 +570,7 @@ test('items: an item cached before itemClass existed is answered and fetched aga
   const first = await journal.items([271875], 30, 0);
   assert.equal(first.items[271875].name, 'Crown of Coils', 'the old copy is answered right away');
   assert.equal(first.pending, 0, 'a refresh is not pending');
-  await new Promise((r) => setTimeout(r, 30));
+  await until(async () => (await journal.items([271875], 30, 0)).items[271875].itemClass === 4);
   assert.equal(itemCalls, 1);
   const second = await journal.items([271875], 30, 0);
   assert.equal(second.items[271875].itemClass, 4);
@@ -630,7 +638,9 @@ test('items: a token cached before tokenSlot existed is fetched again once; gear
   const bodies = { 1: tokenBody(15, 0, 'A shiny rock.', null), 2: tokenBody(4, 4) };
   const journal = createJournal({ storage, env, fetchImpl: tokenApi(bodies, calls) });
   assert.equal((await journal.items([1, 2], 30, 0)).items[1].name, 'Old', 'answered right away');
-  await new Promise((r) => setTimeout(r, 30));
+  // The refetch is over once its copy is saved.
+  const saved = async () => JSON.parse(await fsp.readFile(path.join(storage, 'journal', 'items.json'), 'utf8'));
+  await until(async () => (await saved())[1].tokenSlot === null);
   assert.deepEqual(calls, [1]);
   assert.equal((await journal.items([1, 2], 30, 0)).items[1].tokenSlot, null);
   // A new server start reads the saved copy: an unknown slot isn't asked for again.
@@ -647,15 +657,18 @@ test('items: a background refetch that fails is tried again on a later call', as
   await fsp.writeFile(path.join(storage, 'journal', 'items.json'), JSON.stringify({ 1: old }));
   const api = tokenApi({ 1: tokenBody(15, 0, 'A shiny rock.', null) }, []);
   let down = true;
-  const fetchImpl = async (url, options) =>
-    down && !String(url).includes('oauth') ? { ok: false, status: 403, json: async () => ({}) } : api(url, options);
+  let refused = 0;
+  const fetchImpl = async (url, options) => {
+    if (!down || String(url).includes('oauth')) return api(url, options);
+    refused += 1;
+    return { ok: false, status: 403, json: async () => ({}) };
+  };
   const journal = createJournal({ storage, env, fetchImpl });
   await journal.items([1], 30, 0);
-  await new Promise((r) => setTimeout(r, 30));
+  await until(() => refused > 0);
   down = false;
-  await journal.items([1], 30, 0);
-  await new Promise((r) => setTimeout(r, 30));
-  assert.equal((await journal.items([1], 30, 0)).items[1].tokenSlot, null);
+  // Asked again on a later call, once the failure has been taken in.
+  await until(async () => (await journal.items([1], 30, 0)).items[1].tokenSlot === null);
 });
 
 test('instance and encounterLoot: a raid\'s bosses in order and a boss\'s drops, kept', async () => {

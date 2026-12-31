@@ -161,6 +161,14 @@ return function(env)
     assertTrue(calls.journal > 0 and calls.section > 0)
   end)
 
+  test("Choices window: opening it again brings it to the front", function()
+    reset()
+    local ui = open()
+    local raised = ui.frame._raised
+    open()
+    assertEqual(ui.frame._raised, raised + 1)
+  end)
+
   test("Choices list: raids newest first, the player's journal tier put back", function()
     reset()
     local raids, read = Abilities.Raids()

@@ -339,10 +339,13 @@ t.mocked(function(env)
   test("/tk window: it makes room for the timeline, but not in a fight, when that doesn't open", function()
     S.Open("timeline")
     local real, button = _G.InCombatLockdown, window().actions.timeline
+    -- Open already, so only the fight keeps `/tk` there.
+    local had = _G.RoomFortyTimelineFrame
+    _G.RoomFortyTimelineFrame = { IsShown = function() return true end }
     _G.InCombatLockdown = function() return true end
     button:Fire("OnClick")
     local stayed = window():IsShown()
-    _G.InCombatLockdown = real
+    _G.InCombatLockdown, _G.RoomFortyTimelineFrame = real, had
     assertTrue(stayed)
     button:Fire("OnClick")
     assertFalse(window():IsShown())
@@ -466,6 +469,9 @@ t.mocked(function(env)
     local lead = false
     RF.GetModule = function(name) return name == "Loot" and {} or getModule(name) end
     RF.Loot = { IsEnabled = function() return true end, AmLead = function() return lead end }
+    -- Each word opens its window.
+    local open = { IsShown = function() return true end }
+    _G.RoomFortyBagsFrame, _G.RoomFortyTradesFrame = open, open
     RF.RegisterCallback("LOOT_CMD", "test-bags", function(_, word) asked = word end)
     S.Open("loot")
     local btn = window().actions.lootBags
@@ -483,6 +489,7 @@ t.mocked(function(env)
     S.Open("loot")
     RF.UnregisterCallback("LOOT_CMD", "test-bags")
     RF.Loot, RF.GetModule = loot, getModule
+    _G.RoomFortyBagsFrame, _G.RoomFortyTradesFrame = nil, nil
     S.Refresh()
   end)
 
@@ -597,4 +604,163 @@ t.mocked(function(env)
     assertFalse(card:IsShown())
     window():Hide()
   end)
+end)
+
+-- With the real loot files, so a button's window is the one that really opens.
+t.mocked(function(env)
+  local RF = env.RF
+  local S, W = RF.Settings, RF.Widgets
+
+  local GLOBALS = { "hooksecurefunc", "IsEncounterInProgress", "IsInGroup", "IsInRaid", "UnitIsGroupLeader",
+    "UnitIsGroupAssistant", "RoomForty_Data", "RoomFortyDB" }
+  local saved = {}
+  for _, name in ipairs(GLOBALS) do saved[name] = _G[name] end
+  local function restore()
+    for _, name in ipairs(GLOBALS) do _G[name] = saved[name] end
+  end
+  -- As the game's: `fn` runs after the method, with the same arguments.
+  _G.hooksecurefunc = function(object, method, fn)
+    local real = object[method]
+    object[method] = function(...)
+      real(...)
+      fn(...)
+    end
+  end
+  for _, file in ipairs({ "Setup", "Session", "Sync", "Items", "Test", "Trades", "Bags" }) do
+    assert(loadfile("assets/addon/RoomForty_Loot/" .. file .. ".lua"))("RoomForty_Loot", {})
+  end
+
+  -- On the loot council, and with assist or not.
+  local assist = false
+  local function raid()
+    _G.IsInGroup = function() return true end
+    _G.IsInRaid = _G.IsInGroup
+    _G.UnitIsGroupLeader = function() return false end
+    _G.UnitIsGroupAssistant = function() return assist end
+    _G.RoomForty_Data = { schemaVersion = 1, loot = {
+      scope = "guild", items = {},
+      setup = { v = 1, answers = { { id = "pass", label = "Pass", on = "both" } }, council = { RF.GetPlayerKey() } },
+    } }
+    RF.SetModuleEnabled("Loot", true)
+  end
+  local function tk() return _G.RoomFortySettingsFrame end
+  local function press(id)
+    S.Open("loot")
+    tk().actions[id]:Fire("OnClick")
+  end
+
+  test("/tk window: it stays when Items to hand over has nothing to open (#382 C4)", function()
+    raid()
+    RF.SetModuleEnabled("Loot", false)
+    press("lootTrades")
+    assertTrue(tk():IsShown())
+    assertEqual(_G.RoomFortyTradesFrame, nil)
+    RF.SetModuleEnabled("Loot", true)
+    press("lootTrades")
+    assertTrue(_G.RoomFortyTradesFrame:IsShown())
+    assertFalse(tk():IsShown())
+    _G.RoomFortyTradesFrame:Hide()
+  end)
+
+  test("/tk window: it stays for a dead player during a pull, and nothing opens (#382 C5)", function()
+    raid()
+    assist = true
+    -- Dead: out of combat, while the pull goes on.
+    _G.IsEncounterInProgress = function() return true end
+    RF.FireCallback("ENCOUNTER_STARTED", { encounterId = 3001 })
+    for _, id in ipairs({ "lootTrades", "lootBags", "lootTest" }) do
+      press(id)
+      assertTrue(tk():IsShown(), id)
+    end
+    _G.IsEncounterInProgress = nil
+    RF.FireCallback("ENCOUNTER_ENDED")
+    for _, name in ipairs({ "RoomFortyTradesFrame", "RoomFortyBagsFrame" }) do
+      assertTrue(_G[name]:IsShown(), name .. " comes after the pull")
+      _G[name]:Hide()
+    end
+    for _, id in ipairs({ "lootBags", "lootTest" }) do
+      press(id)
+      assertFalse(tk():IsShown(), id)
+    end
+    _G.RoomFortyBagsFrame:Hide()
+  end)
+
+  test("/tk window: Loot in your bags follows lead and assist while the page is open (#382 C6)", function()
+    assist = false
+    raid()
+    S.Open("loot")
+    local btn = tk().actions.lootBags
+    assertFalse(btn._enabled)
+    assist = true
+    RF.Loot.OnRosterUpdate()
+    assertTrue(btn._enabled)
+    assist = false
+    RF.Loot.OnRosterUpdate()
+    assertFalse(btn._enabled)
+    -- Closed, nothing listens: the button is left as it was.
+    tk():Hide()
+    assist = true
+    RF.Loot.OnRosterUpdate()
+    assertFalse(btn._enabled)
+    S.Open("loot")
+    assertTrue(btn._enabled)
+    -- Off with the loot council, also for a lead.
+    RF.SetModuleEnabled("Loot", false)
+    assertFalse(btn._enabled)
+    tk():Hide()
+  end)
+
+  test("/tk window: Escape closes Paste a note first once it is brought to the front (#382 C7)", function()
+    W.ResetDialogStack()
+    RF.FireCallback("OPEN_PASTE_DIALOG")
+    local paste = _G.RoomFortyPasteModal
+    S.Open("overview")
+    assertEqual(W.GetTopDialogName(), "RoomFortySettingsFrame")
+    local raised = paste._raised or 0
+    RF.FireCallback("OPEN_PASTE_DIALOG")
+    assertEqual(paste._raised, raised + 1)
+    assertEqual(W.GetTopDialogName(), "RoomFortyPasteModal")
+    assertEqual(_G.UISpecialFrames[#_G.UISpecialFrames], "RoomFortyPasteModal")
+    W.CloseTopDialog()
+    assertFalse(paste:IsShown())
+    assertEqual(W.GetTopDialogName(), "RoomFortySettingsFrame")
+    tk():Hide()
+  end)
+
+  test("Widgets: a raised window takes what it had opened with it, and stays under it", function()
+    W.ResetDialogStack()
+    local under = W.CreateWindowShell({ name = "RoomFortyTestUnder" })
+    local over = W.CreateWindowShell({ name = "RoomFortyTestOver" })
+    local child = _G.CreateFrame("Frame", "RoomFortyTestChild", under.body)
+    under:Show()
+    W.PushDialog(child)
+    over:Show()
+    under:Raise()
+    local order = {}
+    while W.GetTopDialogName() do
+      order[#order + 1] = W.GetTopDialogName()
+      W.PopDialog(_G[order[#order]], false)
+    end
+    assertEqual(table.concat(order, " "), "RoomFortyTestChild RoomFortyTestUnder RoomFortyTestOver")
+    under:Hide()
+    over:Hide()
+  end)
+
+  test("Widgets: an open menu stays above a window that is raised", function()
+    W.ResetDialogStack()
+    local under = W.CreateWindowShell({ name = "RoomFortyTestMenuUnder" })
+    under:Show()
+    local list = W.CreateDropdown(under.body, { options = { { value = 1, label = "One" } }, value = 1 })
+    list:Fire("OnClick")
+    local menu = W.GetTopDialogName()
+    assertTrue(list.menu:IsShown() and menu ~= "RoomFortyTestMenuUnder")
+    under:Raise()
+    assertEqual(W.GetTopDialogName(), menu)
+    W.CloseTopDialog()
+    assertFalse(list.menu:IsShown())
+    assertTrue(under:IsShown())
+    under:Hide()
+  end)
+
+  restore()
 end)
