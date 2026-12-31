@@ -36,6 +36,7 @@ import {
   visibleBossCasts,
   zoomAround,
 } from './geometry';
+import { panelLine } from '../planItems';
 
 const useWidth = (ref: React.RefObject<HTMLElement | null>) => {
   const [width, setWidth] = React.useState(0);
@@ -507,7 +508,8 @@ const TimelineBody = () => {
     rowClick,
   };
   const onlyName = activeOnlyRow ? plan.rows[activeOnlyRow].name : null;
-  const open = panelCd && selection.has(panelCd) ? panelCd : null;
+  const target = panelLine(panelCd, selection, plan);
+  const open = target && selection.has(target) ? target : null;
   const closePanel = () => setPanelCd(null);
   const panel = () => {
     if (!open) return null;

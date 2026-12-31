@@ -745,6 +745,23 @@ test('a permissions.json held for a couple of seconds is read in the end', async
   assert.equal(perms.signInAllowed(['raider']), true);
 });
 
+test('a damaged permissions.json held for a couple of seconds comes back from its backup', async (t) => {
+  const { storage, file, perms, waits } = await savedRanks();
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  await fsp.mkdir(path.join(storage, 'backups'), { recursive: true });
+  await fsp.copyFile(file, path.join(storage, 'backups', 'permissions.2026-01-01T00-00-00.json'));
+  await fsp.writeFile(file, '{ "version": 2,');
+  const real = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (from === file && total(waits) < 2000) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return real(from, to);
+  });
+  await perms.ready();
+  assert.ok(total(waits) >= 2000);
+  assert.equal(perms.signInAllowed(['raider']), true);
+});
+
 test('a damaged permissions.json with no backup that reads stops too', async () => {
   const { storage, file, perms } = await savedRanks();
   await fsp.rm(path.join(storage, 'backups'), { recursive: true, force: true });

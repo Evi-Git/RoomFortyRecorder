@@ -543,7 +543,7 @@ test('a refused override never stays on disk when a first sign-in is saved at th
   const { members, storage } = await make({ flushMs: 60_000 });
   const D = '100000000000000004';
   const file = path.join(storage, 'members.json');
-  // The first write fails, the ones after it work: a folder is in the way.
+  // The first write fails, the ones after it work.
   const real = fsp.rename;
   let failures = 1;
   fsp.rename = async (...args) => {
@@ -560,7 +560,8 @@ test('a refused override never stays on disk when a first sign-in is saved at th
     members.touch(D, 'Dee', '1.9.198');
     await refused;
     assert.deepEqual(members.overridesOf(A), {});
-    await new Promise((r) => { setTimeout(r, 100); });
+    await new Promise((r) => { setImmediate(r); });
+    await members.flush();
     const saved = JSON.parse(await fsp.readFile(file, 'utf8'));
     assert.ok(saved.people[D], 'the first sign-in is saved');
     assert.deepEqual(saved.people[A]?.overrides ?? {}, {}, 'the refused override is not');

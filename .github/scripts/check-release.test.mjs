@@ -52,6 +52,11 @@ test('a package-lock.json left on the old version is refused', (t) => {
   assert.match(res.stderr, /package-lock\.json says 1\.0\.1 and 1\.0\.0/);
 });
 
+test('a package-lock.json without one of its versions says which is missing', (t) => {
+  const res = run(t, { lock: null });
+  assert.match(res.stderr, /package-lock\.json says 1\.0\.1 and missing/);
+});
+
 test('a version that is already out is refused', (t) => {
   const res = run(t, { version: '1.0.0' });
   assert.equal(res.status, 1);

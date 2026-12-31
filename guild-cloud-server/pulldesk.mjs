@@ -540,18 +540,22 @@ export const createPullDesk = (options) => {
   // (attendance.mjs runsOf). 'guild' is for good: raiders who leave the roster
   // later don't take old nights with them. 'personal' is asked again, as a
   // second split group or a newly linked character can make it a guild run.
-  // Looks at the last 30 days, and at `fresh`, a pull whose log just came in.
+  // Looks at the last 30 days, and at `fresh`, a pull whose log was just read;
+  // `first` when for the first time, the only time an older pull can be hidden.
   // One at a time; never rejects.
   let runsQueue = Promise.resolve();
   let runsAt = 0;
-  const refreshRuns = (fresh = null) => {
+  const refreshRuns = (fresh = null, first = false) => {
     if (!options.runsOf) return runsQueue;
     runsAt = Date.now();
     runsQueue = runsQueue
       .then(async () => {
         const at = (pull) => pull.startedAt ?? pull.createdAt;
         const recent = Date.now() - RUN_RECHECK_MS;
-        const open = index.pulls.filter((pull) => pull.run !== 'guild' && (at(pull) > recent || pull === fresh));
+        // However old, a pull's log can change the runs of the rest of its night.
+        const open = index.pulls.filter(
+          (pull) => pull.run !== 'guild' && (at(pull) > recent || (fresh !== null && Math.abs(at(pull) - at(fresh)) <= 24 * 60 * 60 * 1000)),
+        );
         if (!open.length) return;
         // With the rest of their nights, which the split groups are in.
         const from = open.reduce((min, pull) => Math.min(min, at(pull)), Infinity) - 24 * 60 * 60 * 1000;
@@ -565,6 +569,8 @@ export const createPullDesk = (options) => {
         for (const pull of open) {
           const run = runs.get(pull.id);
           if (pull.run === 'guild' || pull.run === run) continue;
+          // Older nights can't be judged by today's roster: never hide one.
+          if (at(pull) <= recent && !(first && pull === fresh) && run !== 'guild') continue;
           if (run) pull.run = run;
           else delete pull.run;
           touched.set(`${pull.encounterId}:${pull.difficultyId}`, pull);
@@ -734,7 +740,7 @@ export const createPullDesk = (options) => {
         // Already here with a report (from the app, or imported before).
         if (same && same.status !== 'claimed') {
           // Somebody chose to import it, so it is ours after all.
-          if (isPersonal(same)) {
+          if (same.run !== 'guild') {
             same.run = 'guild';
             touched.add(`${same.encounterId}:${same.difficultyId}`);
           }
@@ -1005,6 +1011,8 @@ export const createPullDesk = (options) => {
     report.hasMeters = Boolean(pull.appMeters);
     await writeFileAtomic(reportFile(pull.id), JSON.stringify(report));
 
+    // Set below, so only a pull whose log was read before has it.
+    const firstRead = pull.deaths === undefined;
     delete pull.failures;
     delete pull.failedPrep;
     Object.assign(pull, {
@@ -1027,7 +1035,7 @@ export const createPullDesk = (options) => {
     } catch (error) {
       console.warn('[pulldesk] onReport hook failed', error?.message || error);
     }
-    if (pull.run !== 'guild') await refreshRuns(pull);
+    if (pull.run !== 'guild') await refreshRuns(pull, firstRead);
     return report;
   };
 

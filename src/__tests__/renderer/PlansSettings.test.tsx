@@ -8,6 +8,7 @@ import LinesSettings from '../../renderer/plans/LinesSettings';
 import NoteSettings from '../../renderer/plans/NoteSettings';
 import ReminderSettings from '../../renderer/plans/ReminderSettings';
 import type { PlanData } from '../../renderer/plans/model';
+import { planSpell } from '../../renderer/plans/spells';
 import type { GlowGridProps } from '../../renderer/plans/GlowGrid';
 
 jest.mock('../../renderer/logs/SpellIcon', () => ({
@@ -16,6 +17,20 @@ jest.mock('../../renderer/logs/SpellIcon', () => ({
   useSpell: () => null,
 }));
 jest.mock('../../renderer/AbilityCard', () => ({ GameIcon: () => null }));
+// Item 424242 is known at once; the rest are looked up as usual.
+jest.mock('../../renderer/plans/itemInfo', () => {
+  const real = jest.requireActual('../../renderer/plans/itemInfo');
+  const known = { state: 'ready', info: { name: 'Late Potion' } };
+  return {
+    ...real,
+    useItems: (ids: (number | undefined)[]) => {
+      const rest = real.useItems(ids);
+      return {
+        get: (id?: number) => (id === 424242 ? known : rest.get(id)),
+      };
+    },
+  };
+});
 // Items aren't looked up here (PlansItems.test.tsx does that).
 jest.mock('../../renderer/plans/api', () => ({
   getPlanItems: () => new Promise(() => {}),
@@ -110,6 +125,30 @@ describe('plan line settings', () => {
       offered.indexOf('PvP Queue Ready') + 1,
     );
     expect(offered.filter((n) => n === 'Glass tap -Toolkit')).toHaveLength(1);
+  });
+
+  it("an item's line says its name, and a shown spell lends its mark", () => {
+    const items: PlanData = {
+      ...plan,
+      cds: {
+        c1: { row: 'r1', spellId: 6262, itemId: 424242, t: 10 },
+        c2: { row: 'r1', spellId: 64843, showSpellId: 108280, t: 20 },
+      },
+    };
+    const over = { plan: items, doc: { plan: items, send: jest.fn() } };
+    show(<ReminderSettings ids={['c1']} />, over as never);
+    expect(box('Says').placeholder).toBe('Late Potion');
+    const lines = show(
+      <LinesSettings ids={['c2', 'n1']} onClose={() => undefined} />,
+      over as never,
+    );
+    expect(lines.view.container.textContent).toContain(planSpell(108280)!.abbr);
+    lines.view.unmount();
+    const cast = show(
+      <CastSettings cdId="c2" onClose={() => undefined} />,
+      over as never,
+    );
+    expect(cast.view.container.textContent).toContain(planSpell(108280)!.abbr);
   });
 
   it('one change on five lines is one send', () => {

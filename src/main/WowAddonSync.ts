@@ -336,6 +336,9 @@ export default class WowAddonSync {
   /** Plans in the bundle `lastEtag` names; a 304 shows them again. */
   private lastPlans: { ids: string[]; count: number } = { ids: [], count: 0 };
 
+  /** Who `lastPlans` was synced for. */
+  private plansUser = '';
+
   private hadLiveOpen = false;
 
   private lastLiveConnectionId: string | null = null;
@@ -714,6 +717,9 @@ export default class WowAddonSync {
         this.canImportAwards = false;
         this.forgetSentAwards();
         this.clearServerPersonal();
+        if (client.currentUser !== this.plansUser) {
+          this.lastPlans = { ids: [], count: 0 };
+        }
         // Both just cleared come only from a bundle 200: a 304 here would
         // leave the personal copy (and award scope) empty until the guild's
         // bundle next changed. Ask for the full bundle.
@@ -1052,8 +1058,17 @@ export default class WowAddonSync {
       nextState === 'standby'
     ) {
       nextState = dataHash ? 'synced' : 'signedOut';
+    } else if (
+      dataHash &&
+      (nextState === 'waiting' || nextState === 'signedOut')
+    ) {
+      nextState = 'synced';
     }
 
+    // Back from "waiting" or signed out: the last plans written, until a sync.
+    const back =
+      (this.status.state === 'waiting' || this.status.state === 'signedOut') &&
+      nextState === 'synced';
     return this.updateStatus({
       state: nextState,
       autoSync,
@@ -1070,11 +1085,15 @@ export default class WowAddonSync {
       bundleHash: dataHash,
       syncedPlanIds:
         nextState === 'synced' || nextState === 'syncing'
-          ? this.status.syncedPlanIds
+          ? back
+            ? this.lastPlans.ids
+            : this.status.syncedPlanIds
           : [],
       planCount:
         nextState === 'synced' || nextState === 'syncing'
-          ? this.status.planCount
+          ? back
+            ? this.lastPlans.count
+            : this.status.planCount
           : 0,
       accountsCount: this.svLocations.length,
       error: resolved.dir ? this.status.error : null,
@@ -1423,6 +1442,7 @@ export default class WowAddonSync {
       const syncedPlanIds = extractPlanIds(bundle);
       const planCount = Array.isArray(bundle.plans) ? bundle.plans.length : 0;
       this.lastPlans = { ids: syncedPlanIds, count: planCount };
+      this.plansUser = client.currentUser;
 
       // Only officers/MLs (`loot.scope === 'guild'`) should scan and upload SavedVariables awards.
       const lootScope = extractLootScope(bundle);
