@@ -79,7 +79,9 @@ Read by `lootView`, changed by `lootEdit`. Defaults until first saved.
 { "v": 1,
   "contents": { "raid-myth": true, "raid-heroic": true, "mplus": true },
   "seasons": { "<sid>": { "label": "Midnight S2", "startAt": 1765000000000, "raids": [1320, 1317, 1324] } },
-  "responses": { "<responseKey>": "<kind>" } }
+  "responses": { "<responseKey>": "<kind>" },
+  "sims": { "weekly": false },
+  "simLevels": { "1320": { "ilvl": 700, "bosses": { "2895": 710 } } } }
 ```
 
 - `sid`: `s` + 2-20 of `a-z0-9`. At most 12 seasons, 6 raids each (journal
@@ -187,8 +189,40 @@ main spec, `st`; boss total = sum over seats. Tooltip lists the items.
 ## Our own sims (in progress)
 
 SimulationCraft run by the server, stored as a `SimRecord` with
-`source: 'simc'` and `simcVersion`. So far only the pure parts exist; nothing
-runs and nothing is reachable.
+`source: 'simc'` and `simcVersion`. The server side is done; the app has no
+buttons yet. Mythic raid, one target, officers only. Off unless
+`GUILD_CLOUD_SIMC_PATH` points to SimC ([GuildCloudServer.md](GuildCloudServer.md)).
+
+| Route | Access | |
+| --- | --- | --- |
+| `GET /loot/simc` | lootEdit | `{ available, running, queue, blocked, failed }`. `running`: `{ id, cid, content, specId, reason, stage, stages, rows }` or null; `blocked`: `{ why, until \| null }` or null; `failed`: `[{ cid, content, at, message }]`, newest last. |
+| `POST /loot/simc` | lootEdit | `{ cids \| 'raid', content: 'raid-myth', replace? }` → `{ queued: [jobId], kept: [cid], skipped: [{ cid, message }] }`. `'raid'` is the roster's mains. `kept`: a pasted sim stays. |
+| `DELETE /loot/simc/:job` | lootEdit | Out of the queue, stopped if running. → `{ deleted }` |
+| `POST /pulldesk/pulling` | member | `{ state: 'start' \| 'end', encounterId }`, sent by the app as a raid pull starts and ends. Kept in memory only. |
+
+Switched off, the `/loot/simc` routes answer `{ available: false }`. Changes
+send `lootSimQueue` `{ cid }` to `lootEdit` holders.
+
+- **Queue** (`<storage>/loot/simc-queue.json`): one sim at a time, what a person
+  asked for before the weekly run, the same job joins. A restart goes on with it.
+- **When:** not from 1 h before a calendar raid night to 1 h after it; not while
+  a pull runs (10 min from its start unless its end comes), a claimed pull waits
+  for its log or a log is being uploaded or analyzed. A pull stops the running
+  sim at once; it stays first and starts over.
+- **Stages:** errors of 1%, 0.2% and 0.1%; after each, rows clearly worse than
+  the current gear are dropped. An item SimC doesn't know is left out.
+- **Character:** from the armory, fetched again when over 1 h old.
+- **Overwriting:** our sim replaces none or an older `simc` one. A pasted sim
+  stays, unless an officer sends `replace: true`, or for the weekly run the
+  character's item level changed.
+- **A failure** saves nothing and is listed in `failed` in one sentence.
+- **Weekly run** (`loot/settings` `sims.weekly`, off by default): Tuesday 17:00
+  UTC, or as soon after as the server runs; mains without a sim or with changed
+  gear.
+- **Item levels:** per boss from the newest pasted Raidbots sims of that raid,
+  else from `loot/settings` `simLevels.<journalInstanceId>`
+  `{ ilvl?, bosses?: { <journalEncounterId>: ilvl } }` (Mythic). Tier pieces:
+  from the catalyst rows of pasted Raidbots sims.
 
 - `simc-items.mjs` `itemRows({ character, table, content })`: which drops the
   spec can use and what to wear to try each. `content` is `{ difficulty, ilvl,
