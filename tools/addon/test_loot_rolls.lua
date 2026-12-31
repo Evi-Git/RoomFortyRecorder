@@ -1520,3 +1520,13 @@ test("6.2 rolls: a window that closes before we could read it holds things up fo
   word(raider, HELM)
   assertEqual(list(raider.rolls), "3:0")
 end)
+
+test("6.2 rolls: flex Mythic (233) is rolled on and filed as Mythic", function()
+  local w, old = raid()
+  old.difficulty = 233
+  drop({ old }, 1, RING)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(old.Loot.Rolls.Difficulty(), 16)
+  W.advance(w, 30)
+  assertEqual(sessions(old)[1].d, 16)
+end)

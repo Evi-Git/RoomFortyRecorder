@@ -462,3 +462,21 @@ test("Reminders: /tk boss puts bosses with only your own lines after the planned
   RF.Profile.Init()
   Reminders.Engine.LoadDefaultPreview()
 end)
+
+test("personal: what was saved for flex Mythic (233) moves to Mythic once", function()
+  local saved = _G.RoomFortyDB
+  local mine, other, stale = { rev = 1 }, { rev = 2 }, { rev = 3 }
+  _G.RoomFortyDB = {
+    personalReminders = { ["3513-233"] = mine, ["3010-233"] = stale, ["3010-16"] = other },
+    bossStats = { ["3513-233"] = { kills = 1, wipes = 2 } },
+  }
+  RF.Profile.Init()
+  local db = RF.Profile.GetDB()
+  assertEqual(db.personalReminders["3513-16"], mine)
+  assertEqual(db.personalReminders["3513-233"], nil)
+  assertEqual(db.personalReminders["3010-16"], other, "never over what is there")
+  assertEqual(db.personalReminders["3010-233"], stale)
+  assertEqual(db.bossStats["3513-16"].wipes, 2)
+  _G.RoomFortyDB = saved
+  RF.Profile.Init()
+end)

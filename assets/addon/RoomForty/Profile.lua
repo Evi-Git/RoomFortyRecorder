@@ -684,6 +684,21 @@ end
 
 local ACCOUNT_KEY = "core.specProfileSync"
 
+-- Older versions saved flex Mythic under its own difficulty, "<boss>-233".
+local function moveFlexKeys(t)
+  if type(t) ~= "table" then return end
+  local flex = {}
+  for key in pairs(t) do
+    local enc = type(key) == "string" and string.match(key, "^(%d+)%-233$")
+    if enc then flex[key] = enc .. "-16" end
+  end
+  for old, new in pairs(flex) do
+    if t[new] == nil then
+      t[new], t[old] = t[old], nil
+    end
+  end
+end
+
 -- The saved table whose profiles are up to date. Settings are read many times a
 -- second, so the walk over every profile is not repeated; nil asks for it again.
 local migratedDB = nil
@@ -729,6 +744,8 @@ local function ensureDB()
         end
       end
     end
+    moveFlexKeys(db.personalReminders)
+    moveFlexKeys(db.bossStats)
     migratedDB = db
   end
   db.livePush = db.livePush or {}
