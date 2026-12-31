@@ -16,6 +16,28 @@ test("AddonKey strips spaces, apostrophes, and hyphens and preserves accented ca
   assertEqual(RF.AddonKey("\195\133lexa", "Area 52"), "\195\133lexa-area52")
 end)
 
+test("identity: a same-named raider from another realm does not give me their group", function()
+  local names = { "UnitName", "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "GetNormalizedRealmName" }
+  local saved = {}
+  for _, name in ipairs(names) do saved[name] = _G[name] end
+  _G.UnitName = function() return "Tester" end
+  _G.GetNormalizedRealmName = function() return "Myrealm" end
+  _G.IsInRaid = function() return true end
+  _G.GetNumGroupMembers = function() return 2 end
+  local mine = "Tester"
+  _G.GetRaidRosterInfo = function(i)
+    if i == 1 then return "Tester-Otherrealm", 0, 3 end
+    return mine, 0, 2
+  end
+  local ok, err = pcall(function()
+    assertEqual(RF.GetPlayerIdentity().subgroup, 2)
+    mine = "Tester-Myrealm"
+    assertEqual(RF.GetPlayerIdentity().subgroup, 2)
+  end)
+  for _, name in ipairs(names) do _G[name] = saved[name] end
+  if not ok then error(err, 0) end
+end)
+
 test("C1/F2: generated fixture_data.lua (addon-sync -> formatDataLua) loads, validates, and compiles accented raider CDs", function()
   _G.RoomForty_Data = nil
   dofile("tools/addon/fixture_data.lua")

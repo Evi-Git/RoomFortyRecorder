@@ -13,8 +13,11 @@ Auras.Sounds = Sounds
 Sounds.MAX = 200
 local PER_FRAME = 25
 local DEBOUNCE = 0.2
+local RETRY_SECONDS = 3
 local UNIT_ORDER = { "me", "cotank", "boss", "raid" } -- who is left out last when over the cap
-local RETRY_EVENTS = { "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_REGEN_ENABLED" }
+local RETRY_EVENTS = { "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_REGEN_ENABLED", "ENCOUNTER_END", "READY_CHECK" }
+local RETRY = {}
+for _, event in ipairs(RETRY_EVENTS) do RETRY[event] = true end
 local CHANGE_EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_DIFFICULTY_CHANGED", "GROUP_ROSTER_UPDATE",
   "PLAYER_ROLES_ASSIGNED", "PLAYER_SPECIALIZATION_CHANGED" }
 
@@ -22,6 +25,7 @@ local registered = {} -- key -> { id, options }
 local frame, listening = nil, false
 local pending = false -- something waits for the restriction to end
 local scheduled = false
+local retrying = false -- the one timer that looks again while something waits
 local run = 0 -- a newer look drops what an older one had left to add
 local coTank = nil
 local toldCap = false
@@ -47,9 +51,27 @@ function Sounds.MayRegister()
   return asked and not RF.IsSecret(secret) and secret == false
 end
 
-local function wanted()
+-- A restriction can still stand when its last event has passed, so while something
+-- waits we also look again by ourselves.
+local function wait()
+  pending = true
+  if retrying or type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then return end
+  retrying = true
+  C_Timer.After(RETRY_SECONDS, function()
+    retrying = false
+    if pending then
+      wait()
+      Sounds.Refresh()
+    end
+  end)
+end
+
+local function switchedOn()
   return Auras.IsOn() and RF.Profile.Get("auras.guildSounds") == true and RF.Audio.IsAudioAllowed("Auras")
-    and #Rules.All() > 0
+end
+
+local function wanted()
+  return switchedOn() and #Rules.All() > 0
 end
 
 -- A game call's answer, or nil when it fails or is hidden.
@@ -91,18 +113,19 @@ end
 
 --- What should be registered now, in the order it gets a place, and how many don't fit.
 local function desired()
-  local list, seen, dropped = {}, {}, 0
-  if not wanted() then return list, dropped end
+  local list, seen, dropped, from = {}, {}, 0, {}
+  if not wanted() then return list, dropped, from end
   local difficulty = Rules.Difficulty()
   local identity = RF.GetPlayerIdentity()
   local data = RF.GetData()
   local mine = {}
   for _, entry in ipairs(Rules.All()) do
-    if Rules.Applies(entry.rule, difficulty, identity, data and data.roster) then mine[#mine + 1] = entry.rule end
+    if not Rules.Silent(entry.rule, difficulty, identity, data and data.roster) then mine[#mine + 1] = entry end
   end
   local units, channel = unitsByKind(), RF.Audio.GetChannel()
   for _, kind in ipairs(UNIT_ORDER) do
-    for _, rule in ipairs(mine) do
+    for _, entry in ipairs(mine) do
+      local rule = entry.rule
       if rule.unit == kind then
         local trigger, file, every = Rules.Trigger(rule), Rules.SoundFile(rule.sound), throttle(rule)
         for _, unit in ipairs(units[kind]) do
@@ -111,6 +134,10 @@ local function desired()
             seen[key] = true
             if #list >= Sounds.MAX then
               dropped = dropped + 1
+              if not from[entry.doc] then
+                from[entry.doc] = true
+                from[#from + 1] = Rules.BossName(entry.doc)
+              end
             else
               local info = { unitToken = unit, spellID = rule.spellId, outputChannel = channel, throttleSeconds = every }
               info[type(file) == "number" and "soundFileID" or "soundFileName"] = file
@@ -121,7 +148,7 @@ local function desired()
       end
     end
   end
-  return list, dropped
+  return list, dropped, from
 end
 
 local function listen(want)
@@ -145,10 +172,7 @@ end
 
 local function addSome(queue, from, this)
   if this ~= run then return end
-  if not Sounds.MayRegister() then
-    pending = true
-    return
-  end
+  if not Sounds.MayRegister() then return wait() end
   local last = math.min(#queue, from + PER_FRAME - 1)
   for i = from, last do
     local one = queue[i]
@@ -156,7 +180,7 @@ local function addSome(queue, from, this)
     if ok and id ~= nil then
       registered[one.key] = { id = id, options = one.options }
     else
-      pending = true -- refused: tried again when a restriction ends
+      wait() -- refused: tried again
     end
   end
   if last < #queue then
@@ -169,12 +193,9 @@ end
 local function reconcile()
   scheduled = false
   run = run + 1
-  if not Sounds.MayRegister() then
-    pending = true
-    return
-  end
+  if not Sounds.MayRegister() then return wait() end
   pending = false
-  local list, dropped = desired()
+  local list, dropped, from = desired()
   local keep = {}
   for _, one in ipairs(list) do keep[one.key] = one.options end
   for key, have in pairs(registered) do
@@ -182,7 +203,7 @@ local function reconcile()
       if pcall(C_UnitAuras.RemoveAuraSound, have.id) then
         registered[key] = nil
       else
-        pending = true
+        wait()
       end
     end
   end
@@ -192,34 +213,28 @@ local function reconcile()
   end
   if dropped > 0 and not toldCap then
     toldCap = true
-    RF.Print(string.format("Guild sounds: the game gets at most %d. %d more didn't fit; mute some on the Auras page.",
-      Sounds.MAX, dropped))
+    RF.Print(string.format("Guild sounds: the game gets at most %d. %d more didn't fit, from: %s. Mute some on the Auras page.",
+      Sounds.MAX, dropped, table.concat(from, ", ")))
   end
   addSome(queue, 1, run)
 end
 
 --- Bring the game's sounds up to date, soon. Safe to call at any time.
 function Sounds.Refresh()
-  if not RF.IsWoW then return end
+  if not RF.IsWoW or scheduled then return end -- a look that is coming sees this change too
   -- Off and nothing of ours in the game: no frame, no event, no call.
-  if not wanted() and not next(registered) then
+  if not next(registered) and not (switchedOn() and (listening or #Rules.All() > 0)) then
     pending, run = false, run + 1
     listen(false)
     return
   end
   listen(true)
-  if not scheduled then
-    scheduled = true
-    after(DEBOUNCE, reconcile)
-  end
+  scheduled = true
+  after(DEBOUNCE, reconcile)
 end
 
 function Sounds.OnEvent(event)
-  if event == "ADDON_RESTRICTION_STATE_CHANGED" or event == "PLAYER_REGEN_ENABLED" then
-    if pending then Sounds.Refresh() end
-  else
-    Sounds.Refresh()
-  end
+  if not RETRY[event] or pending then Sounds.Refresh() end
 end
 
 RF.RegisterCallback("CORE_READY", Sounds, Sounds.Refresh)

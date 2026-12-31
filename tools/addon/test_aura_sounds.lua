@@ -20,7 +20,7 @@ local function game(docs, fn)
   t.mocked(function(env)
     local saved = {}
     for _, name in ipairs(GLOBALS) do saved[name] = _G[name] end
-    local G = { RF = env.RF, sounds = {}, adds = 0, removes = 0, lastId = 0, secret = false, encounter = false,
+    local G = { RF = env.RF, sounds = {}, adds = 0, calls = 0, removes = 0, lastId = 0, secret = false, encounter = false,
       difficulty = 16, role = "DAMAGER", timers = {}, chat = {}, made = {}, violations = {}, played = {},
       roster = { { "Tester", "DAMAGER" }, { "Tankone", "TANK" }, { "Tanktwo", "TANK" } } }
     local function restricted() return G.secret or G.encounter end
@@ -34,6 +34,7 @@ local function game(docs, fn)
         assert(info.soundFileID == nil or type(info.soundFileID) == "number", "bad soundFileID")
         local every = info.throttleSeconds
         assert(every == nil or (every >= 0 and every <= 5), "bad throttleSeconds")
+        G.calls = G.calls + 1
         if restricted() or G.refuse then return nil end
         G.adds, G.lastId = G.adds + 1, G.lastId + 1
         G.sounds[G.lastId] = { trigger = trigger, info = info }
@@ -77,16 +78,34 @@ local function game(docs, fn)
     end
     _G.RoomForty_Data = docs and { auraRules = docs } or {}
 
+    -- One frame: the timers due at once. The 3 s ones stay for `G.later`.
+    function G.step()
+      local now = G.timers
+      G.timers = {}
+      local ran = false
+      for _, timer in ipairs(now) do
+        if timer[1] < 3 then
+          ran = true
+          timer[2]()
+        else
+          G.timers[#G.timers + 1] = timer
+        end
+      end
+      return ran
+    end
     function G.tick()
       local frames = 0
-      while #G.timers > 0 do
-        local now = G.timers
-        G.timers = {}
-        for _, timer in ipairs(now) do timer[2]() end
+      while G.step() do
         frames = frames + 1
         assert(frames < 100, "timers never end")
       end
       return frames
+    end
+    function G.later()
+      local now = G.timers
+      G.timers = {}
+      for _, timer in ipairs(now) do timer[2]() end
+      G.tick()
     end
     function G.fire(event)
       for _, f in ipairs(G.made) do
@@ -326,6 +345,7 @@ test("aura sounds: a fight that starts while they are spread over frames stops t
     G.encounter = true
     G.tick()
     assertEqual(G.adds, 25)
+    assertEqual(G.calls, 25, "nothing is asked of the game in a fight")
     G.encounter = false
     G.fire("PLAYER_REGEN_ENABLED")
     G.tick()
@@ -379,7 +399,7 @@ test("aura sounds: a muted rule stays muted when officers change it, per profile
     rules.SetMuted("ubbbbbb", false)
     G.tick()
     assertEqual(G.list(), "0 player 2")
-    docs.always[1] = rule("uaaaaaa", 9, "me", { name = "Renamed", sound = "Ready Check" })
+    _G.RoomForty_Data = { auraRules = { always = { rule("uaaaaaa", 9, "me", { name = "Renamed", sound = "Ready Check" }), docs.always[2] } } }
     G.RF.FireCallback("CORE_READY") -- a /reload with new data
     G.tick()
     assertEqual(G.list(), "0 player 2")
@@ -406,9 +426,13 @@ test("aura sounds: the sound is found as reminders find it, else the warning sou
     end
     assertEqual(rules.SoundFile("Mine"), "Interface\\mine.ogg")
     assertEqual(rules.SoundFile("Nobody has this"), 567397)
-    assertEqual(rules.SoundFile("Ready Check"), 567397) -- the game's own has no file we know
+    assertEqual(rules.SoundFile("Ready Check"), 567478)
+    assertEqual(rules.SoundFile("Alarm Clock"), 567397)
+    assertFalse(select(2, rules.SoundFile("Alarm Clock")))
+    assertTrue(select(2, rules.SoundFile("Ready Check")))
     G.RF.Profile.SetOverride("audio.warnSound", "Mine")
     assertEqual(rules.SoundFile("Nobody has this"), "Interface\\mine.ogg")
+    assertEqual(rules.SoundFile("PvP Queue Ready"), "Interface\\mine.ogg")
     assertEqual(rules.SoundFile("Raid Warning"), 567397)
   end)
 end)
@@ -484,23 +508,187 @@ test("aura sounds: the shared fixture's bundle registers as it says", function()
   end)
 end)
 
-test("aura sounds: the Auras page lists the rules, with Play and Mute", function()
-  game({ always = { rule("uaaaaaa", 1, "me") }, ["3420"] = { rule("ubbbbbb", 2, "boss") } }, function(G)
-    _G.RoomForty_Data.plans = { { encounterId = 3420, bossName = "Synthetic Boss" } }
+local JOURNAL = { "EJ_GetNumTiers", "EJ_GetCurrentTier", "EJ_SelectTier", "EJ_GetInstanceByIndex", "EJ_GetEncounterInfoByIndex" }
+
+local function withJournal(names, fn)
+  local saved = {}
+  for _, name in ipairs(JOURNAL) do saved[name] = _G[name] end
+  _G.EJ_GetNumTiers, _G.EJ_GetCurrentTier = function() return 1 end, function() return 1 end
+  _G.EJ_SelectTier = function() end
+  _G.EJ_GetInstanceByIndex = function(i) return i == 1 and 1000 or nil end
+  _G.EJ_GetEncounterInfoByIndex = function(j)
+    local boss = names[j]
+    if boss then return boss[2], nil, nil, nil, nil, nil, boss[1] end
+  end
+  local ok, err = pcall(fn)
+  for _, name in ipairs(JOURNAL) do _G[name] = saved[name] end
+  if not ok then error(err, 0) end
+end
+
+local function click(button) button._scripts.OnClick(button, "LeftButton") end
+
+test("aura sounds: the Auras page lists the rules with boss names, Play and Mute", function()
+  withJournal({ { 3420, "Synthetic Boss" } }, function()
+    game({ always = { rule("uaaaaaa", 1, "me") }, ["3420"] = { rule("ubbbbbb", 2, "boss") } }, function(G)
+      _G.RoomForty_Data.plans = { { encounterId = 3420, difficultyId = 16 } } -- the bundle's plans carry no name
+      G.on()
+      local list = G.RF.Auras.SoundsPage.Paint(_G.CreateFrame("Frame"), 700)
+      assertEqual(list.rows[1].name:GetText(), "Synthetic uaaaaaa")
+      assertTrue(string.find(list.rows[1].info:GetText(), "Every boss: lands on you", 1, true) ~= nil)
+      assertTrue(string.find(list.rows[2].info:GetText(), "Synthetic Boss: lands on the boss", 1, true) ~= nil,
+        list.rows[2].info:GetText())
+      assertFalse(list.rows[1].note:IsShown())
+      assertFalse(list.more:IsShown())
+      click(list.rows[1].play)
+      assertEqual(G.played[1][1], 567397)
+      click(list.rows[1].mute)
+      G.tick()
+      assertTrue(G.RF.Auras.Rules.IsMuted("uaaaaaa"))
+      assertEqual(G.info(1), nil)
+      G.RF.Auras.SoundsPage.Paint(nil, 700)
+      assertEqual(list.rows[1].mute.label:GetText(), "Unmute")
+      assertEqual(list.rows[1].note:GetText(), "muted")
+    end)
+  end)
+end)
+
+test("aura sounds: the page says which rules I don't hear, and which sounds can't play", function()
+  game({ always = { rule("uaaaaaa", 1, "me", { who = { "tank" } }), rule("ubbbbbb", 2, "me", { diffs = { 15, 17 } }),
+    rule("ucccccc", 3, "cotank"), rule("udddddd", 4, "me", { sound = "Alarm Clock" }) } }, function(G)
     G.on()
-    local host = _G.CreateFrame("Frame")
-    local list = G.RF.Auras.SoundsPage.Paint(host, 700)
-    assertEqual(list.rows[1].name:GetText(), "Synthetic uaaaaaa")
-    assertTrue(string.find(list.rows[1].info:GetText(), "Every boss: lands on you", 1, true) ~= nil)
-    assertTrue(string.find(list.rows[2].info:GetText(), "Synthetic Boss: lands on the boss", 1, true) ~= nil)
-    list.rows[1].play._scripts.OnClick(list.rows[1].play, "LeftButton")
-    assertEqual(G.played[1][1], 567397)
-    list.rows[1].mute._scripts.OnClick(list.rows[1].mute, "LeftButton")
+    local function notes()
+      local list = G.RF.Auras.SoundsPage.Paint(_G.CreateFrame("Frame"), 700)
+      return list.rows
+    end
+    local rows = notes()
+    assertEqual(rows[1].note:GetText(), "not for you")
+    assertEqual(rows[2].note:GetText(), "only in Heroic, LFR")
+    assertEqual(rows[3].note:GetText(), "only while you tank")
+    assertEqual(rows[4].note:GetText(), "can't be played as an aura sound, plays your warning sound")
+    G.RF.GetModule("Reminders").TagMatcher = nil
+    assertTrue(string.find(notes()[1].note:GetText(), "needs the Reminders addon", 1, true) ~= nil)
+  end)
+end)
+
+test("aura sounds: the page makes 30 rows at a time", function()
+  local rules = {}
+  for i = 1, 70 do rules[i] = rule("ume00" .. i, i, "me") end
+  game({ always = rules }, function(G)
+    local paint, list = G.RF.Auras.SoundsPage.Paint, nil
+    G.RF.Auras.SoundsPage.Paint = function(...)
+      list = paint(...)
+      return list
+    end
+    G.RF.Settings.Open("auras")
+    assertEqual(#list.rows, 30)
+    assertTrue(list.more:IsShown())
+    click(list.more)
+    assertEqual(#list.rows, 60)
+    click(list.more)
+    assertEqual(#list.rows, 70)
+    assertFalse(list.more:IsShown())
+  end)
+end)
+
+test("aura sounds: flex Mythic counts as Mythic", function()
+  game({ always = { rule("umythic", 1, "me", { diffs = { 16 } }) } }, function(G)
+    G.difficulty = 233
+    G.on()
+    assertEqual(G.list(), "0 player 1")
+  end)
+end)
+
+test("aura sounds: over the cap, this week's bosses keep their place, then the newest", function()
+  local function many(prefix, from)
+    local out = {}
+    for i = 1, 80 do out[i] = rule(prefix .. i, from + i, "me") end
+    return out
+  end
+  withJournal({ { 3001, "Old Boss" }, { 3420, "Planned Boss" } }, function()
+    game({ always = { rule("ualways", 1, "me") }, ["3001"] = many("uold", 1000), ["3420"] = many("uplanned", 2000),
+      ["3500"] = many("unewer", 3000), ["3600"] = many("unewest", 4000) }, function(G)
+      _G.RoomForty_Data.week = "2099-01-06"
+      _G.RoomForty_Data.plans = { { encounterId = 3420, week = "2099-01-06" }, { encounterId = 3001, week = "2098-12-30" } }
+      G.on()
+      assertTrue(G.info(1) ~= nil, "every boss")
+      assertTrue(G.info(2001) ~= nil and G.info(2080) ~= nil, "this week's")
+      assertTrue(G.info(4001) ~= nil, "the newest")
+      assertEqual(G.info(1001), nil, "the old tier goes first")
+      assertEqual(#G.chat, 1)
+      assertTrue(string.find(G.chat[1], "121 more didn't fit, from: Boss 3500, Old Boss.", 1, true) ~= nil, G.chat[1])
+    end)
+  end)
+end)
+
+test("aura sounds: still restricted after the last event, it looks again every 3 s with one timer", function()
+  game({ always = { rule("ume0000", 1, "me") } }, function(G)
+    local function waiting()
+      local n = 0
+      for _, timer in ipairs(G.timers) do
+        if timer[1] == 3 then n = n + 1 end
+      end
+      return n
+    end
+    G.secret = true
+    G.on()
+    G.fire("ADDON_RESTRICTION_STATE_CHANGED")
     G.tick()
-    assertTrue(G.RF.Auras.Rules.IsMuted("uaaaaaa"))
-    assertEqual(G.info(1), nil)
-    G.RF.Auras.SoundsPage.Paint(host, 700)
-    assertEqual(list.rows[1].mute.label:GetText(), "Unmute")
+    assertEqual(waiting(), 1)
+    G.later()
+    assertEqual(waiting(), 1)
+    assertEqual(G.adds, 0)
+    G.secret = false -- and no event says so
+    G.later()
+    assertEqual(G.list(), "0 player 1")
+    G.later()
+    assertEqual(waiting(), 0, "nothing waits: the timer stops")
+  end)
+end)
+
+test("aura sounds: the end of an encounter and a ready check try again", function()
+  for _, event in ipairs({ "ENCOUNTER_END", "READY_CHECK" }) do
+    game({ always = { rule("ume0000", 1, "me") } }, function(G)
+      G.secret = true
+      G.on()
+      G.secret = false
+      G.fire(event)
+      G.tick()
+      assertEqual(G.list(), "0 player 1", event)
+    end)
+  end
+end)
+
+test("aura sounds: a newer look drops what an older one had left to add", function()
+  local rules = {}
+  for i = 1, 60 do rules[i] = rule("ume00" .. i, i, "me") end
+  game({ always = rules }, function(G)
+    G.RF.SetModuleEnabled("Auras", true)
+    G.RF.FireCallback("CORE_READY")
+    G.step() -- the debounce: 25 are in
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick()
+    local n = 0
+    for _ in pairs(G.sounds) do n = n + 1 end
+    assertEqual(n, 60)
+    assertEqual(G.adds, 60)
+  end)
+end)
+
+test("aura sounds: a look that is already coming reads no rules", function()
+  game({ always = { rule("ume0000", 1, "me") } }, function(G)
+    G.on()
+    local all, asked = G.RF.Auras.Rules.All, 0
+    G.RF.Auras.Rules.All = function()
+      asked = asked + 1
+      return all()
+    end
+    for _ = 1, 5 do G.fire("GROUP_ROSTER_UPDATE") end
+    assertEqual(asked, 0)
+    G.secret = true
+    G.tick()
+    assertEqual(asked, 0, "restricted")
+    G.RF.Auras.Rules.All = all
+    assertTrue(all() == all(), "one list per Data.lua")
   end)
 end)
 

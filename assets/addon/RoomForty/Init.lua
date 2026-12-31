@@ -211,7 +211,8 @@ function RF.GetPlayerIdentity()
       if rName and not RF.IsSecret(rName) then
         local rKey = RF.AddonKey(rName)
         local rShort = string.lower(string.match(rName, "^([^%-]+)") or rName)
-        if rKey == myKey or rShort == myShort then
+        -- A name without a realm is from mine; one with a realm must match it.
+        if rKey == myKey or (not string.find(rName, "-", 1, true) and rShort == myShort) then
           subgroup = sub
           break
         end
