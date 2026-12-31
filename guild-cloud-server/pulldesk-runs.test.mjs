@@ -182,6 +182,42 @@ test('a late upload never hides older pulls from before there was a roster', asy
   }
 });
 
+/** Two visible pulls from before there was a roster, long past the 30 days. */
+const oldWithoutRoster = async () => {
+  const s = await setup({ cards: 0 });
+  const one = await s.pull('2026-09-08T20:10:00', 15, 0, 2);
+  const two = await s.pull('2026-09-08T20:20:00', 15, 0, 2);
+  await s.roster(Array.from({ length: 20 }, (_, i) => card(i)).flat());
+  return { s, ids: [one, two] };
+};
+
+test('Reanalyze on an old pull never hides it', async () => {
+  const { s, ids } = await oldWithoutRoster();
+  try {
+    const again = await s.call('POST', ['pulls', ids[0], 'reanalyze'], {});
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.deepEqual(await s.listed(), ids);
+  } finally {
+    await s.close();
+  }
+});
+
+test('reading old pulls again for a new server version never hides them', async () => {
+  const { s, ids } = await oldWithoutRoster();
+  await s.close(true);
+  const file = path.join(s.dir, 'pulldesk', 'index.json');
+  const index = JSON.parse(await fsp.readFile(file, 'utf8'));
+  for (const pull of index.pulls) pull.prepVersion = 1;
+  await fsp.writeFile(file, JSON.stringify(index));
+  const updated = await setup({ storage: s.dir });
+  try {
+    await updated.desk.idle();
+    assert.deepEqual(await updated.listed(), ids);
+  } finally {
+    await updated.close();
+  }
+});
+
 test('a guild run stays one after raiders leave the roster and the server restarts', async () => {
   const s = await setup();
   const id = await s.pull('2026-10-20T20:10:00', 15, 0, 20);
