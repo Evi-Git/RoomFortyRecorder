@@ -1150,7 +1150,7 @@ t.mocked(function(env)
   test("6.2d window: a card a person with a Trade button, grayed when too far, hidden in a pull", function()
     local now = MRF.ServerTime()
     local Session = Loot.Session
-    local s = Session.New("win-1", now - 7200 + 840)
+    local s = Session.New("win-1", now - 7200 + 870) -- "14m" also when the second turns over
     Loot.Sessions()["win-1"] = s
     Session.ApplyOpen(s, { b = 1, d = 15, t = s.t, n = 1 }, 1, "tester-area52")
     Session.ApplyItem(s, 1, RING, 2, 2, "tester-area52")
