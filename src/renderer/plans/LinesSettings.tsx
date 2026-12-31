@@ -15,7 +15,7 @@ import { useItem } from './itemInfo';
 import { clock } from './layout';
 import { isNoteId, lineOf } from './look';
 import { removeCd, removeNote } from './model';
-import { cdName } from './planItems';
+import { cdName, shownSpell } from './planItems';
 import ReminderSettings from './ReminderSettings';
 import { planSpell } from './spells';
 import ChipIcon from './timeline/ChipIcon';
@@ -34,7 +34,7 @@ export const LineIcon = ({ id, size = 22 }: { id: string; size?: number }) => {
         spellId={cd.showSpellId ?? cd.spellId}
         itemId={cd.showSpellId ? undefined : cd.itemId}
         size={size}
-        mark={planSpell(cd.spellId)?.abbr}
+        mark={planSpell(shownSpell(cd))?.abbr}
         style={{
           background: getWoWClassColor(
             ((row && rowClass(row)) || 'UNKNOWN') as WoWCharacterClassType,

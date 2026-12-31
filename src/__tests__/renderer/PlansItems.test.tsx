@@ -25,7 +25,7 @@ const invoke = jest.fn(async (channel: string, args: unknown[]) => {
 };
 
 const ItemPicker = require('../../renderer/plans/ItemPicker').default;
-const { forgetItems } = require('../../renderer/plans/itemInfo');
+const { forgetItems, useItem } = require('../../renderer/plans/itemInfo');
 const { cdName, shownItem } = require('../../renderer/plans/planItems');
 const { PlanEditorProvider } = require('../../renderer/plans/editor');
 const { TlProvider } = require('../../renderer/plans/timeline/context');
@@ -147,6 +147,21 @@ describe('item picker', () => {
     fireEvent.click(screen.getByText('Add an item'));
     typeId('12345');
     await screen.findByText('Late Potion');
+  });
+
+  it('a failed lookup is asked again by itself, without the picker', async () => {
+    jest.useFakeTimers();
+    try {
+      itemsAnswer = () => ({ ok: false, error: 'offline' });
+      const Name = () => <p>{useItem(12345).info?.name ?? 'Item 12345'}</p>;
+      render(<Name />);
+      await act(async () => jest.advanceTimersByTimeAsync(10));
+      itemsAnswer = answerWith({ 12345: info('Late Potion', 77) });
+      await act(async () => jest.advanceTimersByTimeAsync(61000));
+      expect(screen.getByText('Late Potion')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('an older server says so', async () => {
@@ -311,6 +326,74 @@ describe('items on the plan', () => {
       1234768,
       241304,
     );
+  });
+
+  const two = {
+    ...plan,
+    cds: {
+      c1: { row: 'r1', spellId: 6262, itemId: 5512, t: 20 },
+      c2: { row: 'r1', spellId: 6262, itemId: 5512, t: 60 },
+    },
+  } as unknown as PlanData;
+
+  const docOf = (value: PlanData) =>
+    ({ plan: value, send: jest.fn() }) as unknown as PlanEditor['doc'];
+
+  it("the grid's settings move to the lines left when its own is removed", () => {
+    const both = new Set(['c1', 'c2']);
+    const grid = (value: PlanEditor) => (
+      <PlanEditorProvider value={value}>
+        <GridView />
+      </PlanEditorProvider>
+    );
+    const view = render(
+      grid(editor({ plan: two, doc: docOf(two), selection: both })),
+    );
+    fireEvent.contextMenu(
+      screen.getByLabelText('Healthstone for Aldra at 0:20'),
+      { altKey: true },
+    );
+    expect(screen.getByTestId('lines-settings')).toBeTruthy();
+    // Someone else removes c1; c2 and a third line stay selected.
+    const left = {
+      ...two,
+      cds: {
+        c2: two.cds.c2,
+        c3: { row: 'r1', spellId: 6262, t: 90 },
+      },
+    } as unknown as PlanData;
+    const rest = new Set(['c2', 'c3']);
+    view.rerender(
+      grid(editor({ plan: left, doc: docOf(left), selection: rest })),
+    );
+    expect(screen.getByTestId('lines-settings')).toBeTruthy();
+  });
+
+  it('a paste lands on whole tenths of a second', () => {
+    const value = editor({
+      plan: { ...two, cds: {} },
+      timeline: {
+        status: 'ready',
+        timeline: {
+          ...timeline,
+          casts: [{ t: 0.1, spellId: 1, kind: 'cast', npcId: 1 }],
+        },
+        pull: null,
+        pulls: [],
+      },
+      clipboard: {
+        items: [{ row: 'r1', spellId: 6262, dt: 0.2, settings: {} }],
+      },
+    } as unknown as Partial<PlanEditor>);
+    render(
+      <PlanEditorProvider value={value}>
+        <GridView />
+      </PlanEditorProvider>,
+    );
+    fireEvent.mouseEnter(document.querySelector('[data-cell="r1:0"]')!);
+    fireEvent.keyDown(window, { key: 'v', ctrlKey: true });
+    const [ops] = (value.doc.send as jest.Mock).mock.calls[0];
+    expect(ops[0].value.t).toBe(0.3);
   });
 
   it('stamping an item from the palette stores it', async () => {

@@ -13,7 +13,7 @@ import { cn } from '../components/utils';
 import { usePlanEditor } from './editor';
 import GlowGrid from './GlowGrid';
 import ItemPicker from './ItemPicker';
-import { useItem } from './itemInfo';
+import { useItem, useItems } from './itemInfo';
 import {
   DisplayType,
   isNoteId,
@@ -26,7 +26,7 @@ import {
   sharedValue,
 } from './look';
 import type { CollabOp } from './model';
-import { cdName, planText } from './planItems';
+import { cdName, planText, shownItem } from './planItems';
 import { planSpell } from './spells';
 import { classLabel } from './timeline/geometry';
 import { TOOLKIT_SOUNDS } from './toolkitSounds';
@@ -216,6 +216,9 @@ const Fields = ({ ids }: ReminderSettingsProps) => {
   const item = useItem(noteItem);
   const hasNoteItem = noteItems.some((i) => i !== undefined);
 
+  const itemOf = (id: string) => plan.cds[id] && shownItem(plan.cds[id]);
+  const cdItems = useItems(ids.map(itemOf));
+
   /** What a line shows when nothing else is written: the voice reads this. */
   const shownText = (id: string) => {
     const own = lineValue(plan, id, 'text');
@@ -224,7 +227,7 @@ const Fields = ({ ids }: ReminderSettingsProps) => {
     if (!cd) return '';
     return cd.showSpellId
       ? (planSpell(cd.showSpellId)?.name ?? '')
-      : cdName(cd);
+      : cdName(cd, cdItems.get(itemOf(id)).info?.name);
   };
   const shown = ids.map(shownText);
   const spoken = shown.every((s) => s === shown[0]) ? shown[0] : '';

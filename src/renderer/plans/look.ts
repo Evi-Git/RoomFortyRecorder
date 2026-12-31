@@ -179,7 +179,6 @@ export const glowName = (who: Pick<PlanRow, 'name' | 'realm'>): string => {
   const name = who.name.replace(/[\s;:,|]/g, '');
   const realm = who.realm.replace(/[\s'’`;:,|-]/g, '');
   const chars = Array.from(realm ? `${name}-${realm}` : name);
-  while (new TextEncoder().encode(chars.join('')).length > LOOK_LIMITS.glowName)
-    chars.pop();
+  while (new Blob([chars.join('')]).size > LOOK_LIMITS.glowName) chars.pop();
   return chars.join('');
 };

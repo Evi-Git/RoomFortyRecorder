@@ -26,8 +26,18 @@ const tries = new Map<number, number>();
 const listeners = new Set<() => void>();
 let scheduled = false;
 
+/** How long after a failed lookup it is asked again. */
+const FAILED_MS = 60000;
+let again: ReturnType<typeof setTimeout> | null = null;
+
 const publish = (entries: [number, ItemLookup][]) => {
   if (!entries.length) return;
+  // Offline or a busy server passes: nobody should have to reload for it.
+  if (!again && entries.some(([, v]) => v.state === 'failed'))
+    again = setTimeout(() => {
+      again = null;
+      retryItems(['failed']);
+    }, FAILED_MS);
   cache = new Map([...cache, ...entries]);
   listeners.forEach((fn) => fn());
 };
@@ -96,9 +106,9 @@ const want = (id: number) => {
 };
 
 /** Ask again for the ones that couldn't be fetched (the picker opening). */
-export const retryItems = () => {
+export const retryItems = (states = ['failed', 'old']) => {
   const stale = [...cache]
-    .filter(([, v]) => v.state === 'failed' || v.state === 'old')
+    .filter(([, v]) => states.includes(v.state))
     .map(([id]) => id);
   if (!stale.length) return;
   const next = new Map(cache);
@@ -114,6 +124,8 @@ export const retryItems = () => {
 
 /** Forget every answer (tests). */
 export const forgetItems = () => {
+  if (again) clearTimeout(again);
+  again = null;
   cache = new Map();
   asked.clear();
   wanted.clear();
