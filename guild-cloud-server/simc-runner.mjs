@@ -32,7 +32,8 @@ const RUN_DIR = 'rf-simc-run-';
 // SimC needs none of the server's settings, and gets none of its secrets.
 const CHILD_ENV = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE'];
 
-// Windows ends a child with its parent; elsewhere this covers a normal exit.
+// Windows ends a child with its parent, however that ends (libuv puts every child
+// that isn't detached in a job object); elsewhere this covers a normal exit.
 const live = new Set();
 process.on('exit', () => live.forEach((child) => child.kill('SIGKILL')));
 

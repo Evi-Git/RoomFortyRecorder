@@ -334,20 +334,19 @@ test('a sim pasted after ours was asked for is kept, also with replace', async (
   await w.run();
   assert.equal((await w.stored()).reportId, 'newer');
   assert.match((await w.get()).failed[0].message, /Kept the pasted sim/);
+  assert.equal(w.fake.calls().length, 0, 'nothing ran for it');
 });
 
 test('saving checks what is stored by then', async () => {
   const w = await world();
-  w.fake.mode({ hang: true });
+  w.fake.mode({ hold: true });
   await w.post(['haaaaaa1']);
   await w.queue.tick();
   await w.started();
   await w.loot.sims.saveOwn(pasted({ importedAt: NOON + 1 }), () => true);
   w.fake.mode({});
-  await w.pull('start');
   await w.queue.idle();
-  await w.pull('end');
-  await w.run();
+  assert.ok(w.fake.calls().length > 0);
   assert.equal((await w.stored()).source, 'raidbots');
 });
 
