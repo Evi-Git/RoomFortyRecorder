@@ -2738,4 +2738,56 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
         .every((a) => a.state === 'notInstalled'),
     ).toBe(true);
   });
+
+  test('an automatic sync leaves a newer addon alone; Install writes the older one', async () => {
+    mockAddonBundleRequest.mockResolvedValue({
+      status: 200,
+      data: makeBundle(),
+      etag: '"hash0001"',
+    });
+    const sync = WowAddonSync.getInstance();
+    await writeAddonFiles('0.2.13', twoFileAddon('0.2.13', '1'));
+    await sync.syncNow(false);
+    // A test build copied in by hand: only the .toc says it is newer.
+    const byHand = path.join(addonsDir, 'RoomForty');
+    await fs.promises.writeFile(path.join(byHand, 'A.lua'), 'test build');
+    await fs.promises.writeFile(
+      path.join(byHand, 'RoomForty.toc'),
+      '## Interface: 120200, 120107\n## Version: 0.3.0\nA.lua\nZ.lua\n',
+    );
+
+    for (const run of [
+      () => sync.syncNow(false, true),
+      () => sync.syncNow(true),
+      () => sync.installAddons(false, { automatic: true }),
+    ]) {
+      const res = await run();
+      expect(res).toMatchObject({
+        state: 'synced',
+        installedVersion: '0.3.0',
+        bundledVersion: '0.2.13',
+        addonUpToDate: true,
+        addonNotice: expect.objectContaining({ to: '0.2.13' }),
+      });
+      expect(addonFile('A.lua')).toBe('test build');
+    }
+    const rows = sync.getStatus().addons;
+    expect(rows.filter((a) => a.kind === 'bundled')).toEqual([
+      expect.objectContaining({
+        state: 'installed',
+        installedVersion: '0.3.0',
+        driftedFiles: 0,
+      }),
+    ]);
+    const dataToc = await fs.promises.readFile(
+      path.join(addonsDir, 'RoomForty_Data', 'RoomForty_Data.toc'),
+      'utf8',
+    );
+    expect(dataToc).toContain('## Interface: 120200, 120107\n');
+    expect(dataToc).toContain('## Version: 0.3.0\n');
+
+    const repaired = await sync.installAddons(true);
+    expect(addonFile('A.lua')).toBe('a1');
+    expect(repaired.installedVersion).toBe('0.2.13');
+  }, 20000);
 });

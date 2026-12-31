@@ -6,6 +6,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import semver from 'semver';
 import { retryOperation } from '../fullLogCache';
 import {
   DATA_STUB_MARKER,
@@ -21,6 +22,7 @@ import type {
 } from './types';
 
 const INSTALLED_MANIFEST_REL = path.join('RoomForty', '.rf-manifest.json');
+const CORE_TOC_REL = path.join('RoomForty', 'RoomForty.toc');
 const DATA_ADDON_DIR = 'RoomForty_Data';
 /** The sound pack (`soundPack.ts`); in no addon manifest. */
 export const SOUND_PACK_DIR = 'RoomForty_Sounds';
@@ -172,6 +174,47 @@ export type InstallResult = {
   upToDate: boolean;
   /** The sound pack changed with this install (its counts are included). */
   soundsChanged?: boolean;
+  /** Nothing was written: the addon on disk is newer than the Toolkit's. */
+  keptNewer?: boolean;
+};
+
+export type NewerInstalled = {
+  version: string;
+  interfaceVersion: string | null;
+};
+
+/**
+ * The addon on disk when its version is higher than `bundledVersion`, else
+ * null. A build copied in by hand changes only the `.toc`, not the manifest, so
+ * the higher of the two counts.
+ */
+export const readNewerInstalled = async (
+  addonsDir: string,
+  bundledVersion: string,
+  installed: AddonManifest | null,
+): Promise<NewerInstalled | null> => {
+  const toc = await fs.promises
+    .readFile(path.join(addonsDir, CORE_TOC_REL), 'utf8')
+    .catch(() => '');
+  const tocLine = (name: string) =>
+    new RegExp(`^##[ \\t]*${name}[ \\t]*:(.*)$`, 'm').exec(toc)?.[1].trim();
+
+  let newest = semver.valid(bundledVersion);
+  if (!newest) return null;
+  let version: string | null = null;
+  for (const candidate of [installed?.version, tocLine('Version')]) {
+    const valid = candidate ? semver.valid(candidate) : null;
+    if (candidate && valid && semver.gt(valid, newest)) {
+      newest = valid;
+      version = candidate;
+    }
+  }
+  if (!version) return null;
+  return {
+    version,
+    interfaceVersion:
+      tocLine('Interface') || installed?.interfaceVersion || null,
+  };
 };
 
 /**
@@ -206,13 +249,16 @@ export const tocLoadSignature = (text: string): string =>
  * `opts.force` is true, which repairs/rewrites every bundled file); removes
  * obsolete files tracked by the prior `.rf-manifest.json`.
  *
+ * A newer addon on disk is left alone unless `opts.allowOlder` is set (the
+ * raider's own Install or Repair click).
+ *
  * When `assets/addon/manifest.json` does not exist yet (e.g. before PR 3 ships
  * the Lua addon sources), returns cleanly with `bundledVersion: null`.
  */
 export const installBundledAddons = async (
   bundledRoot: string,
   addonsDir: string,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; allowOlder?: boolean } = {},
 ): Promise<InstallResult> => {
   const bundled = await readBundledManifest(bundledRoot);
   const prevInstalled = await readInstalledManifest(addonsDir);
@@ -227,6 +273,24 @@ export const installBundledAddons = async (
       updatedFiles: 0,
       removedFiles: 0,
       upToDate: true,
+    };
+  }
+
+  const newer = opts.allowOlder
+    ? null
+    : await readNewerInstalled(addonsDir, bundled.version, prevInstalled);
+  if (newer) {
+    return {
+      bundledVersion: bundled.version,
+      installedVersion: newer.version,
+      previousVersion: newer.version,
+      needsGameRestart: false,
+      interfaceVersion:
+        newer.interfaceVersion ?? bundled.interfaceVersion ?? null,
+      updatedFiles: 0,
+      removedFiles: 0,
+      upToDate: true,
+      keptNewer: true,
     };
   }
 
@@ -572,6 +636,10 @@ export const inspectManagedAddons = async (
   ]);
 
   const out: ManagedAddonInfo[] = [];
+  const newer =
+    addonsDir && bundled
+      ? await readNewerInstalled(addonsDir, bundled.version, installed)
+      : null;
 
   if (bundled) {
     const grouped = groupManifestFilesByAddon(bundled.files);
@@ -631,6 +699,11 @@ export const inspectManagedAddons = async (
 
       if (!addonsDir) {
         state = 'notInstalled';
+      } else if (newer) {
+        // The Toolkit's files say nothing about a newer version's.
+        if (presentCount === 0 && isNewAddonInBundle) continue;
+        state = presentCount === 0 ? 'notInstalled' : 'installed';
+        installedVersion = presentCount === 0 ? null : newer.version;
       } else if (presentCount === 0) {
         if (isNewAddonInBundle) {
           state = 'updateAvailable';
@@ -660,7 +733,7 @@ export const inspectManagedAddons = async (
         bundledVersion: bundled.version,
         installedVersion,
         fileCount,
-        driftedFiles,
+        driftedFiles: newer ? 0 : driftedFiles,
       });
     }
   }
@@ -674,7 +747,7 @@ export const inspectManagedAddons = async (
       state: dataHash ? 'installed' : 'notInstalled',
       bundledVersion: bundled?.version ?? null,
       installedVersion: dataHash
-        ? (installed?.version ?? bundled?.version ?? null)
+        ? (newer?.version ?? installed?.version ?? bundled?.version ?? null)
         : null,
       fileCount: 2,
       driftedFiles: dataHash ? 0 : 2,
