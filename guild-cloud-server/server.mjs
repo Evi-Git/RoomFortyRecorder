@@ -35,6 +35,7 @@ import { createAttendance } from './attendance.mjs';
 import { registerLootTypes, createLoot } from './loot.mjs';
 import { createBossTimelines } from './boss-timeline.mjs';
 import { createAddonSync } from './addon-sync.mjs';
+import { registerAuraType, createAuraRules } from './aura-rules.mjs';
 import { createPersonal } from './personal.mjs';
 import { createTimerLengths } from './timer-lengths.mjs';
 import {
@@ -594,6 +595,9 @@ registerRosterTypes(collab);
 registerCalendarTypes(collab);
 // Loot (loot.mjs): the `wishlist` and `loot` document types.
 registerLootTypes(collab);
+// Guild aura sounds (aura-rules.mjs): the `auras` document type and the boss list.
+registerAuraType(collab);
+const auraRules = createAuraRules({ collab });
 const plans = createPlans({ storage: STORAGE, collab });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));
@@ -2062,6 +2066,10 @@ const handleApi = async (req, res, url, parts) => {
       person: personOf(req),
       can: (key) => permissions.can(req, key),
     });
+  }
+
+  if (parts[3] === 'auras') {
+    return auraRules.handle(req, res, parts.slice(4), { json, fail });
   }
 
   if (parts[3] === 'timers') {

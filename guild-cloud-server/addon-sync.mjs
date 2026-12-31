@@ -9,18 +9,19 @@
 //   PUT /api/guild/:guild/addon/personal (member; merge newest-bucket-wins)
 //
 // The bundle is built per caller: every part needs the capability that guards
-// the same data elsewhere (plans: planView, roster: rosterView, loot:
-// lootView). Loot is filtered here, on the server: lootEdit gets the whole
-// team, lootView only the caller's own characters. A raider's Data.lua must
+// the same data elsewhere (plans and aura sounds: planView, roster:
+// rosterView, loot: lootView). Loot is filtered here, on the server: lootEdit
+// gets the whole team, lootView only the caller's own characters. A raider's Data.lua must
 // never hold a teammate's sims, wishlist or ledger. The one guild-wide part
 // is `loot.setup`: the answer buttons and the council's character keys.
 //
-// SSE: `addonBundle` `{ reason, reasons }` (ids-free) after plan, roster and
-// loot changes. Plan, roster, loot-settings and loot council changes go to
-// everyone; one person's wishlist, sims or ledger rows go to that person and
-// lootEdit.
+// SSE: `addonBundle` `{ reason, reasons }` (ids-free) after plan, aura sound,
+// roster and loot changes. Plan, aura sound, roster, loot-settings and loot
+// council changes go to everyone; one person's wishlist, sims or ledger rows go
+// to that person and lootEdit.
 
 import crypto from 'node:crypto';
+import { AURA_TYPE, auraBundle, isAuraDocId } from './aura-rules.mjs';
 import { isTokenItem } from './journal.mjs';
 import { mapLimit } from './permissions.mjs';
 import { PLAN_TYPE, parsePlanId, weekOf } from './plans.mjs';
@@ -228,6 +229,13 @@ export const createAddonSync = ({
       if (doc) plans.push(planOf(ids[i], doc));
     });
     return plans;
+  };
+
+  /** The guild's aura sounds (aura-rules.mjs). */
+  const auraPart = async () => {
+    const ids = ((await collab.listIds(AURA_TYPE)) ?? []).filter(isAuraDocId);
+    const docs = await Promise.all(ids.map((id) => collab.peek(AURA_TYPE, id, STRICT)));
+    return auraBundle(docs.filter(Boolean).map((doc) => [doc.id, doc.data]));
   };
 
   /** One timeline per boss and difficulty: the current week's plan picks the pull. */
@@ -473,6 +481,7 @@ export const createAddonSync = ({
       loot: null,
       timerOverrides: {},
       timerLengths: planView ? await timerLengthsPart() : {},
+      auraRules: planView ? await auraPart() : {},
     };
     if (lootView && loot) {
       // Privacy boundary: no caller id, no card (never match an empty discordId).
@@ -617,6 +626,7 @@ export const createAddonSync = ({
 
   const stopListening = collab?.onCommit?.((change) => {
     if (change.type === PLAN_TYPE) invalidate('plan');
+    else if (change.type === AURA_TYPE) invalidate('auras');
     else if (change.type === ROSTER_TYPE && change.id === TEAM_ID) {
       dropCouncil();
       // Everyone is being told anyway: no second hint for the new list.

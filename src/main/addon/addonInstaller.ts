@@ -31,7 +31,7 @@ const DATA_HASH_FILE = '.rf-bundle-hash';
  */
 const DATA_RECORD_FILE = '.rf-data-record';
 /** Bump when `formatDataLua` changes, so every PC writes `Data.lua` again. */
-const DATA_FORMAT = 1;
+const DATA_FORMAT = 2;
 /** Developer-only API probe (never bundled); shouldn't stay on a raider's PC. */
 const PROBE_ADDON_DIR = 'RoomForty_Probe';
 const MANAGED_ADDON_FOLDER_RE = /^RoomForty(?:_[A-Za-z0-9]+)?$/;

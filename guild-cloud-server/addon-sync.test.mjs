@@ -7,6 +7,7 @@ import { createCollab } from './collab.mjs';
 import { registerRosterTypes } from './roster.mjs';
 import { registerLootTypes } from './loot.mjs';
 import { registerPlanType } from './plans.mjs';
+import { registerAuraType } from './aura-rules.mjs';
 import { addonKey, COUNCIL_TTL_MS, createAddonSync, MAX_BUNDLE_CASTS, MAX_BUNDLE_TICKS, planRevOf } from './addon-sync.mjs';
 import { until } from './test-helpers.mjs';
 
@@ -37,10 +38,12 @@ const readBody = async (req) => req.body ?? {};
 
 let opCounter = 0;
 const setup = async ({ hub = null, timelines = null, extra = {} } = {}) => {
-  const collab = createCollab({ storage: tmp(), can: collabCan, charactersOf: () => [], now: () => NOW, sweepMs: 3600000, log: () => {} });
+  const storage = tmp();
+  const collab = createCollab({ storage, can: collabCan, charactersOf: () => [], now: () => NOW, sweepMs: 3600000, log: () => {} });
   registerRosterTypes(collab);
   registerLootTypes(collab);
   registerPlanType(collab);
+  registerAuraType(collab);
   const post = async (user, type, id, ops) => {
     const res = {};
     opCounter += 1;
@@ -176,7 +179,7 @@ const setup = async ({ hub = null, timelines = null, extra = {} } = {}) => {
     });
     return res;
   };
-  return { collab, sync, get, post, savedCalls };
+  return { collab, sync, get, post, savedCalls, storage };
 };
 
 test('addonKey matches Blizzard normalized realms (spaces, apostrophes, hyphens dropped)', () => {
@@ -842,4 +845,44 @@ test('bundle: timer lengths go with planView, for bosses without a plan too', as
   assert.deepEqual(kept.body.timerLengths, {});
   learned['3999-15'].pulls = 3;
   assert.notEqual((await get('officer')).body.bundleHash, before.body.bundleHash);
+});
+
+// ---- Aura sounds ----------------------------------------------------------------
+
+const AURAS = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/aura-rules-contract.json'), 'utf8')).sample;
+const postAuras = async (post) => {
+  for (const [id, data] of Object.entries(AURAS.docs)) {
+    const ops = Object.entries(data.rules).map(([ruleId, rule]) => set(['rules', ruleId], rule));
+    // eslint-disable-next-line no-await-in-loop -- four docs, in order
+    if (ops.length) await post('officer', 'auras', id, ops);
+  }
+};
+
+test('bundle: aura sounds as the contract gives them, only with planView', async () => {
+  const { post, get } = await setup();
+  const before = (await get('alice')).body;
+  assert.deepEqual(before.auraRules, {});
+  await postAuras(post);
+  const after = (await get('alice')).body;
+  assert.equal(JSON.stringify(after.auraRules), JSON.stringify(AURAS.auraRules));
+  assert.notEqual(after.bundleHash, before.bundleHash);
+  assert.equal((await get('alice')).body.bundleHash, after.bundleHash);
+  assert.deepEqual((await get('guest')).body.auraRules, {});
+});
+
+test('bundle: an aura doc that cannot be read fails the bundle', async () => {
+  const { get, storage } = await setup();
+  fs.mkdirSync(path.join(storage, 'docs', 'auras'), { recursive: true });
+  fs.writeFileSync(path.join(storage, 'docs', 'auras', '3009.json'), JSON.stringify({ version: 'x' }));
+  assert.equal((await get('alice')).status, 500);
+});
+
+test('an aura sound change tells everyone', async () => {
+  const hub = fakeHub();
+  const { post, sync } = await setup({ hub, extra: { debounceMs: 60000 } });
+  sync.flushHints();
+  hub.sent.length = 0;
+  await post('officer', 'auras', 'always', [set(['rules', 'uabc1234'], AURAS.docs.always.rules.ubloodlust)]);
+  sync.flushHints();
+  assert.deepEqual(hub.sent, [{ to: '*', event: 'addonBundle', data: { reason: 'auras', reasons: ['auras'] } }]);
 });

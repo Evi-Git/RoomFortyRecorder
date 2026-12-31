@@ -122,6 +122,7 @@ export const ROUTES = [
   { method: 'GET', path: '/api/guild/:guild/members/me', access: 'member', note: 'The caller\'s own Discord id, name, buckets and linked characters (members.mjs).' },
   { method: 'POST', path: '/api/guild/:guild/members/me/characters', access: 'member', note: 'The app reports the character it recorded; always the caller\'s own link (members.mjs).' },
   { method: 'PUT', path: '/api/guild/:guild/members/:discordId/characters', access: 'charactersManage', note: 'Link or unlink characters for anyone (members.mjs checks charactersManage itself too).' },
+  { method: 'GET', path: '/api/guild/:guild/auras', access: 'planView', denied: 'Your Discord role cannot see aura sounds', note: 'Which aura sound lists exist and how many rules each has (aura-rules.mjs). The rules themselves are shared documents (docs/auras/:id).' },
   { method: 'GET', path: '/api/guild/:guild/plans', access: 'planView', note: 'Which cooldown plans exist (plans.mjs); ?encounterId=&difficultyId=. The plans themselves are shared documents (docs/plan/:id).' },
   { method: 'GET', path: '/api/guild/:guild/plans/bosses', access: 'planView', note: 'Bosses with pulls, by difficulty, for the planner (plan-info.mjs).' },
   { method: 'POST', path: '/api/guild/:guild/plans/items', access: 'planView', note: 'Names, icons and use spells of the items on a plan, from the item cache (plan-items.mjs); { ids }, 50 at most.' },
