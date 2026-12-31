@@ -4,9 +4,9 @@
 
 ## Contract
 
-- **Contract:** <!-- decisions/specs/<slice>.md (Tier 2 features) | bugfix / Q# | review fixes #<n> A#/C# | chore -->
+- **Contract:** <!-- decisions/specs/<slice>.md (features) | bugfix / Q# | review fixes #<n> A#/C# | chore -->
 - **Deviations:** <!-- none | D1: moved X because Y (one line each; only a silent deviation blocks) -->
-- **Tier:** <!-- 0 (release, docs, notes: CI only; shared agent rules are Tier 2) | 1 (small follow-up: fresh same-side reviewer) | 2 (other side reviews) -->
+- **Tier:** <!-- 0 (docs, notes: CI only; release: CI, then Evi) | 1 (fresh same-side reviewer) | 2 (server storage, sync, permissions, addon comms/combat, shared agent rules: the other side too) -->
 - **Size:** <!-- net code lines, excluding lockfiles, generated files and fixtures (soft cap ≈1,000) -->
 
 ## Handoff
