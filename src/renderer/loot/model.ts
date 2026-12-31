@@ -438,7 +438,12 @@ export type SimQueueAnswer =
       available: true;
       running: (SimJob & { stage: number; stages: number }) | null;
       queue: SimJob[];
-      blocked: { why: string; until: number | null } | null;
+      blocked: {
+        why: string;
+        until: number | null;
+        /** Not sent yet: what blocks ('raid', 'pull'...). */
+        kind?: string;
+      } | null;
       failed: {
         id: string;
         cid: string;

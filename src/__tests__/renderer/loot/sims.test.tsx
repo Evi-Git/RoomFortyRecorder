@@ -14,6 +14,8 @@ import {
   ownSimTitle,
   pastedBossLevels,
   pastedSims,
+  raidMains,
+  simSourceLabel,
 } from '../../../renderer/loot/sims/derive';
 import type { SimRecord } from '../../../renderer/loot/model';
 
@@ -342,8 +344,81 @@ describe('Team tab', () => {
     await click(view.getByText('Replace'));
     expect(posted()).toEqual([
       'post /simc {"cids":"raid","content":"raid-myth"}',
-      'post /simc {"cids":"raid","content":"raid-myth","replace":true}',
+      `post /simc {"cids":["${CID}"],"content":"raid-myth","replace":true}`,
+      `post /simc {"cids":["${OTHER}"],"content":"raid-myth"}`,
     ]);
+  });
+
+  test('a sim pasted while the question is open is not replaced', async () => {
+    sims = { [CID]: { 'raid-myth.63.st': record() } };
+    const view = await open('team');
+    await click(view.getByText('Sim the raid'));
+    sims = {
+      ...sims,
+      [OTHER]: { 'raid-myth.63.st': record({ cid: OTHER }) },
+    };
+    act(() => live('lootSims', { cid: OTHER }));
+    await settle();
+    await click(view.getByText('Replace'));
+    expect(posted()).toEqual([
+      `post /simc {"cids":["${CID}"],"content":"raid-myth","replace":true}`,
+      `post /simc {"cids":["${OTHER}"],"content":"raid-myth"}`,
+    ]);
+  });
+
+  test('Cancel all cancels what runs after the waiting ones are gone', async () => {
+    simc = { ...idle, running: { ...job('jrunning1', CID), stage: 1 } };
+    const view = await open('team');
+    // Another one started since this was shown.
+    simc = { ...idle, running: { ...job('jrunning2', OTHER), stage: 1 } };
+    await click(view.getByText('Cancel all'));
+    expect(server.calls.filter((c) => c.startsWith('delete'))).toEqual([
+      'delete /simc',
+      'delete /simc/jrunning2',
+    ]);
+  });
+
+  test('an older answer never replaces a newer one', async () => {
+    const view = await open('team');
+    const answer = server.loot;
+    const waiting: ((a: Answer) => void)[] = [];
+    server.loot = (path, body) =>
+      path === '/simc'
+        ? new Promise((resolve) => {
+            waiting.push(resolve);
+          })
+        : answer(path, body);
+    act(() => live('lootSimQueue'));
+    act(() => live('lootSimQueue'));
+    const queued = (n: number) => ({
+      ok: true,
+      data: {
+        ...idle,
+        queue: Array.from({ length: n }, (_, i) => job(`jwaiting${i}`, CID)),
+      },
+    });
+    await act(async () => waiting[1](queued(2)));
+    await act(async () => waiting[0](queued(1)));
+    await settle();
+    expect(view.container.textContent).toContain('2 waiting');
+  });
+
+  test('gone as soon as lootEdit is, and nothing more is asked', async () => {
+    simc = { ...idle, queue: [job('jwaiting1', CID)] };
+    const view = await open('team');
+    expect(view.getByText('Sim the raid')).toBeTruthy();
+    server.can = { ...ALL, rosterEdit: false, lootEdit: false };
+    act(() => live('permissions'));
+    await settle();
+    expect(view.queryByText('Sim the raid')).toBeNull();
+    server.calls.length = 0;
+    act(() => live('lootSimQueue'));
+    await settle();
+    expect(server.calls).not.toContain('get /simc');
+    server.can = { ...ALL };
+    await act(async () => {
+      refreshPermissions();
+    });
   });
 
   test('one raider: the button asks about their pasted sim alone', async () => {
@@ -479,7 +554,11 @@ describe('Team tab', () => {
     );
     simc = {
       ...idle,
-      blocked: { why: 'A pull is running (Fixture Boss)', until },
+      blocked: {
+        why: 'A pull is running (Fixture Boss)',
+        until,
+        kind: 'pull',
+      },
     };
     act(() => live('lootSimQueue', { cid: CID }));
     await settle();
@@ -540,12 +619,157 @@ describe('Team tab', () => {
   });
 });
 
+describe('asking again', () => {
+  let shown: 'visible' | 'hidden';
+  beforeEach(() => {
+    shown = 'visible';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => shown,
+    });
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    shown = 'visible';
+  });
+
+  const gets = () => server.calls.filter((c) => c === 'get /simc').length;
+  const after30s = async () => {
+    server.calls.length = 0;
+    await act(async () => {
+      jest.advanceTimersByTime(30000);
+    });
+    await settle();
+    return gets();
+  };
+  const setShown = async (next: 'visible' | 'hidden') => {
+    shown = next;
+    server.calls.length = 0;
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle();
+  };
+
+  test('only while something waits', async () => {
+    simc = {
+      ...idle,
+      blocked: { why: "The raid calendar can't be read", until: null },
+    };
+    await open('team');
+    expect(await after30s()).toBe(0);
+    simc = { ...idle, queue: [job('jwaiting1', CID)] };
+    act(() => live('lootSimQueue'));
+    await settle();
+    expect(await after30s()).toBe(1);
+  });
+
+  test('not while the window is hidden, and at once when shown', async () => {
+    simc = { ...idle, queue: [job('jwaiting1', CID)] };
+    await open('team');
+    await setShown('hidden');
+    expect(await after30s()).toBe(0);
+    await setShown('visible');
+    expect(gets()).toBe(1);
+  });
+
+  test('not while another app tab is in front', async () => {
+    simc = { ...idle, queue: [job('jwaiting1', CID)] };
+    local.setString(PREF.lootTab, 'team');
+    const page = (active: boolean) => (
+      <TabContext.Provider value={{ active } as never}>
+        <LootPage />
+      </TabContext.Provider>
+    );
+    const view = render(page(true));
+    await settle();
+    view.rerender(page(false));
+    await settle();
+    expect(await after30s()).toBe(0);
+    server.calls.length = 0;
+    view.rerender(page(true));
+    await settle();
+    expect(gets()).toBe(1);
+  });
+
+  test.each(['team', 'settings'])(
+    '%s: a failed first answer is not "off", and is retried',
+    async (tab) => {
+      const answer = server.loot;
+      let down = true;
+      server.loot = async (path, body) =>
+        down && path === '/simc'
+          ? { ok: false, error: 'connect ECONNREFUSED' }
+          : answer(path, body);
+      const view = await open(tab);
+      expect(view.container.textContent).toContain(
+        "Couldn't ask the server about our sims. Trying again.",
+      );
+      expect(view.container.textContent).not.toContain('Our own sims are off');
+      down = false;
+      expect(await after30s()).toBe(1);
+      expect(view.container.textContent).not.toContain("Couldn't ask");
+    },
+  );
+});
+
 describe('Loot settings', () => {
   test('switched off: one line saying how to switch it on', async () => {
     simc = { available: false };
     const view = await open('settings');
     expect(view.container.textContent).toContain('docs/GuildCloudServer.md');
     expect(view.queryByText('Weekly run')).toBeNull();
+  });
+
+  test('an older server (404) counts as switched off', async () => {
+    simc = 404;
+    const view = await open('settings');
+    expect(view.container.textContent).toContain('Our own sims are off');
+  });
+
+  test.each(['0', '2001', '7.5', 'high'])(
+    'item level %s is refused with a sentence',
+    async (value) => {
+      const view = await open('settings');
+      const field = view.getByLabelText('Item level, Second Boss');
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+      await settle();
+      expect(view.getByRole('alert').textContent).toBe(
+        'Enter a whole number from 1 to 2000',
+      );
+      expect(server.posts).toEqual([]);
+    },
+  );
+
+  test('a typed level wins over the pasted sims, and says so', async () => {
+    sims = {
+      [CID]: {
+        'raid-myth.63.st': record({
+          items: {
+            '5': {
+              journalEncounterId: 1,
+              encounterId: 1,
+              instanceId: 1320,
+              slot: 'head',
+              ilvl: 710,
+              gain: 1,
+              pct: 1,
+            },
+          },
+        }),
+      },
+    };
+    const view = await open('settings');
+    const field = view.getByLabelText('Item level, First Boss');
+    expect(field.getAttribute('placeholder')).toBe('710 from sims');
+    fireEvent.change(field, { target: { value: '720' } });
+    fireEvent.blur(field);
+    await settle();
+    expect(view.container.textContent).toContain(
+      '710 from sims; your 720 counts',
+    );
   });
 
   test('weekly run is off until turned on', async () => {
@@ -639,6 +863,23 @@ describe('derive', () => {
     expect(title).toBe(
       'Simmed Dec 31, 9:00 PM with SimulationCraft 1100-01.\nLeaves out the Omnium talents.\nSkipped one item.',
     );
+  });
+
+  test('the raid is its mains on a card', () => {
+    const chars = {
+      a: { ...char('A', 'p1'), status: 'main' },
+      b: { ...char('B', 'p1'), status: 'alt' },
+      c: { ...char('C', 'p1'), status: 'inactive' },
+      d: { ...char('D', 'gone'), status: 'main' },
+    };
+    expect(raidMains({ ...team, chars } as never).map((c) => c.cid)).toEqual([
+      'a',
+    ]);
+  });
+
+  test('a source this app does not know is just "Sim"', () => {
+    expect(simSourceLabel('simc')).toBe('Our sim');
+    expect(simSourceLabel('other')).toBe('Sim');
   });
 
   test('only a pasted Mythic sim of the spec would be replaced', () => {

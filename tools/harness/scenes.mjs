@@ -5580,6 +5580,8 @@ const simsScene = (name, shows, tab, after) => ({
     // A season edit asks for the table again; the tab switch asks for the rest.
     await seedDoc(t, 'loot', 'settings', [
       { op: 'set', path: ['seasons', 'sharness1'], value: { label: 'Harness season 2', startAt: Date.now() - 7 * 86400000, raids: [1320] } },
+      // A typed level beside the one from the pasted sim.
+      { op: 'set', path: ['simLevels', '1320'], value: { bosses: { 1: 730 } } },
     ]);
     await t.settle(1500);
     const press = (label) =>

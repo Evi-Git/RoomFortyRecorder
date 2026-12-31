@@ -7,11 +7,17 @@ import type { LootTableRaid, SimQueueAnswer, SimRecord } from '../model';
 export type SimsByCid = Record<string, Record<string, SimRecord>>;
 export type SimQueue = Extract<SimQueueAnswer, { available: true }>;
 
-export const SIM_SOURCE_LABEL: Record<SimRecord['source'], string> = {
+export const UNREACHABLE_NOTE =
+  "Couldn't ask the server about our sims. Trying again.";
+
+const SOURCE_LABELS: Record<string, string> = {
   raidbots: 'Raidbots',
   qelive: 'QE Live',
   simc: 'Our sim',
 };
+/** A source this app doesn't know yet is just a "Sim". */
+export const simSourceLabel = (source: string) =>
+  SOURCE_LABELS[source] ?? 'Sim';
 
 export const OMNIUM_NOTE = 'Leaves out the Omnium talents.';
 
@@ -23,13 +29,10 @@ export const ownSimTitle = (sim: SimRecord) =>
     ...(sim.warnings ?? []),
   ].join('\n');
 
-/** The raid's mains, as the server picks them (healers are never simmed). */
+/** The raid's mains, as the server picks them. */
 export const raidMains = (team: RosterData) =>
   Object.entries(team.chars ?? {})
-    .filter(
-      ([, c]) =>
-        c.status === 'main' && team.players?.[c.player] && !isHealer(c.spec),
-    )
+    .filter(([, c]) => c.status === 'main' && team.players?.[c.player])
     .map(([cid, c]) => ({ cid, spec: c.spec }));
 
 /** Who has a pasted Mythic sim that ours would replace (spec 0: any spec). */
@@ -37,18 +40,21 @@ export const pastedSims = (
   sims: SimsByCid,
   chars: { cid: string; spec: number }[],
 ): SimRecord[] =>
-  chars.flatMap(({ cid, spec }) =>
-    Object.values(sims[cid] ?? {})
-      .filter(
-        (s) =>
-          s.content === 'raid-myth' &&
-          s.targets === 'st' &&
-          s.source !== 'simc' &&
-          (!spec || s.specId === spec),
-      )
-      .sort((a, b) => b.simmedAt - a.simmedAt)
-      .slice(0, 1),
-  );
+  chars
+    // Healers are never simmed, so nothing of theirs is replaced.
+    .filter(({ spec }) => !isHealer(spec))
+    .flatMap(({ cid, spec }) =>
+      Object.values(sims[cid] ?? {})
+        .filter(
+          (s) =>
+            s.content === 'raid-myth' &&
+            s.targets === 'st' &&
+            s.source !== 'simc' &&
+            (!spec || s.specId === spec),
+        )
+        .sort((a, b) => b.simmedAt - a.simmedAt)
+        .slice(0, 1),
+    );
 
 /** What runs and how many wait, or null when the queue is empty. */
 export const queueLine = (
@@ -67,11 +73,15 @@ export const queueLine = (
   return parts.length ? parts.join(' · ') : null;
 };
 
-/** The server's reason; a time only for a raid night. */
+/**
+ * The server's reason, with when sims go on. A server that names the `kind`
+ * of block gets the time for raid nights only.
+ */
 export const blockedLine = (blocked: SimQueue['blocked']) => {
   if (!blocked) return null;
-  return blocked.until !== null && blocked.why.includes('raid is over')
-    ? `${blocked.why} (from ${timeOfDay(blocked.until)})`
+  const timed = blocked.until !== null && (blocked.kind ?? 'raid') === 'raid';
+  return timed
+    ? `${blocked.why} (from ${timeOfDay(blocked.until as number)})`
     : blocked.why;
 };
 
@@ -99,7 +109,7 @@ export const notSimmed = (
 
 /**
  * Each boss's Mythic item level from the newest pasted Raidbots sims, which
- * the server uses before Loot settings (simc-queue.mjs simContent).
+ * the server uses where Loot settings has none (simc-queue.mjs simContent).
  */
 export const pastedBossLevels = (
   sims: SimsByCid,

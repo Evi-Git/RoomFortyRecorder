@@ -1,6 +1,13 @@
 // [RoomFortyRecorder] Starting and cancelling our own sims from the Team tab.
 import React from 'react';
-import { Answer, cancelSim, clearSimQueue, getSims, startSims } from '../api';
+import {
+  Answer,
+  cancelSim,
+  clearSimQueue,
+  getSimQueue,
+  getSims,
+  startSims,
+} from '../api';
 import type { SimRecord, SimStartAnswer } from '../model';
 import { pastedSims, SimQueue } from './derive';
 import { useSimQueue } from './useSimQueue';
@@ -8,27 +15,57 @@ import { useSimQueue } from './useSimQueue';
 export type SimAsk = {
   /** 'raid', or one character. */
   cids: string[] | 'raid';
+  /** Who that is, as asked. */
+  all: string[];
   pasted: SimRecord[];
   /** When it was asked, for the sims' ages. */
   at: number;
 };
 
-export const useSimRuns = (enabled: boolean) => {
-  const { answer, reload } = useSimQueue(enabled);
+export const useSimRuns = (enabled: boolean, active: boolean) => {
+  const { answer, unreachable, reload } = useSimQueue(enabled, active);
   const queue: SimQueue | null = answer?.available ? answer : null;
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [left, setLeft] = React.useState<SimStartAnswer | null>(null);
   const [ask, setAsk] = React.useState<SimAsk | null>(null);
 
-  const send = async (cids: SimAsk['cids'], replace: boolean) => {
+  /** One start per part; what they leave out is listed together. */
+  const send = async (
+    parts: { cids: string[] | 'raid'; replace: boolean }[],
+  ) => {
     setAsk(null);
     setBusy(true);
-    const r = await startSims(cids, replace);
+    setError(null);
+    const out: SimStartAnswer = { queued: [], kept: [], skipped: [] };
+    for (const { cids, replace } of parts) {
+      const r = await startSims(cids, replace);
+      if (!r.ok) {
+        setError(r.error);
+        break;
+      }
+      out.queued.push(...r.data.queued);
+      out.kept.push(...r.data.kept);
+      out.skipped.push(...r.data.skipped);
+    }
+    setLeft(out);
     setBusy(false);
-    setError(r.ok ? null : r.error);
-    if (r.ok) setLeft(r.data);
     reload();
+  };
+
+  const keep = (asked: SimAsk) => send([{ cids: asked.cids, replace: false }]);
+
+  /**
+   * Only what the question listed is replaced: a sim pasted since then, for
+   * someone else, stays.
+   */
+  const replace = (asked: SimAsk) => {
+    const listed = asked.pasted.map((s) => s.cid);
+    const rest = asked.all.filter((cid) => !listed.includes(cid));
+    return send([
+      { cids: listed, replace: true },
+      ...(rest.length ? [{ cids: rest, replace: false }] : []),
+    ]);
   };
 
   /** Ask first when a pasted sim would be replaced. */
@@ -44,8 +81,9 @@ export const useSimRuns = (enabled: boolean) => {
       return;
     }
     const pasted = pastedSims(r.data.sims ?? {}, chars);
-    if (pasted.length) setAsk({ cids, pasted, at: Date.now() });
-    else await send(cids, false);
+    const all = chars.map((c) => c.cid);
+    if (pasted.length) setAsk({ cids, all, pasted, at: Date.now() });
+    else await send([{ cids, replace: false }]);
   };
 
   /** Delete in order, then ask again. */
@@ -62,14 +100,17 @@ export const useSimRuns = (enabled: boolean) => {
 
   const cancel = (job: string) => remove([() => cancelSim(job)]);
 
-  const cancelAll = () => {
-    const running = queue?.running?.id;
-    // The waiting ones first, so none starts when the running one stops.
-    return remove([
+  // The waiting ones first, so none starts when the running one stops. Ask
+  // again for what runs: it may have changed since it was shown.
+  const cancelAll = () =>
+    remove([
       clearSimQueue,
-      ...(running ? [() => cancelSim(running)] : []),
+      async () => {
+        const now = await getSimQueue();
+        if (!now.ok || !now.data.available || !now.data.running) return now;
+        return cancelSim(now.data.running.id);
+      },
     ]);
-  };
 
   /** Take people off the "Not simmed" list. */
   const dismiss = (cids: string[]) => {
@@ -91,12 +132,14 @@ export const useSimRuns = (enabled: boolean) => {
 
   return {
     queue,
+    unreachable,
     busy,
     error,
     left,
     ask,
     sim,
-    send,
+    keep,
+    replace,
     cancel,
     cancelAll,
     dismiss,

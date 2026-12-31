@@ -66,8 +66,8 @@ const shortBoss = (name: string): string =>
   name.replace(/^(The|Lady|Lord|King|Queen)\s+/i, '');
 
 const TeamTab = () => {
-  const { settings, team, me } = useLootContext();
-  const runs = useSimRuns(me.lootEdit);
+  const { settings, team, me, active } = useLootContext();
+  const runs = useSimRuns(me.lootEdit, active);
   const jobOf = (cid: string) =>
     runs.queue?.running?.cid === cid
       ? runs.queue.running

@@ -12,7 +12,7 @@ import { subscribeLive } from '../../liveEvents';
 import { getSims } from '../api';
 import { useLootContext } from '../context';
 import { isOldSim, LootTableRaid } from '../model';
-import { pastedBossLevels, SimsByCid } from '../sims/derive';
+import { pastedBossLevels, SimsByCid, UNREACHABLE_NOTE } from '../sims/derive';
 import { useSimQueue } from '../sims/useSimQueue';
 
 type Levels = { ilvl?: number; bosses?: Record<string, number> };
@@ -21,42 +21,59 @@ type FieldProps = {
   label: string;
   value: number | undefined;
   placeholder?: string;
+  /** Said beside the label: what the pasted sims say when it isn't used. */
+  note?: string;
   onSave: (value: number | undefined) => void;
 };
 
 /** An item level, saved on leaving the field. Empty removes it. */
-const LevelField = ({ label, value, placeholder, onSave }: FieldProps) => (
-  <label className="flex items-center justify-between gap-2 text-xs text-foreground">
-    <span>{label}</span>
-    <input
-      // A change by someone else replaces what is shown.
-      key={value ?? ''}
-      aria-label={`Item level, ${label}`}
-      inputMode="numeric"
-      defaultValue={value ?? ''}
-      placeholder={placeholder}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      onBlur={(e) => {
-        const text = e.currentTarget.value.trim();
-        const next = text === '' ? undefined : Number(text);
-        if (
-          next !== undefined &&
-          !(Number.isInteger(next) && next >= 1 && next <= 2000)
-        ) {
-          e.currentTarget.value = String(value ?? '');
-          return;
-        }
-        if (next !== value) onSave(next);
-      }}
-      className={`${settingsFieldClass} w-36 border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground`}
-    />
-  </label>
-);
+const LevelField = ({
+  label,
+  value,
+  placeholder,
+  note,
+  onSave,
+}: FieldProps) => {
+  const [bad, setBad] = React.useState(false);
+  return (
+    <div>
+      <label className="flex items-center justify-between gap-2 text-xs text-foreground">
+        <span>{label}</span>
+        <input
+          // A change by someone else replaces what is shown.
+          key={value ?? ''}
+          aria-label={`Item level, ${label}`}
+          aria-invalid={bad}
+          inputMode="numeric"
+          defaultValue={value ?? ''}
+          placeholder={placeholder}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onBlur={(e) => {
+            const text = e.currentTarget.value.trim();
+            const next = text === '' ? undefined : Number(text);
+            const wrong =
+              next !== undefined &&
+              !(Number.isInteger(next) && next >= 1 && next <= 2000);
+            setBad(wrong);
+            if (!wrong && next !== value) onSave(next);
+          }}
+          className={`${settingsFieldClass} w-36 border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground`}
+        />
+      </label>
+      {bad && (
+        <p role="alert" className="m-0 text-right text-xs text-error-text">
+          Enter a whole number from 1 to 2000
+        </p>
+      )}
+      {note && <p className="m-0 text-right text-xs text-foreground">{note}</p>}
+    </div>
+  );
+};
 
 const OwnSims = () => {
-  const { settings, table, me } = useLootContext();
+  const { settings, table, me, active } = useLootContext();
   const sid = useScopedIds();
-  const { answer } = useSimQueue(me.lootEdit);
+  const { answer, unreachable } = useSimQueue(me.lootEdit, active);
   const [sims, setSims] = React.useState<SimsByCid | null>(null);
   const [now] = React.useState(() => Date.now());
 
@@ -73,6 +90,13 @@ const OwnSims = () => {
     });
   }, [on]);
 
+  if (unreachable) {
+    return (
+      <SettingsSection title="Our sims">
+        <SettingRow label={UNREACHABLE_NOTE} />
+      </SettingsSection>
+    );
+  }
   if (!answer) return null;
   if (!answer.available) {
     return (
@@ -136,7 +160,7 @@ const OwnSims = () => {
       </SettingRow>
       <SettingRow
         label="Mythic item levels"
-        help="Pasted Raidbots sims of a raid set these by themselves. Elsewhere, enter one for the raid or per boss."
+        help="Pasted Raidbots sims of a raid set these by themselves. A level you enter, for the raid or per boss, wins over theirs."
         stacked
       >
         <div className="flex w-full flex-col gap-3">
@@ -162,14 +186,19 @@ const OwnSims = () => {
                 />
                 {raid.bosses.map((boss) => {
                   const bosses = { ...mine.bosses };
+                  const fromSims = pasted[boss.journalId];
+                  const typed = bosses[boss.journalId] ?? mine.ilvl;
                   return (
                     <LevelField
                       key={boss.journalId}
                       label={boss.name}
                       value={bosses[boss.journalId]}
                       placeholder={
-                        pasted[boss.journalId]
-                          ? `${pasted[boss.journalId]} from sims`
+                        fromSims && !typed ? `${fromSims} from sims` : undefined
+                      }
+                      note={
+                        fromSims && typed
+                          ? `${fromSims} from sims; your ${typed} counts`
                           : undefined
                       }
                       onSave={(ilvl) => {

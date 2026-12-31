@@ -19,7 +19,8 @@ import {
   notSimmed,
   queueLine,
   raidMains,
-  SIM_SOURCE_LABEL,
+  simSourceLabel,
+  UNREACHABLE_NOTE,
 } from './derive';
 import type { SimRuns } from './useSimRuns';
 
@@ -27,7 +28,11 @@ type Props = { runs: SimRuns; team: RosterData };
 
 const SimPanel = ({ runs, team }: Props) => {
   const { queue, busy, error, left, ask } = runs;
-  if (!queue) return null;
+  if (!queue) {
+    return runs.unreachable ? (
+      <p className="m-0 text-xs text-foreground">{UNREACHABLE_NOTE}</p>
+    ) : null;
+  }
   const nameOf = (cid: string) => team.chars?.[cid]?.name ?? 'Unknown';
   const line = queueLine(queue, nameOf);
   const blocked = blockedLine(queue.blocked);
@@ -128,7 +133,7 @@ const SimPanel = ({ runs, team }: Props) => {
             <ul className="m-0 max-h-60 list-none overflow-y-auto p-0 text-sm text-foreground-lighter">
               {ask.pasted.map((s) => (
                 <li key={s.cid}>
-                  {`${nameOf(s.cid)}: ${SIM_SOURCE_LABEL[s.source]} sim, ${formatSimAge(s.simmedAt, ask.at)}`}
+                  {`${nameOf(s.cid)}: ${simSourceLabel(s.source)} sim, ${formatSimAge(s.simmedAt, ask.at)}`}
                 </li>
               ))}
             </ul>
@@ -140,12 +145,12 @@ const SimPanel = ({ runs, team }: Props) => {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => runs.send(ask.cids, false)}
+                  onClick={() => runs.keep(ask)}
                 >
                   Keep them, sim the rest
                 </Button>
               )}
-              <Button size="sm" onClick={() => runs.send(ask.cids, true)}>
+              <Button size="sm" onClick={() => runs.replace(ask)}>
                 Replace
               </Button>
             </DialogFooter>

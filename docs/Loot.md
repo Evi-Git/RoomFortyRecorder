@@ -196,7 +196,7 @@ unless `GUILD_CLOUD_SIMC_PATH` points to SimC
 In the app (`src/renderer/loot/sims/`): Team has "Sim the raid", the queue and
 who was left out (each can be dismissed); "Cancel all" clears the waiting sims,
 then stops the running one. By player has Sim / Cancel per character. It asks before
-replacing a pasted sim. Loot settings has the weekly run and item levels. With
+replacing a pasted sim, and replaces only those it listed. Loot settings has the weekly run and item levels. With
 SimC off or an older server, only one line in Loot settings shows.
 
 | Route | Access | |

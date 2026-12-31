@@ -61,7 +61,7 @@ import {
   unmappedSimItems,
 } from './derive';
 import SyncLine from '../SyncLine';
-import { OMNIUM_NOTE, ownSimTitle, SIM_SOURCE_LABEL } from '../sims/derive';
+import { OMNIUM_NOTE, ownSimTitle, simSourceLabel } from '../sims/derive';
 import OldRanks from './OldRanks';
 import SimImportBox from './SimImportBox';
 import WishlistItemRow from './WishlistItemRow';
@@ -613,7 +613,7 @@ const MyWishlistTab = () => {
                 activeSim.source === 'simc' ? ownSimTitle(activeSim) : undefined
               }
             >
-              {SIM_SOURCE_LABEL[activeSim.source]} ·{' '}
+              {simSourceLabel(activeSim.source)} ·{' '}
               {CONTENT_LABEL[activeSim.content]} (
               {TARGETS_LABEL[activeSim.targets]})
             </span>
