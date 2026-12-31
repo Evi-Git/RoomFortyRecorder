@@ -487,6 +487,20 @@ test('preview tells caller to add character to their Roster card first when link
   assert.ok(res2.body.problems.includes('Add this character to your Roster card first'));
 });
 
+test('a report without simcItems still counts a lone main hand twice', async () => {
+  const report = JSON.parse(RAIDBOTS_RAW);
+  delete report.simbot.meta.rawFormData.simcItems;
+  const preview = async (gear) => {
+    report.sim.players[0].gear = gear;
+    const h = await makeHarness({ fetchImpl: async () => makeResponse(JSON.stringify(report)) });
+    const res = await h.call('alice', 'POST', ['sims', 'preview'], { text: 'SynthRbReport000001' });
+    return res.body.records[0].charIlvl;
+  };
+  assert.equal(await preview({ head: { ilevel: 700 }, main_hand: { ilevel: 710 } }), 706.7);
+  assert.equal(await preview({ head: { ilevel: 700 }, main_hand: { ilevel: 710 }, off_hand: { ilevel: 710 } }), 706.7);
+  assert.equal(await preview({ head: { ilevel: 700 }, neck: { ilevel: 704 } }), 702);
+});
+
 test('import, GET privacy, DELETE, audit, notify, simsOf and flush work end to end', async () => {
   const fetchImpl = async (url) =>
     makeResponse(url.includes('raidbots.com') ? RAIDBOTS_RAW : QELIVE_RAW);
@@ -542,6 +556,7 @@ test('import, GET privacy, DELETE, audit, notify, simsOf and flush work end to e
   // Flush writes sims.json to disk.
   await loot.flush();
   const savedFile = JSON.parse(fs.readFileSync(path.join(storage, 'loot', 'sims.json'), 'utf8'));
+  assert.equal(JSON.stringify(savedFile).match(/"ilvlRule":2/g)?.length, 3, 'every imported record says how it counted');
   assert.ok(savedFile.sims.halice01['raid-myth.66.st']);
   assert.ok(savedFile.sims.hbob0001['mplus.257.st']);
 

@@ -390,18 +390,18 @@ const meanIlvlFromSimcItems = (simcItems) => {
   return meanIlvl(pieces);
 };
 
+// SimC's report doesn't say what a weapon is: a lone main hand counts as a two-hander.
 const meanIlvlFromPlayerGear = (gear) => {
   if (!isPlain(gear)) return null;
-  let sum = 0;
-  let count = 0;
+  const pieces = [];
   for (const [slotKey, item] of Object.entries(gear)) {
-    if (IGNORED_SLOTS.has(String(slotKey).toLowerCase()) || !isPlain(item)) continue;
+    const slot = String(slotKey).toLowerCase().replace(/^(main|off)_?hand$/, '$1_hand');
+    if (IGNORED_SLOTS.has(slot) || !isPlain(item)) continue;
     const ilvl = Number(item.ilevel ?? item.item_level);
     if (!Number.isFinite(ilvl) || ilvl <= 0) continue;
-    sum += ilvl;
-    count += 1;
+    pieces.push({ slot, ilvl, twoHand: slot === 'main_hand' });
   }
-  return count > 0 ? round1(sum / count) : null;
+  return meanIlvl(pieces);
 };
 
 const meanIlvlFromQeEquipped = (equippedItems) => {
