@@ -43,7 +43,7 @@ end
 function Session.ApplyOpen(s, m, q, by)
   if not Newer(q, by, s.open) then return false end
   s.open = { q = q, by = by }
-  s.b, s.d, s.t, s.n, s.x = m.b, m.d, m.t, m.n, m.x
+  s.b, s.d, s.t, s.n, s.x, s.e = m.b, m.d, m.t, m.n, m.x, m.e
   return true
 end
 

@@ -211,7 +211,7 @@ local function entries()
             if mine or (not s.x and leads) then
               local k = entryKey(sid, i, copy)
               local bag = mine and bags[k] or nil
-              local deadline = bag and bag.deadline or (s.t + TRADE_WINDOW)
+              local deadline = bag and bag.deadline or s.e or (s.t + TRADE_WINDOW)
               if now - deadline < STALE then
                 out[#out + 1] = {
                   key = k, sid = sid, i = i, copy = copy, copies = item.c, l = item.l, t = s.t,
@@ -312,13 +312,15 @@ local function bagItems()
       local info = c.GetContainerItemInfo(bag, slot)
       local id = info and plain(info.itemID)
       if id then
-        out[#out + 1] = { bag = bag, slot = slot, id = id, link = plain(info.hyperlink),
+        out[#out + 1] = { bag = bag, slot = slot, id = id, link = plain(info.hyperlink), quality = plain(info.quality),
           bound = plain(info.isBound) == true, locked = plain(info.isLocked) == true }
       end
     end
   end
   return out
 end
+
+Trades.BagItems = bagItems
 
 local function bagCounts()
   local out = {}
@@ -768,6 +770,8 @@ local function timeText(deadline, about)
   local text = m >= 60 and string.format("%dh %02dm left", math.floor(m / 60), m % 60) or (m .. "m left")
   return about and ("about " .. text) or text
 end
+
+Trades.TimeText = timeText
 
 local function font(parent, size, color)
   local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")

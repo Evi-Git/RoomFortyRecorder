@@ -630,7 +630,9 @@ local function openFields(data)
   local t = int(data.t, now - 30 * 86400, now + 86400)
   local b, d = int(data.b, 0, 1000000), int(data.d, 0, 1000)
   local n = int(data.n, 0, Session.MAX_ITEMS)
-  if t and b and d and n then return { b = b, d = d, t = t, n = n } end
+  -- When the first of its drops can no longer be traded, if they are from the bags.
+  local e = int(data.e, now - 30 * 86400, now + 86400)
+  if t and b and d and n then return { b = b, d = d, t = t, n = n, e = e } end
   return nil
 end
 
@@ -915,7 +917,7 @@ local function sendReply(asker)
   for _, s in ipairs(list) do
     postState({
       s = s.id, to = asker,
-      m = { b = s.b, d = s.d, t = s.t, n = s.n, q = s.open.q, by = s.open.by, h = digest(s) },
+      m = { b = s.b, d = s.d, t = s.t, n = s.n, e = s.e, q = s.open.q, by = s.open.by, h = digest(s) },
       cl = s.closed and { q = s.closed.q, by = s.closed.by } or nil,
     })
   end
@@ -1173,11 +1175,11 @@ function Loot.Open(spec)
   local s = Session.New(sid, t)
   store[sid] = s
   if spec.x then Loot.TouchTest(sid) end
-  local open = { b = spec.b or 0, d = spec.d or 0, t = t, n = #items, x = spec.x and 1 or nil }
+  local open = { b = spec.b or 0, d = spec.d or 0, t = t, n = #items, x = spec.x and 1 or nil, e = spec.e }
   local q = nextQ()
   Session.ApplyOpen(s, open, q, me)
   Session.Prune(store, t, sid)
-  postFor(s, "open" .. sid, "L_OPEN", { s = sid, b = open.b, d = open.d, t = t, n = #items, q = q })
+  postFor(s, "open" .. sid, "L_OPEN", { s = sid, b = open.b, d = open.d, t = t, n = #items, e = open.e, q = q })
   for i, item in ipairs(items) do
     q = nextQ()
     Session.ApplyItem(s, i, item.l, item.c, q, me)

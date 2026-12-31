@@ -14,5 +14,6 @@ Rolls.lua
 Popup.lua
 Council.lua
 Trades.lua
+Bags.lua
 Check.lua
 Test.lua

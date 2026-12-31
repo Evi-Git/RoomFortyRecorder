@@ -14491,7 +14491,7 @@ assert(loadfile("tools/addon/test_move_on_screen.lua"))({
 })
 
 -- 6.2b to 6.2d: each part's tests are in a file of their own.
-for _, part in ipairs({ "items", "rolls", "popup", "council", "trades", "check" }) do
+for _, part in ipairs({ "items", "rolls", "popup", "council", "trades", "bags", "check" }) do
   assert(loadfile("tools/addon/test_loot_" .. part .. ".lua"))({
     test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
     world = lootWorld, mocked = function(tests) return runMockedWoWTests(tests, true) end,
