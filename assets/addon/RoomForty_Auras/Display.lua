@@ -325,6 +325,7 @@ end
 local function run(d, wanted)
   if not wanted then
     d.pending = false
+    d.on = nil
     if d.container then d.container:SetEnabled(false) end
     return
   end
@@ -335,8 +336,14 @@ local function run(d, wanted)
     return
   end
   if d.id == "cotank" then
-    d.container:SetUnit(d.had.unit)
-    d.container:UpdateAllAuras() -- the same unit can be another player now
+    -- The same unit can be another player now, so by name; a hidden name (nil) is
+    -- never the same.
+    local on = d.on
+    if not on or not on.name or on.name ~= d.had.name or on.unit ~= d.had.unit then
+      d.container:SetUnit(d.had.unit)
+      d.container:UpdateAllAuras()
+    end
+    d.on = { unit = d.had.unit, name = d.had.name }
   end
   d.container:SetEnabled(true)
 end
