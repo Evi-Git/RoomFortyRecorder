@@ -129,7 +129,8 @@ const anchorOk = (v) =>
 const listOk = (v, min, max, ok) => Array.isArray(v) && v.length >= min && v.length <= max && Array.from(v).every(ok);
 // The separators are NSRT's and the addon's: a name with one would be read as two.
 const GLOW_NAME = /^[^\s;:,|]+$/;
-const glowName = (v) => str(v, 1, LOOK.glowName) && GLOW_NAME.test(v);
+// In UTF-8 bytes, as the addon counts it.
+const glowName = (v) => str(v, 1, LOOK.glowName) && Buffer.byteLength(v) <= LOOK.glowName && GLOW_NAME.test(v);
 
 // field -> [validator for a `set` value, message]
 const LOOK_FIELDS = {
@@ -140,7 +141,7 @@ const LOOK_FIELDS = {
   ttsText: [(v) => str(v, 1, LOOK.ttsText), MSG.ttsText],
   ttsTimer: [(v) => num(v, ...LOOK.ttsTimer), MSG.ttsTimer],
   soundName: [(v) => str(v, 1, LOOK.soundName), MSG.soundName],
-  glowUnits: [(v) => listOk(v, 1, LOOK.glowUnits, glowName), MSG.glowUnits],
+  glowUnits: [(v) => listOk(v, 1, LOOK.glowUnits, glowName) && new Set(v).size === v.length, MSG.glowUnits],
   countdown: [(v) => int(v, ...LOOK.countdown), MSG.countdown],
   itemId: [(v) => int(v, 1, 9999999), MSG.itemId],
 };
