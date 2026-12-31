@@ -5,6 +5,7 @@ import {
   responseKey,
   seasonAt,
   seasonStartAt,
+  isOldSim,
   setWant,
   simKey,
   slotGroup,
@@ -148,28 +149,70 @@ describe('loot model', () => {
 });
 
 describe('season start dates', () => {
+  const zones = [
+    'America/New_York',
+    'America/Chicago',
+    'America/Los_Angeles',
+    'Europe/Berlin',
+  ];
+
+  it("starts a picked date at that day's reset", () => {
+    zones.forEach((tz) => {
+      expect(seasonStartAt('2027-02-23', tz)).toBe(
+        Date.parse('2027-02-23T15:00:00Z'),
+      );
+    });
+  });
   it('round-trips in the guild time zone whatever the PC is set to', () => {
-    const guild = 'America/New_York';
-    const startAt = Date.parse('2027-02-16T05:00:00Z');
     const before = process.env.TZ;
-    ['America/New_York', 'America/Los_Angeles', 'Europe/Berlin'].forEach(
-      (tz) => {
-        process.env.TZ = tz;
-        const date = zonedDate(startAt, guild);
-        expect(date).toBe('2027-02-16');
-        expect(seasonStartAt(date, guild)).toBe(startAt);
-      },
-    );
+    zones.forEach((pc) => {
+      process.env.TZ = pc;
+      [...zones, 'Australia/Sydney', 'Pacific/Auckland'].forEach((guild) => {
+        const startAt = seasonStartAt('2027-02-23', guild);
+        expect(zonedDate(startAt, guild)).toBe('2027-02-23');
+        expect(seasonStartAt('2027-02-23', guild, startAt)).toBe(startAt);
+      });
+    });
     process.env.TZ = before;
   });
-  it('keeps a start whose date was not changed', () => {
-    const startAt = Date.parse('2027-02-16T15:00:00Z');
-    expect(seasonStartAt('2027-02-16', 'America/New_York', startAt)).toBe(
-      startAt,
-    );
-    expect(seasonStartAt('2027-02-23', 'America/New_York', startAt)).toBe(
-      Date.parse('2027-02-23T05:00:00Z'),
-    );
-    expect(seasonStartAt('nope', 'America/New_York', startAt)).toBeNaN();
+  it('keeps a started season whose date was not changed', () => {
+    const startAt = Date.parse('2027-02-16T05:00:00Z');
+    const now = Date.parse('2027-03-01T00:00:00Z');
+    const save = (date: string) =>
+      seasonStartAt(date, 'America/New_York', startAt, now);
+    expect(save('2027-02-16')).toBe(startAt);
+    expect(save('2027-02-23')).toBe(Date.parse('2027-02-23T15:00:00Z'));
+    expect(save('nope')).toBeNaN();
+  });
+  it('moves a season that has not started to the reset when saved', () => {
+    const midnight = Date.parse('2027-02-23T05:00:00Z');
+    expect(
+      seasonStartAt(
+        '2027-02-23',
+        'America/New_York',
+        midnight,
+        Date.parse('2026-12-30T00:00:00Z'),
+      ),
+    ).toBe(Date.parse('2027-02-23T15:00:00Z'));
+  });
+});
+
+describe('a sim of an earlier season', () => {
+  const settings = {
+    seasons: {
+      s1: { label: 'S1', startAt: 100, raids: [] },
+      s2: { label: 'S2', startAt: 200, raids: [] },
+    },
+  };
+  it('is one that ran before the current season began', () => {
+    expect(isOldSim(settings, 150, 300)).toBe(true);
+    expect(isOldSim(settings, 200, 300)).toBe(false);
+  });
+  it('is not one from a later season than the current one', () => {
+    expect(isOldSim(settings, 250, 150)).toBe(false);
+  });
+  it('counts as current when no season is found', () => {
+    expect(isOldSim(settings, 50, 300)).toBe(false);
+    expect(isOldSim({ seasons: {} }, 150, 300)).toBe(false);
   });
 });

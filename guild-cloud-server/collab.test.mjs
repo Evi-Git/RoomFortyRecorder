@@ -339,18 +339,34 @@ test('persistence: flush, restart, same data and version; writes are debounced',
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 3);
 });
 
-test('writes are debounced to one a second per doc', async () => {
+test('writes are debounced to one a second per doc', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const storage = tmp();
-  const { collab } = makeCollab(storage);
+  let clock = 1_000_000;
+  const { collab } = makeCollab(storage, { now: () => clock });
   const file = path.join(storage, 'docs', 'plan', 'p.json');
+  // Every save starts by making the doc's folder.
+  const mkdir = t.mock.method(fs.promises, 'mkdir');
+  const saves = () => mkdir.mock.calls.filter((c) => c.arguments[0] === path.dirname(file)).length;
+  const pass = async (ms) => {
+    clock += ms;
+    t.mock.timers.tick(ms);
+    await new Promise(setImmediate);
+  };
+  const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8')).version;
+
   await post(collab, 'evi', 'p', [{ op: 'inc', path: ['n'], by: 1 }]);
-  await sleep(60);
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 1);
+  await pass(1);
+  assert.equal(saves(), 1); // the first one right away
+  await collab.flush(); // nothing new: waits for that write
+  assert.equal(onDisk(), 1);
   for (let i = 0; i < 5; i += 1) await post(collab, 'evi', 'p', [{ op: 'inc', path: ['n'], by: 1 }]);
-  await sleep(100);
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 1); // waiting out the gap
-  await sleep(1100);
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 6);
+  await pass(999);
+  assert.equal(saves(), 1); // waiting out the gap
+  await pass(1);
+  assert.equal(saves(), 2);
+  await collab.flush();
+  assert.equal(onDisk(), 6);
   await collab.close();
 });
 
@@ -377,9 +393,13 @@ test('too many open docs: clean ones make room, busy ones cannot be evicted (503
     release = r;
   });
   const { collab } = makeCollab(tmp(), { maxLoaded: 1 });
-  collab.registerDocType('slow', { view: () => true, authorize: async () => (await gate, true), initial: () => ({}) });
+  let entered;
+  const inside = new Promise((r) => {
+    entered = r;
+  });
+  collab.registerDocType('slow', { view: () => true, authorize: async () => (entered(), await gate, true), initial: () => ({}) });
   const slow = call(collab, 'evi', 'POST', ['slow', 'a', 'ops'], { body: { opId: 'o1', ops: [{ op: 'inc', path: ['n'], by: 1 }] } });
-  await sleep(50);
+  await inside; // `a` is loaded and busy
   const refused = await post(collab, 'evi', 'b', [{ op: 'inc', path: ['n'], by: 1 }]);
   assert.equal(refused.status, 503);
   release();

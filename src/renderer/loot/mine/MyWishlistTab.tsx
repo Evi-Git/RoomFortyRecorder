@@ -4,7 +4,8 @@
 // filter, rank buttons, note, cross off (with armory/ledger Obtained
 // proposals), want-in per boss, sim gain chips (ST default, target switcher
 // showing only existing buckets), "M+ covers it", "Other / tier" group, sim
-// import box, sim age + re-sim hint, and my ledger rows.
+// import box, sim age + re-sim hint, "Not in this season" (old ranks), and my
+// ledger rows. A sim from an earlier season is shown and marked, not used.
 import React from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
@@ -27,12 +28,15 @@ import {
   CONTENT_LABEL,
   CONTENTS,
   EMPTY_WISH_CHAR,
+  isOldSim,
   KIND_LABEL,
+  LOOT_LIMITS,
   LedgerRow,
   LootContent,
   LootTableItem,
   markGot,
   rankItem,
+  seasonAt,
   setWant,
   simKey,
   SimRecord,
@@ -45,15 +49,19 @@ import { useViewerKey, useWishlistDoc } from '../useLoot';
 import {
   availableTargets,
   canSpecUseItem,
+  clearWishOps,
   findMplusCover,
   formatSimAge,
   isResimSuggested,
   normalizeBlizzardSlot,
+  oldWishIds,
+  seasonItemIds,
   SLOT_LABEL,
   SLOT_ORDER,
   unmappedSimItems,
 } from './derive';
 import SyncLine from '../SyncLine';
+import OldRanks from './OldRanks';
 import SimImportBox from './SimImportBox';
 import WishlistItemRow from './WishlistItemRow';
 
@@ -85,6 +93,12 @@ const MyWishlistTab = () => {
     Record<string, Record<string, SimRecord>>
   >({});
   const [simsError, setSimsError] = React.useState<string | null>(null);
+  const [simsLoaded, setSimsLoaded] = React.useState(false);
+  // The last "Clear old ranks", while it can still be undone.
+  const [cleared, setCleared] = React.useState<{
+    cid: string;
+    count: number;
+  } | null>(null);
   const [ledgerRows, setLedgerRows] = React.useState<LedgerRow[]>([]);
   const [deletingSim, setDeletingSim] = React.useState(false);
   const [confirmDeleteSimKey, setConfirmDeleteSimKey] = React.useState<
@@ -103,6 +117,8 @@ const MyWishlistTab = () => {
     setRowsFor(viewer);
     setSimsByCid({});
     setSimsError(null);
+    setSimsLoaded(false);
+    setCleared(null);
     setLedgerRows([]);
   }
 
@@ -122,6 +138,7 @@ const MyWishlistTab = () => {
         }
         setSimsByCid(res.data.sims ?? {});
         setSimsError(null);
+        setSimsLoaded(true);
       })
       .catch(() => {});
   }, []);
@@ -176,10 +193,16 @@ const MyWishlistTab = () => {
     : (enabledContents[0] ?? 'raid-myth');
 
   const charSims = activeCid ? simsByCid[activeCid] : undefined;
-  const existingTargets = React.useMemo(
-    () => availableTargets(charSims, activeContent, activeSpec),
-    [charSims, activeContent, activeSpec],
+  const isOld = (sim: SimRecord) =>
+    isOldSim(settings.data, sim.simmedAt, nowMs);
+  const currentSims = Object.fromEntries(
+    Object.entries(charSims ?? {}).filter(([, sim]) => !isOld(sim)),
   );
+  // A new sim wins over an old one: old target counts only show on their own.
+  const newTargets = availableTargets(currentSims, activeContent, activeSpec);
+  const existingTargets = newTargets.length
+    ? newTargets
+    : availableTargets(charSims, activeContent, activeSpec);
   const activeTargets: SimTargets = existingTargets.includes(targets)
     ? targets
     : existingTargets.includes('st')
@@ -197,20 +220,22 @@ const MyWishlistTab = () => {
         ]
       : undefined;
 
+  const activeOld = activeSim !== undefined && isOld(activeSim);
+  const usableSim = activeOld ? undefined : activeSim;
+
   // M+ sim for "M+ covers it" comparison (same spec/targets, falling back to ST).
-  const mplusSim: SimRecord | undefined =
-    charSims && activeSpec
-      ? (charSims[
-          simKey({
-            content: 'mplus',
-            specId: activeSpec,
-            targets: activeTargets,
-          })
-        ] ??
-        charSims[
-          simKey({ content: 'mplus', specId: activeSpec, targets: 'st' })
-        ])
-      : undefined;
+  const mplusSim: SimRecord | undefined = activeSpec
+    ? (currentSims[
+        simKey({
+          content: 'mplus',
+          specId: activeSpec,
+          targets: activeTargets,
+        })
+      ] ??
+      currentSims[
+        simKey({ content: 'mplus', specId: activeSpec, targets: 'st' })
+      ])
+    : undefined;
 
   // Match armory report for re-sim hint and "Equipped" obtained proposals.
   const reportChar = React.useMemo(() => {
@@ -243,25 +268,64 @@ const MyWishlistTab = () => {
   const wishlistReady = wishlist.status === 'ready';
 
   const resimHint = isResimSuggested(
-    activeSim?.charIlvl ?? null,
+    usableSim?.charIlvl ?? null,
     reportChar?.ilvl ?? null,
   );
   const staleSim =
     activeSim !== undefined && nowMs - activeSim.simmedAt > 14 * 86400000;
 
+  // Without a configured season nothing is old.
+  const season =
+    settings.status === 'ready' ? seasonAt(settings.data, nowMs) : null;
+  const tableIds = season ? seasonItemIds(table, season) : null;
+  const oldIds =
+    season && tableIds && simsLoaded && !simsError && wishlistReady
+      ? oldWishIds(
+          wishChar,
+          tableIds,
+          Object.values(currentSims),
+          season.startAt,
+          Object.values(charSims ?? {}),
+          table.table?.raids.map((raid) => raid.id) ?? [],
+        )
+      : [];
+  // Old entries are part of the 80 that a refused rank ran into.
+  const oldFillLimit =
+    wishlist.refusal?.startsWith(`At most ${LOOT_LIMITS.itemsPerChar} items`) &&
+    (['items', 'got'] as const).some(
+      (part) =>
+        Object.keys(wishChar[part]).length >= LOOT_LIMITS.itemsPerChar &&
+        oldIds.some((id) => wishChar[part][String(id)] !== undefined),
+    );
+
   const activeCharSpec = activeChar?.spec ?? 0;
+
+  /** Any further change ends the offer to undo the last clear. */
+  const send = React.useCallback<typeof wishlist.send>(
+    (ops) => {
+      setCleared(null);
+      wishlist.send(ops);
+    },
+    [wishlist],
+  );
+
+  const handleClearOld = () => {
+    if (!activeCid || !oldIds.length) return;
+    send(clearWishOps(wishChar, activeCid, oldIds));
+    setCleared({ cid: activeCid, count: oldIds.length });
+  };
 
   const handleRank = React.useCallback(
     (itemId: number, rank: WishRank | null) => {
       if (!activeCid || !wishlistReady) return;
       if (rank === null) {
-        wishlist.send(unrankItem(activeCid, itemId));
+        send(unrankItem(activeCid, itemId));
         return;
       }
       const prev = wishChar.items[String(itemId)];
       const isOffSpec =
         activeCharSpec > 0 && activeSpec > 0 && activeSpec !== activeCharSpec;
-      wishlist.send(
+      send(
         rankItem(wishlist.data, activeCid, itemId, {
           rank,
           note: prev?.note ?? '',
@@ -276,36 +340,41 @@ const MyWishlistTab = () => {
       activeSpec,
       wishChar.items,
       wishlist,
+      send,
       wishlistReady,
     ],
   );
 
-  const handleNote = (itemId: number, note: string) => {
-    if (!activeCid || !wishlistReady) return;
-    const prev = wishChar.items[String(itemId)];
-    if (!prev) return;
-    wishlist.send(
-      rankItem(wishlist.data, activeCid, itemId, {
-        ...prev,
-        note,
-      }),
-    );
-  };
+  const handleNote = React.useCallback(
+    (itemId: number, note: string) => {
+      if (!activeCid || !wishlistReady) return;
+      const prev = wishChar.items[String(itemId)];
+      if (!prev) return;
+      send(
+        rankItem(wishlist.data, activeCid, itemId, {
+          ...prev,
+          note,
+          at: Date.now(),
+        }),
+      );
+    },
+    [activeCid, wishChar.items, wishlist, send, wishlistReady],
+  );
 
   const handleToggleGot = React.useCallback(
     (itemId: number) => {
       if (!activeCid || !wishlistReady) return;
       const isGot = wishChar.got[String(itemId)] !== undefined;
-      wishlist.send(
+      send(
         markGot(wishlist.data, activeCid, itemId, isGot ? null : Date.now()),
       );
     },
-    [activeCid, wishChar.got, wishlist, wishlistReady],
+    [activeCid, wishChar.got, wishlist, send, wishlistReady],
   );
 
   const handleWant = (journalEncounterId: number, next: WantMode) => {
     if (!activeCid || !wishlistReady) return;
-    wishlist.send(setWant(wishlist.data, activeCid, journalEncounterId, next));
+    send(setWant(wishlist.data, activeCid, journalEncounterId, next));
   };
 
   const handleDeleteSim = async () => {
@@ -321,10 +390,7 @@ const MyWishlistTab = () => {
     loadSims();
   };
 
-  const unmapped = React.useMemo(
-    () => unmappedSimItems(activeSim, table.table),
-    [activeSim, table.table],
-  );
+  const unmapped = unmappedSimItems(usableSim, table.table);
 
   // Build By-slot grouping across all raids in the loot table.
   const bySlot = React.useMemo(() => {
@@ -422,7 +488,10 @@ const MyWishlistTab = () => {
           role="alert"
           className="flex items-center justify-between gap-2 rounded-md border border-error-border bg-panel px-3 py-2 text-xs"
         >
-          <span className="text-error-text">{wishlist.refusal}</span>
+          <span className="text-error-text">
+            {wishlist.refusal}
+            {oldFillLimit ? '. Clearing old ranks frees space.' : ''}
+          </span>
           <Button variant="ghost" size="xs" onClick={wishlist.clearRefusal}>
             Dismiss
           </Button>
@@ -542,8 +611,13 @@ const MyWishlistTab = () => {
               {CONTENT_LABEL[activeSim.content]} (
               {TARGETS_LABEL[activeSim.targets]})
             </span>
-            <span className={staleSim ? 'text-brand' : 'text-foreground'}>
+            <span
+              className={
+                staleSim || activeOld ? 'text-brand' : 'text-foreground'
+              }
+            >
               Simmed {formatSimAge(activeSim.simmedAt, nowMs)}
+              {activeOld ? ', from last season, sim again' : ''}
             </span>
             {activeSim.charIlvl !== null && (
               <span className="text-foreground">
@@ -707,7 +781,7 @@ const MyWishlistTab = () => {
                         const simItem = activeSim?.items[String(it.id)];
                         const cover = findMplusCover(
                           it.slot,
-                          simItem,
+                          usableSim?.items[String(it.id)],
                           mplusSim,
                           activeContent,
                         );
@@ -751,7 +825,7 @@ const MyWishlistTab = () => {
                   const simItem = activeSim?.items[String(item.id)];
                   const cover = findMplusCover(
                     item.slot,
-                    simItem,
+                    usableSim?.items[String(item.id)],
                     mplusSim,
                     activeContent,
                   );
@@ -818,6 +892,34 @@ const MyWishlistTab = () => {
           </div>
         </section>
       )}
+
+      {cleared && cleared.cid === activeCid && !wishlist.refusal && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-lg border border-panel-line bg-panel-deep px-4 py-2 text-xs"
+        >
+          <span className="text-foreground">
+            Cleared {cleared.count} old item{cleared.count === 1 ? '' : 's'}.
+          </span>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              wishlist.undo();
+              setCleared(null);
+            }}
+          >
+            Undo
+          </Button>
+        </div>
+      )}
+
+      <OldRanks
+        key={activeCid}
+        ids={oldIds}
+        wish={wishChar}
+        onClear={handleClearOld}
+      />
 
       {/* My ledger rows for this character */}
       <section className="surface-card overflow-hidden">

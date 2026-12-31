@@ -37,12 +37,15 @@ export const deriveMyLoot = ({
   simsByCid,
   table,
   nextDifficultyId,
+  isOld = () => false,
 }: {
   cids: readonly string[];
   team: RosterData;
   simsByCid: Record<string, Record<string, SimRecord>>;
   table: LootTable | null;
   nextDifficultyId: number | null;
+  /** A sim from an earlier season: its age still shows, its gains don't. */
+  isOld?: (simmedAt: number) => boolean;
 }): MyLootSummary => {
   const cid = cids[0] ?? null;
   const char = cid ? team.chars[cid] : undefined;
@@ -68,9 +71,8 @@ export const deriveMyLoot = ({
 
   const pickSim = (content: LootContent): SimRecord | null => {
     if (!charSims || !char?.spec) return null;
-    return (
-      charSims[simKey({ content, specId: char.spec, targets: 'st' })] ?? null
-    );
+    const sim = charSims[simKey({ content, specId: char.spec, targets: 'st' })];
+    return sim && !isOld(sim.simmedAt) ? sim : null;
   };
 
   let chosenContent: LootContent = preferredContent;

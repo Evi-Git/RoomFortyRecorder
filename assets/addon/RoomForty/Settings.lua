@@ -40,18 +40,27 @@ local function plural(n, word)
 end
 
 -- ---- What the buttons on top of a page do ----------------------------------
---   closes   this window makes room for the one it opens, which none does in a fight
+--   closes   asked after `run`: did a window open, that this one should make room for?
+--            Never in a fight.
+
+local function isOpen(name)
+  return function()
+    local frame = _G[name]
+    return frame ~= nil and frame:IsShown()
+  end
+end
 
 Settings.ACTIONS = {
-  timeline = { label = "Open the timeline", width = 140, closes = true, run = function() RF.FireCallback("OPEN_TIMELINE", "") end },
-  timelineTest = { label = "Try it on a made-up fight", width = 176, closes = true, run = function() RF.FireCallback("OPEN_TIMELINE", "test") end },
+  timeline = { label = "Open the timeline", width = 140, closes = isOpen("RoomFortyTimelineFrame"), run = function() RF.FireCallback("OPEN_TIMELINE", "") end },
+  timelineTest = { label = "Try it on a made-up fight", width = 176, closes = isOpen("RoomFortyTimelineFrame"), run = function() RF.FireCallback("OPEN_TIMELINE", "test") end },
   test = { label = liveTestLabel, width = 108, tip = "30 seconds of reminders and voice, as in a fight. Escape stops it too.", run = function() RF.FireCallback("RUN_LIVE_TEST") end },
   version = { label = "Version check", width = 120, tip = "Who has the addon, which version, the plan and loot.", run = function()
     if RF.ReadyCheck then RF.ReadyCheck.RunVersionCheck() end
   end },
-  lootTest = { label = "See it with made-up loot", width = 170, closes = true, module = "Loot", run = function() RF.FireCallback("LOOT_CMD", "test") end },
-  lootTrades = { label = "Items to hand over", width = 140, closes = true, module = "Loot", run = function() RF.FireCallback("LOOT_CMD", "trades") end },
-  lootBags = { label = "Loot in your bags", width = 130, closes = true, module = "Loot", tip = "Drops you can still trade: ask the raid who wants them. For the loot council, with lead or assist.",
+  lootTest = { label = "See it with made-up loot", width = 170, module = "Loot",
+    closes = function() return not RF.EncounterInProgress() end, run = function() RF.FireCallback("LOOT_CMD", "test") end },
+  lootTrades = { label = "Items to hand over", width = 140, closes = isOpen("RoomFortyTradesFrame"), module = "Loot", run = function() RF.FireCallback("LOOT_CMD", "trades") end },
+  lootBags = { label = "Loot in your bags", width = 130, closes = isOpen("RoomFortyBagsFrame"), module = "Loot", tip = "Drops you can still trade: ask the raid who wants them. For the loot council, with lead or assist.",
     enabled = function() return RF.Loot ~= nil and RF.Loot.IsEnabled() and RF.Loot.AmLead() end, run = function() RF.FireCallback("LOOT_CMD", "bags") end },
   push = { label = "Send the plan now", width = 140, tip = "Raid leader or assistant only.", enabled = function() return RF.IsOfficer() end, run = function() RF.FireCallback("PUSH_LIVE_PLAN") end },
   paste = { label = "Paste a note", width = 108, tip = "For yourself, or to share with the raid.", run = function() RF.FireCallback("OPEN_PASTE_DIALOG") end },
@@ -69,10 +78,10 @@ local function actionButton(parent, id)
     fontSize = 14,
     tooltip = action.tip,
     onClick = function()
+      action.run()
       -- Two windows on top of each other are hard to read.
       local fighting = type(InCombatLockdown) == "function" and InCombatLockdown()
-      if action.closes and not fighting then ui.frame:Hide() end
-      action.run()
+      if action.closes and not fighting and action.closes() then ui.frame:Hide() end
       Settings.Refresh()
     end,
   })
@@ -982,6 +991,15 @@ end
 
 -- ---- Window ----------------------------------------------------------------
 
+-- Lead or assist can change while the page is open. The loot council says so with
+-- LOOT_CHANGED on every change of the group.
+local rosterWatch = {}
+
+local function repaintBags()
+  local btn = ui.actionButtons.lootBags
+  if btn and btn:IsShown() then paintAction(btn, "lootBags") end
+end
+
 local function ensureWindow()
   if ui.frame or not RF.IsWoW then
     return
@@ -998,6 +1016,8 @@ local function ensureWindow()
   })
   ui.frame = f
   f.rowPool, f.actions, f.content = ui.rowPool, ui.actionButtons, ui.content
+  f:HookScript("OnShow", function() RF.RegisterCallback("LOOT_CHANGED", rosterWatch, repaintBags) end)
+  f:HookScript("OnHide", function() RF.UnregisterCallback("LOOT_CHANGED", rosterWatch) end)
 
   f.accentDot:Hide()
   f.logo = f.header:CreateTexture(nil, "OVERLAY")
