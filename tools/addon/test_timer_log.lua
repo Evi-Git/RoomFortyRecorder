@@ -1,5 +1,5 @@
 -- [RoomForty_Timers] Collect and learn: the recorder, the learned lengths and phase
--- starts. Loaded by the last lines of test_lua.lua; each test is a whole game
+-- starts. Loaded by test_lua.lua; each test is a whole game
 -- (`fightGame`) with Blizzard's timeline faked. No real boss data.
 
 local h = ...

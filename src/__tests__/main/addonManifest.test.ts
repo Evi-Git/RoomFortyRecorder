@@ -1,14 +1,18 @@
 /**
  * [RoomFortyRecorder] Wave 6.1a: integrity & Midnight 12.1.7 hygiene tests for
- * bundled WoW addon sources under `assets/addon/` and `assets/addon/manifest.json`.
+ * bundled WoW addon sources under `assets/addon/`, and the manifest generator.
+ * The committed manifest.json is only fresh after a release PR, so it is not
+ * read here.
  */
+import { spawnSync } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const ADDON_ROOT = path.join(REPO_ROOT, 'assets', 'addon');
-const MANIFEST_PATH = path.join(ADDON_ROOT, 'manifest.json');
+const BUILD_MANIFEST = path.join('tools', 'addon', 'build-manifest.mjs');
 
 const sha256Hex = (buf: Buffer): string =>
   crypto.createHash('sha256').update(buf).digest('hex');
@@ -39,28 +43,65 @@ type Manifest = {
 };
 
 describe('Bundled WoW Addon Manifest & 12.1.7 Hygiene', () => {
-  const manifest = JSON.parse(
-    fs.readFileSync(MANIFEST_PATH, 'utf8'),
-  ) as Manifest;
+  const diskFiles = walkAddonFiles(ADDON_ROOT);
 
-  it('has valid version, Midnight 12.1.7 interfaceVersion, and exact SHA-256 hashes for every file', () => {
+  // A copy of the generator and the addon, so nothing in the repo is written.
+  let copy: string;
+  const copyPath = (rel: string) => path.join(copy, rel);
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [copyPath(BUILD_MANIFEST), ...args], {
+      encoding: 'utf8',
+    });
+
+  beforeAll(() => {
+    copy = fs.mkdtempSync(path.join(os.tmpdir(), 'addon-manifest-'));
+    fs.mkdirSync(path.dirname(copyPath(BUILD_MANIFEST)), { recursive: true });
+    fs.copyFileSync(
+      path.join(REPO_ROOT, BUILD_MANIFEST),
+      copyPath(BUILD_MANIFEST),
+    );
+    fs.cpSync(ADDON_ROOT, copyPath('assets/addon'), { recursive: true });
+  });
+
+  afterAll(() => fs.rmSync(copy, { recursive: true, force: true }));
+
+  it('build-manifest.mjs writes the version, Interface 120107 and every file hash', () => {
+    expect(run().status).toBe(0);
+    const manifest = JSON.parse(
+      fs.readFileSync(copyPath('assets/addon/manifest.json'), 'utf8'),
+    ) as Manifest;
+
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(manifest.interfaceVersion).toBe('120107');
-
-    const diskFiles = walkAddonFiles(ADDON_ROOT);
-    const manifestFiles = Object.keys(manifest.files).sort();
-    expect(manifestFiles).toEqual(diskFiles);
-
+    expect(Object.keys(manifest.files).sort()).toEqual(diskFiles);
     for (const rel of diskFiles) {
       const actual = sha256Hex(fs.readFileSync(path.join(ADDON_ROOT, rel)));
       expect(manifest.files[rel]).toBe(actual);
     }
   });
 
-  it('lists every .lua file referenced by each .toc and declares Interface 120107', () => {
-    const tocFiles = Object.keys(manifest.files).filter((f) =>
-      f.endsWith('.toc'),
+  it('--check-versions accepts a stale manifest but not two versions', () => {
+    const manifest = copyPath('assets/addon/manifest.json');
+    const init = copyPath('assets/addon/RoomForty/Init.lua');
+    const original = fs.readFileSync(init, 'utf8');
+    fs.writeFileSync(manifest, 'stale');
+
+    expect(run('--check-versions').status).toBe(0);
+    expect(fs.readFileSync(manifest, 'utf8')).toBe('stale');
+    expect(run('--check').status).toBe(1);
+
+    fs.writeFileSync(
+      init,
+      original.replace(/RF\.VERSION = "[^"]+"/, 'RF.VERSION = "9.9.9"'),
     );
+    const bad = run('--check-versions');
+    fs.writeFileSync(init, original);
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain('RoomForty/Init.lua has version 9.9.9');
+  });
+
+  it('lists every .lua file referenced by each .toc and declares Interface 120107', () => {
+    const tocFiles = diskFiles.filter((f) => f.endsWith('.toc'));
     expect(tocFiles).toEqual([
       'RoomForty/RoomForty.toc',
       'RoomForty_Loot/RoomForty_Loot.toc',
@@ -82,16 +123,14 @@ describe('Bundled WoW Addon Manifest & 12.1.7 Hygiene', () => {
 
       for (const file of listed) {
         const relPath = `${tocDir}/${file}`;
-        expect(Object.hasOwn(manifest.files, relPath)).toBe(true);
+        expect(diskFiles).toContain(relPath);
         expect(fs.existsSync(path.join(ADDON_ROOT, relPath))).toBe(true);
       }
     }
   });
 
   it('never calls Midnight 12.1 removed WoW globals or Lua 5.2+ constructs', () => {
-    const luaFiles = Object.keys(manifest.files).filter((f) =>
-      f.endsWith('.lua'),
-    );
+    const luaFiles = diskFiles.filter((f) => f.endsWith('.lua'));
     expect(luaFiles.length).toBeGreaterThanOrEqual(14);
 
     // Strip line comments so documentation mentions don't trip the guard.
