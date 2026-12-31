@@ -11,6 +11,7 @@ type Request = Record<string, unknown> & { action: string };
 const ROOT = path.resolve(__dirname, '../../../..');
 let can = { planView: true, planEditAll: true };
 let oldServer = false;
+let listed: unknown[] = [];
 let docs: Record<string, { version: number; data: unknown }> = {};
 const sent: unknown[][] = [];
 const got: Request[] = [];
@@ -65,7 +66,7 @@ window.electron = {
           },
         };
       if (req.action === 'auraList')
-        return oldServer ? gone : { ok: true, data: { docs: [] } };
+        return oldServer ? gone : { ok: true, data: { docs: listed } };
       if (req.action === 'planDebuffs') {
         const debuffs =
           req.difficultyId === 16
@@ -375,6 +376,15 @@ test('an older server says it needs the update and no document is opened', async
   );
 });
 
+test("a list the server can't read is said out loud", async () => {
+  listed = [{ id: '3182', broken: true }];
+  await open();
+  expect(screen.getByRole('alert').textContent).toMatch(
+    /can't read the sounds of Fixture Boss\./,
+  );
+  listed = [];
+});
+
 test("another officer's change shows up", async () => {
   stored();
   await open();
@@ -403,12 +413,13 @@ test('every sound the page offers is in the pack', () => {
   const pack = path.join(ROOT, 'assets/addon-sounds/RoomForty_Sounds');
   const toolkit = model
     .soundNames({})
-    .filter((n: string) => n !== 'Raid Warning');
+    .filter((n: string) => !['Raid Warning', 'Ready Check'].includes(n));
   expect(toolkit).toContain(model.DEFAULT_SOUND);
   toolkit.forEach((name: string) => {
     expect(fs.existsSync(path.join(pack, model.soundFile(name)))).toBe(true);
   });
-  expect(model.ruleWarnings({ ...RULE, sound: 'Ready Check' })).toHaveLength(1);
+  expect(model.ruleWarnings({ ...RULE, sound: 'Ready Check' })).toHaveLength(0);
+  expect(model.ruleWarnings({ ...RULE, sound: 'Alarm Clock' })).toHaveLength(1);
   expect(model.ruleWarnings({ ...RULE, sound: 'Raid Warning' })).toHaveLength(
     0,
   );

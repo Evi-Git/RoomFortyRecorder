@@ -67,7 +67,9 @@ export const getDebuffs = (encounterId: number, difficultyId: number) =>
 
 /** The aura sound docs that exist; an older server answers 404. */
 export const listAuraDocs = () =>
-  call<{ docs: { id: string; rules: number }[] }>({ action: 'auraList' });
+  call<{ docs: { id: string; rules?: number; broken?: boolean }[] }>({
+    action: 'auraList',
+  });
 
 /** An item from the server's cache (`POST /plans/items`). */
 export type PlanItemInfo = {

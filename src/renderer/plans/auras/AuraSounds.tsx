@@ -36,7 +36,7 @@ const OLD =
 type Listed =
   | { status: 'loading' }
   | { status: 'old' }
-  | { status: 'ready'; counts: Map<string, number> };
+  | { status: 'ready'; counts: Map<string, number>; broken: string[] };
 
 const AuraSounds = ({
   bosses,
@@ -63,7 +63,12 @@ const AuraSounds = ({
       else
         setListed({
           status: 'ready',
-          counts: new Map(r.ok ? r.data.docs.map((d) => [d.id, d.rules]) : []),
+          counts: new Map(
+            r.ok ? r.data.docs.map((d) => [d.id, d.rules ?? 0]) : [],
+          ),
+          broken: r.ok
+            ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
+            : [],
         });
     });
     return () => {
@@ -130,9 +135,21 @@ const AuraSounds = ({
   };
   const list = sortedRules(rules);
   const everyBoss = listed.counts.get(ALWAYS);
+  const broken = listed.broken.map((id) =>
+    id === ALWAYS
+      ? 'Every boss'
+      : (names.find(([n]) => String(n) === id)?.[1] ?? `Boss ${id}`),
+  );
 
   return (
     <div className="flex flex-col gap-3" data-testid="aura-sounds">
+      {broken.length > 0 && (
+        <p role="alert" className="text-sm text-warning">
+          The guild server can&apos;t read the sounds of {broken.join(', ')}.
+          Until that is fixed, nobody&apos;s addon gets new plans or loot. Its
+          log says which file.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <select
           aria-label="Boss"

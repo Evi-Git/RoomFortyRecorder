@@ -47,13 +47,16 @@ export const ON_LABEL: Record<string, string> = {
   fade: 'When it ends',
 };
 
+/** The game's own sounds that work for an aura, as in the addon's Rules.lua. */
+const GAME_SOUNDS = ['Raid Warning', 'Ready Check'];
+
 /** What may not work as people think (docs/AuraRules.md). */
 export const ruleWarnings = (rule: AuraRule): string[] => {
   const out: string[] = [];
-  // The game's aura sounds take a file: of its own sounds only Raid Warning
-  // has one, and an unknown name plays the raider's warning sound.
+  // The game's aura sounds take a file. Only two of its own have a known one
+  // (docs/AddonSync.md); another name plays the raider's warning sound.
   if (!soundFile(rule.sound) && BUILTIN_SOUNDS.includes(rule.sound)) {
-    if (rule.sound !== 'Raid Warning')
+    if (!GAME_SOUNDS.includes(rule.sound))
       out.push(
         "The game can't use this sound here: raiders hear their warning sound.",
       );
@@ -91,13 +94,12 @@ const FILES = new Map<string, string>([
 export const soundFile = (name: string) => FILES.get(plain(name)) ?? null;
 
 export const soundNames = (rules: AuraData['rules']): string[] => {
-  // Of the game's own sounds only Raid Warning works here (ruleWarnings).
-  const known = new Set(['Raid Warning', ...TOOLKIT_SOUNDS, ...VOICE_SOUNDS]);
+  const known = new Set([...GAME_SOUNDS, ...TOOLKIT_SOUNDS, ...VOICE_SOUNDS]);
   const own = Object.values(rules)
     .map((r) => r.sound)
     .filter((n) => !known.has(n));
   return [
-    'Raid Warning',
+    ...GAME_SOUNDS,
     ...TOOLKIT_SOUNDS,
     ...VOICE_SOUNDS,
     ...[...new Set(own)].sort((a, b) => a.localeCompare(b)),
