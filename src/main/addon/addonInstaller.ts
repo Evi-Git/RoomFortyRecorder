@@ -398,8 +398,9 @@ export const installBundledAddons = async (
   ) {
     await atomicWriteFile(manifestDst, `${JSON.stringify(bundled, null, 2)}\n`);
   }
-  // Also one left by an earlier try: everything is in place now.
-  await fs.promises.rm(marker, { force: true });
+  // Also one left by an earlier try: everything is in place now. When Windows
+  // keeps refusing, the install still counts, and the next one removes it.
+  await retryOperation(() => fs.promises.rm(marker, { force: true }));
 
   const prevFiles = prevInstalled?.files ?? {};
   const newKeys = Object.keys(bundled.files);
@@ -665,14 +666,10 @@ export const inspectManagedAddons = async (
 
   if (bundled) {
     const grouped = groupManifestFilesByAddon(bundled.files);
-    // A newer install is checked against its own manifest. When only the
-    // `.toc` is newer (a build copied in by hand) there is nothing to check by.
-    const installedSemver = semver.valid(installed?.version);
+    // A newer install is checked against its own manifest. When the `.toc` is
+    // newer still (a build copied in by hand) there is nothing to check by.
     const ownFiles =
-      newer &&
-      installed &&
-      installedSemver &&
-      semver.gt(installedSemver, bundled.version)
+      newer && installed?.version === newer.version
         ? groupManifestFilesByAddon(installed.files)
         : null;
     const ids = new Set([...grouped.keys(), ...(ownFiles?.keys() ?? [])]);

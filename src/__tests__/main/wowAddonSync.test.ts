@@ -2875,6 +2875,55 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(res.addonUpToDate).toBe(false);
   });
 
+  test('a build copied in by hand over a newer install is no damage', async () => {
+    const sync = WowAddonSync.getInstance();
+    mockSignInState = 'signedOut';
+    await writeAddonFiles('0.3.0', twoFileAddon('0.3.0', '3'));
+    await sync.installAddons(false);
+    await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '2'));
+    for (const [rel, content] of Object.entries(twoFileAddon('0.4.0', '4'))) {
+      await fs.promises.writeFile(path.join(addonsDir, rel), content);
+    }
+
+    const res = await sync.refreshEnvironment();
+    expect(res.addons.find((a) => a.id === 'RoomForty')).toMatchObject({
+      state: 'installed',
+      installedVersion: '0.4.0',
+    });
+  });
+
+  test('a finished install counts when Windows keeps its marker', async () => {
+    const sync = WowAddonSync.getInstance();
+    mockSignInState = 'signedOut';
+    await writeAddonFiles('0.2.0', twoFileAddon('0.2.0', '1'));
+    await sync.installAddons(false);
+    await writeAddonFiles('0.3.0', {
+      ...twoFileAddon('0.3.0', '3'),
+      'RoomForty_New/N.lua': 'n3',
+    });
+    const real = fs.promises.rm;
+    const spy = jest
+      .spyOn(fs.promises, 'rm')
+      .mockImplementation(async (target, options) => {
+        if (target === marker()) throw new Error('EPERM');
+        return real(target, options);
+      });
+    try {
+      const res = await sync.installAddons(false);
+      expect(res.installedVersion).toBe('0.3.0');
+      expect(res.addonNotice).toMatchObject({
+        from: '0.2.0',
+        to: '0.3.0',
+        needsGameRestart: true,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.existsSync(marker())).toBe(true);
+    await sync.installAddons(false);
+    expect(fs.existsSync(marker())).toBe(false);
+  }, 20000);
+
   test('uninstall removes what a half-finished install left', async () => {
     const sync = WowAddonSync.getInstance();
     mockSignInState = 'signedOut';
