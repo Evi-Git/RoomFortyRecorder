@@ -251,8 +251,8 @@ export const createSimQueue = ({
     try {
       // strict: a calendar that can't be read is not an empty one.
       return raidBlock((await collab.peek(CALENDAR_TYPE, CONFIG_ID, { strict: true }))?.data, now());
-    } catch (error) {
-      log(`[simc] Could not read the calendar: ${error?.message || error}`);
+    } catch {
+      // collab.mjs has logged it, once; this is asked every few seconds.
       return { kind: 'calendar', why: "The raid calendar can't be read", until: null };
     }
   };
