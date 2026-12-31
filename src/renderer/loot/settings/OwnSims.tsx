@@ -160,7 +160,7 @@ const OwnSims = () => {
       </SettingRow>
       <SettingRow
         label="Mythic item levels"
-        help="Pasted Raidbots sims of a raid set these by themselves. A level you enter, for the raid or per boss, wins over theirs."
+        help="Pasted Raidbots sims of a raid set these by themselves. A level you enter for a boss wins over theirs; the one for the whole raid fills the gaps."
         stacked
       >
         <div className="flex w-full flex-col gap-3">
@@ -187,7 +187,7 @@ const OwnSims = () => {
                 {raid.bosses.map((boss) => {
                   const bosses = { ...mine.bosses };
                   const fromSims = pasted[boss.journalId];
-                  const typed = bosses[boss.journalId] ?? mine.ilvl;
+                  const typed = bosses[boss.journalId];
                   return (
                     <LevelField
                       key={boss.journalId}
