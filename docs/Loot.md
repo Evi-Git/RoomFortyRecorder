@@ -195,7 +195,7 @@ buttons yet. Mythic raid, one target, officers only. Off unless
 
 | Route | Access | |
 | --- | --- | --- |
-| `GET /loot/simc` | lootEdit | `{ available, running, queue, blocked, failed }`. `running`: `{ id, cid, content, specId, reason, stage, stages, rows }` or null; `blocked`: `{ why, until \| null }` or null; `failed`: `[{ id, cid, content, at, message }]`, newest last. |
+| `GET /loot/simc` | lootEdit | `{ available, running, queue, blocked, failed }`. `running`: `{ id, cid, content, specId, reason, stage, stages, rows }` or null; `blocked`: `{ kind: raid \| pull \| busy \| calendar \| restart, why, until \| null }` or null; `failed`: `[{ id, cid, content, at, message }]`, newest last. |
 | `POST /loot/simc` | lootEdit | `{ cids \| 'raid', content: 'raid-myth', replace? }` → `{ queued: [jobId], kept: [cid], skipped: [{ cid, message }] }`. `'raid'` is the roster's mains. `kept`: a pasted sim stays. |
 | `DELETE /loot/simc/:job` | lootEdit | Out of the queue, stopped if running; or dismisses the `failed` entry with that `id`. → `{ deleted }` |
 | `DELETE /loot/simc` | lootEdit | Every waiting job; the running one goes on. → `{ deleted: count }` |
@@ -228,9 +228,10 @@ send `lootSimQueue` `{ cid }` to `lootEdit` holders.
 - **Weekly run** (`loot/settings` `sims.weekly`, off by default): Tuesday 17:00
   UTC, or as soon after as the server runs; the first is the Tuesday after it is
   switched on. Mains without a sim or with changed gear.
-- **Item levels:** per boss from the newest pasted Raidbots sims of that raid,
-  else from `loot/settings` `simLevels.<journalInstanceId>`
-  `{ ilvl?, bosses?: { <journalEncounterId>: ilvl } }` (Mythic). Tier pieces:
+- **Item levels** (Mythic), from `loot/settings` `simLevels.<journalInstanceId>`
+  `{ ilvl?, bosses?: { <journalEncounterId>: ilvl } }` and pasted sims: the level
+  typed for the boss, else the one in the newest pasted Raidbots sims of that
+  raid, else the raid's own `ilvl`. Tier pieces:
   from the catalyst rows of pasted Raidbots sims.
 
 - `simc-items.mjs` `itemRows({ character, table, content })`: which drops the

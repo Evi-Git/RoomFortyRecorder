@@ -183,7 +183,7 @@ test('a pull start kills the sim, which waits first in line and runs again after
   let state = await w.get();
   assert.equal(state.running, null);
   assert.deepEqual(state.queue.map((j) => j.cid), ['haaaaaa1', 'hbbbbbb1']);
-  assert.deepEqual(state.blocked, { why: 'A pull is running (Warden)', until: NOON + 1200000 });
+  assert.deepEqual(state.blocked, { kind: 'pull', why: 'A pull is running (Warden)', until: NOON + 1200000 });
   assert.deepEqual(state.failed, []);
 
   await w.run();
@@ -446,7 +446,7 @@ test('an armory answer over an hour old is fetched again first', async () => {
   assert.match((await w.get()).failed[0].message, /armory/);
 });
 
-test('item levels: pasted sims first, then the setting, else one sentence', async () => {
+test('item levels: typed for the boss, then pasted sims, then the raid, else one sentence', async () => {
   const table = {
     raids: [{ id: 1320, name: 'Test Vault', bosses: [{ journalId: 500, name: 'Warden' }, { journalId: 501, name: 'Sentinel' }] }],
   };
@@ -459,6 +459,9 @@ test('item levels: pasted sims first, then the setting, else one sentence', asyn
   assert.deepEqual(got.content.bossIlvl, { 500: 710, 501: 730 });
   assert.deepEqual(got.content.tierSets, { PALADIN: { HEAD: 9001 } });
   assert.equal(got.error, null);
+  const levels = (set) => simContent({ table, sims, settings: { simLevels: { 1320: set } }, content: 'raid-myth' }).content.bossIlvl;
+  assert.deepEqual(levels({ ilvl: 700, bosses: { 500: 723 } }), { 500: 723, 501: 700 });
+  assert.deepEqual(levels({ ilvl: 700 }), { 500: 710, 501: 700 });
 
   const part = simContent({ table, sims, settings: {}, content: 'raid-myth' });
   assert.deepEqual(part.table.raids[0].bosses.map((b) => b.journalId), [500]);
