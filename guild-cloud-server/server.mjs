@@ -2832,6 +2832,9 @@ const main = async () => {
   // minute; there is no shutdown hook in this server, so a stop loses at most
   // that last minute of it. Overrides and characters are written at once.
   await members.ready();
+  // Before listening: a permissions.json that can't be read stops the start,
+  // so /health fails and the updater rolls back.
+  await permissions.ready();
   await classifyOldLinks();
   await pullDesk.ready();
   // Warm the attendance participation index in the background so the first
