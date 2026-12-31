@@ -11,7 +11,8 @@
 // Sims and the ledger are server-owned (HTTP only, see api.ts).
 import type { CollabOp } from '../plans/model';
 import type { RosterData } from '../roster/model';
-import { dateOk, zonedDate, zonedToUtc } from '../calendar/model';
+import { dateOk, zonedDate } from '../calendar/model';
+import { weekStartAt } from '../roster/setups/signups';
 
 export type { CollabOp };
 
@@ -315,8 +316,9 @@ export const EMPTY_SETTINGS: LootSettings = {
 };
 
 /**
- * The start to save for a season's start date (yyyy-mm-dd, guild time): midnight
- * there, or `previous` when its date is still the same. NaN for no date.
+ * The start to save for a season's start date (yyyy-mm-dd): the game reset
+ * (15:00 UTC) on that date in the guild's zone, or `previous` when its date is
+ * still the same. NaN for no date.
  */
 export const seasonStartAt = (
   date: string,
@@ -325,7 +327,10 @@ export const seasonStartAt = (
 ): number => {
   if (previous !== undefined && zonedDate(previous, tz) === date)
     return previous;
-  return dateOk(date) ? zonedToUtc(date, '00:00', tz) : NaN;
+  if (!dateOk(date)) return NaN;
+  const reset = weekStartAt(date);
+  // Far east of UTC, 15:00 UTC is already the next day there.
+  return zonedDate(reset, tz) === date ? reset : reset - 86400000;
 };
 
 /** The season an instant falls in (latest `startAt <= at`), or null. */
@@ -339,6 +344,20 @@ export const seasonAt = (
     if (!best || s.startAt > best.startAt) best = { id, ...s };
   });
   return best;
+};
+
+/**
+ * A sim from a season before the one running at `now`: shown, but no longer
+ * used. No season found counts as current.
+ */
+export const isOldSim = (
+  settings: Pick<LootSettings, 'seasons'>,
+  simmedAt: number,
+  now: number,
+): boolean => {
+  const current = seasonAt(settings, now);
+  const ran = seasonAt(settings, simmedAt);
+  return Boolean(current && ran && ran.id !== current.id);
 };
 
 // ---- GET /loot/table ---------------------------------------------------------------------
@@ -428,6 +447,7 @@ export type SimRecord = {
   reportId: string;
   /** Raw difficulty text from the source (`raid-voidforged-myth`, QE index). */
   rawDifficulty: string | null;
+  /** The season `simmedAt` falls in (older servers: the one at import). */
   season: string | null;
   /** When the sim ran (the source's own time). */
   simmedAt: number;

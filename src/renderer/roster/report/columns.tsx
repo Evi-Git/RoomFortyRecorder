@@ -39,6 +39,8 @@ export type ColumnContext = {
   /** Wave 5 (lootEdit only): newest sim timestamp (epoch ms) per roster cid. */
   showSimAge?: boolean;
   simAgeByCid?: Map<string, number | null>;
+  /** Is a sim that old from an earlier season? */
+  isOldSim?: (simmedAt: number) => boolean;
 };
 
 const Dash = () => (
@@ -369,7 +371,14 @@ export const SUMMARY: (c: ColumnContext) => Column[] = (c) => [
           firstDir: 'asc' as const,
           render: (row: ReportRow) => {
             const at = c.simAgeByCid?.get(row.cid) ?? null;
-            return at !== null ? <FreshCell at={at} now={c.now} /> : <Dash />;
+            if (at === null) return <Dash />;
+            if (!c.isOldSim?.(at)) return <FreshCell at={at} now={c.now} />;
+            return (
+              <span title="From last season, sim again">
+                <FreshCell at={at} now={c.now} />
+                <span className="ml-1 text-xs text-warning">last season</span>
+              </span>
+            );
           },
         },
       ]

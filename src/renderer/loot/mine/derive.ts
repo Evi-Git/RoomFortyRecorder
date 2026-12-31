@@ -11,7 +11,11 @@ import {
   SimTargets,
   simKey,
   slotGroup,
+  LootSeason,
+  WishChar,
+  CollabOp,
 } from '../model';
+import type { LootTableState } from '../useLoot';
 
 export type MainStat = 'str' | 'agi' | 'int';
 
@@ -296,6 +300,57 @@ export const unmappedSimItems = (
     .map(([idStr, simItem]) => ({ itemId: Number(idStr), simItem }))
     .sort((a, b) => b.simItem.gain - a.simItem.gain);
 };
+
+/**
+ * Every item of the current season's loot table, or null while the table can't
+ * say what is old: loading, failed, still being built, or another season's.
+ */
+export const seasonItemIds = (
+  { status, error, table }: Pick<LootTableState, 'status' | 'error' | 'table'>,
+  current: (LootSeason & { id: string }) | null,
+): Set<number> | null => {
+  if (status !== 'ready' || error || !table || table.pending !== 0) return null;
+  const seasonKey = (s: typeof current) => JSON.stringify(s && [s.id, s.raids]);
+  if (seasonKey(table.season) !== seasonKey(current)) return null;
+  if (table.raids.some((raid) => raid.missing)) return null;
+  const ids = new Set(
+    table.raids.flatMap((raid) =>
+      raid.bosses.flatMap((boss) => (boss.items ?? []).map((it) => it.id)),
+    ),
+  );
+  return ids.size ? ids : null;
+};
+
+/** Ranked or crossed-off items in neither the loot table nor a current sim. */
+export const oldWishIds = (
+  wish: WishChar,
+  tableIds: Set<number>,
+  currentSims: SimRecord[],
+): number[] =>
+  [...new Set([...Object.keys(wish.items), ...Object.keys(wish.got)])]
+    .map(Number)
+    .filter(
+      (id) =>
+        !tableIds.has(id) &&
+        !currentSims.some((sim) => sim.items?.[String(id)]),
+    );
+
+/** Ops that take `ids` off one character's ranks and crossed-off items. */
+export const clearWishOps = (
+  wish: WishChar,
+  cid: string,
+  ids: number[],
+): CollabOp[] =>
+  ids.flatMap((id) =>
+    (['items', 'got'] as const)
+      .filter((part) => wish[part][String(id)] !== undefined)
+      .map(
+        (part): CollabOp => ({
+          op: 'del',
+          path: ['chars', cid, part, String(id)],
+        }),
+      ),
+  );
 
 export const formatSimAge = (simmedAt: number, nowMs: number): string => {
   const diff = Math.max(0, nowMs - simmedAt);

@@ -14,7 +14,8 @@ import {
 } from '../../components/SettingsCard/SettingsCard';
 import { ErrorState, LoadingState } from '../../components/States/States';
 import Switch from '../../components/Switch/Switch';
-import { zonedDate, zoneOf } from '../../calendar/model';
+import { zonedDate, zoneOf, zonedParts } from '../../calendar/model';
+import { hint12 } from '../../calendar/schedule/logic';
 import { useCalendarConfig } from '../../calendar/useCalendar';
 import { useLootContext } from '../context';
 import SyncLine from '../SyncLine';
@@ -114,6 +115,24 @@ const LootSettingsTab = () => {
   );
   const [seasonRaids, setSeasonRaids] = React.useState('');
   const [seasonError, setSeasonError] = React.useState<string | null>(null);
+
+  // What Save would store as the start, said in guild time under the date.
+  const formStartAt = seasonStartAt(
+    seasonDate,
+    tz,
+    settings.data.seasons?.[(editingSeasonId ?? seasonId).trim().toLowerCase()]
+      ?.startAt,
+  );
+  let startNote = '';
+  if (Number.isFinite(formStartAt)) {
+    const { h, mi } = zonedParts(formStartAt, tz);
+    const time = `${hint12(`${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`)} guild time`;
+    // 15:00 UTC is the reset; an unchanged older season may start elsewhere.
+    startNote =
+      new Date(formStartAt).getUTCHours() === 15
+        ? `The season starts at that day's reset, ${time}.`
+        : `This season starts at ${time}, as saved.`;
+  }
   const [confirmDeleteSeasonId, setConfirmDeleteSeasonId] = React.useState<
     string | null
   >(null);
@@ -465,6 +484,11 @@ const LootSettingsTab = () => {
               placeholder="1320, 1317, 1324"
               className={`${settingsFieldClass} border px-2.5 text-sm text-foreground-lighter placeholder:text-foreground sm:col-span-4`}
             />
+            {startNote && (
+              <p className="col-span-full m-0 text-xs text-foreground">
+                {startNote}
+              </p>
+            )}
             <div className="col-span-full flex items-center gap-1.5">
               <Button type="submit" size="sm" className="h-9">
                 Save
