@@ -615,7 +615,7 @@ export const createLoot = ({
 
   /**
    * The raids of the season when Loot settings name none: the journal raids
-   * of GUILD_CLOUD_RAID_ZONE's bosses (Warcraft Logs zone), in order.
+   * of the current raid's bosses (season.mjs), in order.
    */
   const raidsFromZone = async () => {
     if (defaultRaids && now() - defaultRaids.at < DEFAULT_RAIDS_TTL) return defaultRaids.raids;

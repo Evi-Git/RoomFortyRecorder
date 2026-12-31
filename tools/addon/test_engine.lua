@@ -93,6 +93,7 @@ test("C17: LivePush.OnReadyCheck gates auto-push on raid instance and matching d
   -- In Heroic raid (diff 15) with Mythic plan loaded: must NOT push wrong difficulty!
   inInst, instType, instDiff = true, "raid", 15
   assertFalse(Reminders.LivePush.OnReadyCheck())
+  for _, p in ipairs(_G.RoomForty_Data.plans) do p.notes = { n = { t = 5, who = "all", text = "Line" } } end
 
   -- LoadDefaultPreview inside Heroic raid picks diff 15 automatically -> OnReadyCheck pushes!
   Reminders.Engine.LoadDefaultPreview()

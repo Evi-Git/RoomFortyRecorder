@@ -235,6 +235,15 @@ describe('Addon card', () => {
     ).toBeNull();
   });
 
+  test('a newer addon than the app carries: its own version, no update', async () => {
+    addonMock.status = addon({ installedVersion: '1.2.0' });
+    const { view, card } = await open();
+    expect(card('addon')).toContain('v1.2.0');
+    expect(card('addon')).toContain("Newer than the Toolkit's (1.0.0).");
+    expect(card('addon')).not.toContain('Update available');
+    expect(view.queryByText(/Update to|Install addons/)).toBeNull();
+  });
+
   test.each([
     [
       'an update',

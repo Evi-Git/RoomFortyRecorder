@@ -508,6 +508,13 @@ until a role map is saved, and what a reset goes back to.
   stops instead of starting empty. After `state.json` was restored, the
   admin "delete orphans" route refuses until you add `?afterRestore=yes`:
   videos uploaded after the copy are not in the list and would be deleted.
+- The server also stops when `permissions.json` is there but can't be read
+  (locked by a virus scanner or backup tool, no access, a disk error). Its
+  window first says `can't be read (…); trying again for a few seconds`, and
+  after about 12 seconds `Failed to start … can't be read`. It does not fall
+  back to the `.env` roles, which could give people the wrong access. Close
+  the program holding the file (or fix its access rights or the disk), then
+  start the server again. An update that hits this is rolled back.
 - Those copies are on the same disk. Back up the storage folder to a second
   disk or off-site storage as well. Tailscale and Caddy are not backups.
 - **Clean-up.** A minute after start-up and then every 24 hours the server

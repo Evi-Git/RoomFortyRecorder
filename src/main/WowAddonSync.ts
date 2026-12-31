@@ -21,6 +21,7 @@ import {
   readBundledManifest,
   readInstalledDataHash,
   readInstalledManifest,
+  readNewerInstalled,
   removeProbeAddon,
   uninstallManagedAddons,
   writeDataAddon,
@@ -58,6 +59,7 @@ import type {
   PersonalEditsView,
   SavedVariablesAward,
   LootImportAnswer,
+  ManagedAddonInfo,
 } from './addon/types';
 import {
   addonsDirOf,
@@ -245,6 +247,15 @@ const describeError = (error: unknown): string => {
   }
   return error instanceof Error ? error.message : String(error);
 };
+
+/** A newer addon was left alone, so only its files say whether it is whole. */
+const isUpToDate = (
+  install: { upToDate: boolean; keptNewer?: boolean },
+  addons: ManagedAddonInfo[],
+): boolean =>
+  install.keptNewer
+    ? addons.every((a) => a.kind !== 'bundled' || a.state === 'installed')
+    : install.upToDate;
 
 export default class WowAddonSync {
   private static instance: WowAddonSync | null = null;
@@ -916,7 +927,7 @@ export default class WowAddonSync {
   private async installOrRetry(
     addonsDir: string,
     again: () => Promise<unknown>,
-    opts: { force?: boolean } = {},
+    opts: { force?: boolean; allowOlder?: boolean } = {},
   ): Promise<InstallResult> {
     let res: InstallResult;
     try {
@@ -1021,6 +1032,10 @@ export default class WowAddonSync {
 
     const connected =
       CloudClient.getInstance().signInSnapshot().state === 'connected';
+    const newer =
+      addonsDir && bundled
+        ? await readNewerInstalled(addonsDir, bundled.version, installed)
+        : null;
     const hasAddon = bundled !== null || installed !== null;
     let nextState = this.status.state;
     if (!resolved.dir) {
@@ -1053,7 +1068,7 @@ export default class WowAddonSync {
       wowPathSource: resolved.source,
       addonsDir,
       bundledVersion: bundled?.version ?? null,
-      installedVersion: installed?.version ?? null,
+      installedVersion: newer?.version ?? installed?.version ?? null,
       addonUpToDate,
       addons,
       inspected: true,
@@ -1298,7 +1313,7 @@ export default class WowAddonSync {
 
       const tocOpts = {
         version:
-          installRes.bundledVersion ?? installRes.installedVersion ?? '1.0.0',
+          installRes.installedVersion ?? installRes.bundledVersion ?? '1.0.0',
         interfaceVersion: installRes.interfaceVersion ?? undefined,
       };
 
@@ -1349,7 +1364,7 @@ export default class WowAddonSync {
           state: 'serverUnsupported',
           installedVersion: installRes.installedVersion,
           bundledVersion: installRes.bundledVersion,
-          addonUpToDate: installRes.upToDate,
+          addonUpToDate: isUpToDate(installRes, addons),
           addons,
           error: null,
         });
@@ -1382,7 +1397,7 @@ export default class WowAddonSync {
             state: 'synced',
             installedVersion: installRes.installedVersion,
             bundledVersion: installRes.bundledVersion,
-            addonUpToDate: installRes.upToDate,
+            addonUpToDate: isUpToDate(installRes, addons),
             addons,
             bundleHash: diskHash,
             lastSyncedAt: Date.now(),
@@ -1445,7 +1460,7 @@ export default class WowAddonSync {
         state: 'synced',
         installedVersion: installRes.installedVersion,
         bundledVersion: installRes.bundledVersion,
-        addonUpToDate: installRes.upToDate,
+        addonUpToDate: isUpToDate(installRes, addons),
         addons,
         bundleHash: writeRes.bundleHash,
         lastSyncedAt: Date.now(),
@@ -1498,12 +1513,16 @@ export default class WowAddonSync {
     opts: { automatic?: boolean } = {},
   ): Promise<AddonSyncStatus> {
     this.cancelInstallRetry();
-    return this.startInstall(repair, opts);
+    // The raider's own click is the one thing that may replace a newer addon.
+    return this.startInstall(repair, {
+      ...opts,
+      allowOlder: !opts.automatic,
+    });
   }
 
   private startInstall(
     repair: boolean,
-    opts: { automatic?: boolean },
+    opts: { automatic?: boolean; allowOlder?: boolean },
   ): Promise<AddonSyncStatus> {
     if (this.stopped) return Promise.resolve(this.getStatus());
     const run = async (): Promise<AddonSyncStatus> => {
@@ -1537,8 +1556,12 @@ export default class WowAddonSync {
         env.addonsDir,
         opts.automatic
           ? () => this.retrySync(false, true)
-          : () => this.startInstall(repair, { automatic: false }),
-        { force: repair },
+          : () =>
+              this.startInstall(repair, {
+                automatic: false,
+                allowOlder: opts.allowOlder,
+              }),
+        { force: repair, allowOlder: opts.allowOlder },
       );
       if (!res.bundledVersion) {
         throw new Error(
