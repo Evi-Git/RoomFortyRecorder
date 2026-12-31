@@ -265,8 +265,7 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
     enqueue(item);
   };
 
-  /** Reads every pull with a full log that hasn't been read, newest first. */
-  const backfill = async () => {
+  const readUnread = async () => {
     const desk = pullDesk();
     await desk.ready?.();
     const todo = desk
@@ -294,6 +293,17 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
     await (running || pump());
     log(`[pulldesk] Read boss debuffs from ${readInRun} pulls`);
     return readInRun;
+  };
+
+  /**
+   * Reads every pull with a full log that hasn't been read, newest first. One pass at
+   * a time: the daily clean-up can ask while the start-up pass still reads.
+   */
+  let lastPass = Promise.resolve();
+  const backfill = () => {
+    const pass = lastPass.then(readUnread);
+    lastPass = pass.catch(() => {});
+    return pass;
   };
 
   let backfillRun = null;

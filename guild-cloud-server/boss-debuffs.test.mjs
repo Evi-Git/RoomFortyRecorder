@@ -271,6 +271,12 @@ const setup = async (pulls, { answer = () => [debuff(1)], storage } = {}) => {
   return { desk, debuffs, reads, logs, get, file, saved, storage: where };
 };
 
+test('a pass asked for while one still reads waits for it, and both count right', async () => {
+  const s = await setup([pull('a', 1), pull('b', 2), pull('c', 3)]);
+  assert.deepEqual(await Promise.all([s.debuffs.backfill(), s.debuffs.backfill()]), [3, 0]);
+  assert.deepEqual(s.reads, ['a', 'b', 'c']);
+});
+
 test('the pass reads kills and wipes of 30 s or more, once each, also after a restart', async () => {
   const s = await setup([
     pull('kill', 1, { result: 'kill' }),
