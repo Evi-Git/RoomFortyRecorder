@@ -15,5 +15,4 @@ Most of the app follows Blizzard and Warcraft Logs by itself. This is the rest.
 - **Watcher** (its settings) and the **recruiting page** keep their own raid and bosses.
 
 ## For 12.2, still open
-- Xal'atath's encounter ID. The other seven are from the test realm: check them against the first real log.
-- The Gearhold (one boss) isn't in any list yet.
+- The encounter IDs of The Worldcore and The Gearhold are from the test realm: check them against the first real log.
