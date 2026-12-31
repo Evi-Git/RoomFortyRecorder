@@ -176,7 +176,7 @@ test('loading: a damaged file that cannot be set aside is not written over', asy
     }
     return rename(from, to);
   });
-  await assert.rejects(readJsonSafe(file, { log: quiet }), { code: 'DAMAGED_JSON' });
+  await assert.rejects(readJsonSafe(file, { log: quiet }), { code: 'DAMAGED_HELD' });
   assert.equal(fs.readFileSync(file, 'utf8'), '{"v":"cut off');
 
   // Busy only for a moment: set aside on a later try.

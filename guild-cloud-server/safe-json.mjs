@@ -181,11 +181,11 @@ export const readJsonSafe = async (file, { log = console.error, now = Date.now()
       try {
         await renameRetrying(file, aside);
       } catch (error) {
-        // Writing the copy now would lose what's in the damaged file. Stop as
-        // for a file with no backup; a later load tries again.
+        // Writing the copy now would lose what's in the damaged file. Its own
+        // code, not DAMAGED_JSON: a later try may work.
         throw Object.assign(
           new Error(`${file} is damaged (${problem.message}) and could not be set aside (${error.message}). It was left as it is.`),
-          { code: 'DAMAGED_JSON' },
+          { code: 'DAMAGED_HELD' },
         );
       }
       log(`[guild-cloud] ${path.basename(file)} could not be read (${problem.message}). The damaged file was kept as ${path.basename(aside)}.`);
