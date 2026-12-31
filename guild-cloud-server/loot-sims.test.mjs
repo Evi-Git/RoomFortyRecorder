@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createCollab } from './collab.mjs';
 import { registerRosterTypes } from './roster.mjs';
 import { createLoot, registerLootTypes } from './loot.mjs';
-import { detectReportSource, specIdFromName } from './loot-sims.mjs';
+import { detectReportSource, parseQeLiveReport, specIdFromName } from './loot-sims.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, 'tests', 'loot');
@@ -835,4 +835,32 @@ test('a sim\'s season is read from simmedAt, and an earlier one is marked old', 
   assert.deepEqual(await read(), { season: 'smid2', old: true });
   delete seasons.smid3;
   assert.deepEqual(await read(), { season: 'smid2', old: false });
+});
+
+test('a QE Live report with a date only counts as the end of that day, at most now', async () => {
+  const report = JSON.parse(JSON.parse(QELIVE_RAW));
+  delete report.timeCreated;
+  report.dateCreated = '2027 - 02 - 23';
+  const simmedAt = async (now) =>
+    (await parseQeLiveReport(JSON.stringify(report), { reportId: 'x', season: null, now: () => now, lookup: { itemMeta: new Map(), resolveCombatId: () => null } }))
+      .records[0].simmedAt;
+  assert.equal(await simmedAt(Date.parse('2027-03-01T00:00:00Z')), Date.parse('2027-02-23T23:59:59.999Z'));
+  assert.equal(await simmedAt(Date.parse('2027-02-23T18:00:00Z')), Date.parse('2027-02-23T18:00:00Z'));
+});
+
+test('a sim from a later season than the current one is not old', async () => {
+  const seasons = {
+    smid1: { label: 'S1', startAt: 1780000000000, raids: [] },
+    smid2: { label: 'S2', startAt: 1788000000000, raids: [] },
+  };
+  // The sim (1790000000123) is ahead of the server's clock.
+  const { loot, call } = await makeHarness({
+    fetchImpl: async () => makeResponse(RAIDBOTS_RAW),
+    now: () => 1785000000000,
+    extra: { settings: async () => ({ seasons }) },
+  });
+  await call('alice', 'POST', ['sims', 'import'], { text: 'SynthRbReport000001', cid: 'halice01' });
+  const sim = (await loot.sims.simsOf(['halice01'])).halice01['raid-myth.66.st'];
+  assert.equal(sim.season, 'smid2');
+  assert.equal(sim.old, undefined);
 });

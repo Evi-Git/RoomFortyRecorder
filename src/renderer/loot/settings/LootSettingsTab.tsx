@@ -122,6 +122,7 @@ const LootSettingsTab = () => {
     tz,
     settings.data.seasons?.[(editingSeasonId ?? seasonId).trim().toLowerCase()]
       ?.startAt,
+    openedAt,
   );
   let startNote = '';
   if (Number.isFinite(formStartAt)) {

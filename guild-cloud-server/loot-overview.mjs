@@ -120,6 +120,13 @@ export const createLootOverview = (context) => {
             const itemsObj = isPlain(wChar?.items) ? wChar.items : {};
             const gotObj = isPlain(wChar?.got) ? wChar.got : {};
             const wantObj = isPlain(wChar?.want) ? wChar.want : {};
+            // Left over from before this season (the app's rule, mine/derive.ts oldWishIds).
+            const sims = Object.values(simsByCid[c.cid] ?? {}).filter((sim) => !sim?.old);
+            const isOld = (id) => {
+              if (!season || !inTable || inTable.has(id) || sims.some((sim) => own(sim.items, id))) return false;
+              const times = [own(itemsObj, id)?.at, own(gotObj, id)].filter(Number.isFinite);
+              return times.length > 0 && Math.max(...times) < season.startAt;
+            };
             const led = ledgerByCid.get(c.cid) ?? {
               lootCount: 0,
               lootByKind: {},
@@ -134,8 +141,8 @@ export const createLootOverview = (context) => {
               spec: Number(c.spec || 0),
               status: String(c.status || 'main'),
               simAge: simAgesFor(simsByCid[c.cid]),
-              rankedCount: Object.keys(itemsObj).filter((id) => !inTable || inTable.has(id)).length,
-              gotCount: Object.keys(gotObj).length,
+              rankedCount: Object.keys(itemsObj).filter((id) => !isOld(id)).length,
+              gotCount: Object.keys(gotObj).filter((id) => !isOld(id)).length,
               lootCount: led.lootCount,
               lootByKind: led.lootByKind,
               bonusCount: led.bonusCount,

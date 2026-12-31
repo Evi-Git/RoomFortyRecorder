@@ -781,8 +781,9 @@ const parseQeTime = (data, now) => {
   }
   if (typeof data.dateCreated === 'string') {
     const compact = data.dateCreated.replace(/\s+/g, '');
+    // A date alone counts as that day's end, so a run on reset day is this season's.
     const t = Date.parse(`${compact}T00:00:00Z`);
-    if (Number.isFinite(t)) return t;
+    if (Number.isFinite(t)) return Math.min(t + 24 * 60 * 60 * 1000 - 1, now());
   }
   return now();
 };
@@ -1060,7 +1061,7 @@ const withSeasons = (charSims, settings, at) => {
   return Object.fromEntries(
     Object.entries(charSims).map(([key, sim]) => {
       const ran = Number.isFinite(sim?.simmedAt) ? seasonAt(settings, sim.simmedAt) : null;
-      const old = ran && current && ran.id !== current.id;
+      const old = ran && current && ran.startAt < current.startAt;
       return [key, { ...sim, season: ran?.id ?? null, ...(old ? { old: true } : {}) }];
     }),
   );

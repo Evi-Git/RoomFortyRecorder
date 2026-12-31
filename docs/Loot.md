@@ -41,7 +41,8 @@ in an event.
   only buckets that exist.
 - **Seasons:** Loot settings `seasons[sid]`; the current season is the one
   with the latest `startAt <= now` (`seasonAt`). The app saves a picked date
-  as that day's game reset (15:00 UTC). Sims and ledger rows carry `season`
+  as that day's game reset (15:00 UTC); a season that has started keeps its saved
+  start while the date is unchanged. Sims and ledger rows carry `season`
   (ledger: by award time; sims: by `simmedAt`, worked out on read). A sim of an
   earlier season has `old: true`: it is shown and marked, but not used for
   "M+ covers it", "Other / tier", gains or the addon. No season found counts as
@@ -133,11 +134,13 @@ enemyCount, charIlvl, stage, items: { <itemId>: SimItem }, warnings[]`.
 Item (`SimItem`): `journalEncounterId, encounterId, instanceId, slot,
 swapTag?, ilvl, track?, gain, pct, meanError?, levels?, catalyst?`.
 
-- **Old ranks:** My wishlist lists ranked and crossed-off items that are in
-  neither the loot table nor a current sim under "Not in this season", with
-  "Clear old ranks". Not while the table is loading, failed or `pending > 0`.
-  `rankedCount` in the overview counts only items in the table (all of them
-  while it isn't complete).
+- **Old ranks:** a ranked or crossed-off item is old when a current season is
+  configured, its time (the later of `items[id].at` and `got[id]`) is before
+  that season's `startAt`, and it is in neither the loot table nor a current
+  sim. My wishlist lists them under "Not in this season", with "Clear old
+  ranks"; not while the table or sims aren't loaded, or the table failed, is
+  `pending > 0` or misses a raid. `rankedCount` and `gotCount` in the overview
+  leave them out (nothing while the table isn't complete).
 
 Rules:
 - **Input:** `text` is a pasted link or id. Detect the provider from bare ids

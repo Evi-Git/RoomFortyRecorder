@@ -175,15 +175,25 @@ describe('season start dates', () => {
     });
     process.env.TZ = before;
   });
-  it('keeps a start whose date was not changed', () => {
+  it('keeps a started season whose date was not changed', () => {
     const startAt = Date.parse('2027-02-16T05:00:00Z');
-    expect(seasonStartAt('2027-02-16', 'America/New_York', startAt)).toBe(
-      startAt,
-    );
-    expect(seasonStartAt('2027-02-23', 'America/New_York', startAt)).toBe(
-      Date.parse('2027-02-23T15:00:00Z'),
-    );
-    expect(seasonStartAt('nope', 'America/New_York', startAt)).toBeNaN();
+    const now = Date.parse('2027-03-01T00:00:00Z');
+    const save = (date: string) =>
+      seasonStartAt(date, 'America/New_York', startAt, now);
+    expect(save('2027-02-16')).toBe(startAt);
+    expect(save('2027-02-23')).toBe(Date.parse('2027-02-23T15:00:00Z'));
+    expect(save('nope')).toBeNaN();
+  });
+  it('moves a season that has not started to the reset when saved', () => {
+    const midnight = Date.parse('2027-02-23T05:00:00Z');
+    expect(
+      seasonStartAt(
+        '2027-02-23',
+        'America/New_York',
+        midnight,
+        Date.parse('2026-12-30T00:00:00Z'),
+      ),
+    ).toBe(Date.parse('2027-02-23T15:00:00Z'));
   });
 });
 
@@ -197,6 +207,9 @@ describe('a sim of an earlier season', () => {
   it('is one that ran before the current season began', () => {
     expect(isOldSim(settings, 150, 300)).toBe(true);
     expect(isOldSim(settings, 200, 300)).toBe(false);
+  });
+  it('is not one from a later season than the current one', () => {
+    expect(isOldSim(settings, 250, 150)).toBe(false);
   });
   it('counts as current when no season is found', () => {
     expect(isOldSim(settings, 50, 300)).toBe(false);

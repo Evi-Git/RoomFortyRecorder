@@ -321,19 +321,29 @@ export const seasonItemIds = (
   return ids.size ? ids : null;
 };
 
-/** Ranked or crossed-off items in neither the loot table nor a current sim. */
+/**
+ * Ranked or crossed-off items last touched before the current season began,
+ * and in neither the loot table nor a current sim. No time: not old.
+ */
 export const oldWishIds = (
   wish: WishChar,
   tableIds: Set<number>,
   currentSims: SimRecord[],
+  seasonStart: number,
 ): number[] =>
   [...new Set([...Object.keys(wish.items), ...Object.keys(wish.got)])]
     .map(Number)
-    .filter(
-      (id) =>
+    .filter((id) => {
+      const times = [wish.items[String(id)]?.at, wish.got[String(id)]].filter(
+        (t): t is number => Number.isFinite(t),
+      );
+      return (
+        times.length > 0 &&
+        Math.max(...times) < seasonStart &&
         !tableIds.has(id) &&
-        !currentSims.some((sim) => sim.items?.[String(id)]),
-    );
+        !currentSims.some((sim) => sim.items?.[String(id)])
+      );
+    });
 
 /** Ops that take `ids` off one character's ranks and crossed-off items. */
 export const clearWishOps = (

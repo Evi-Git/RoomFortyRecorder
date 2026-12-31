@@ -318,14 +318,19 @@ export const EMPTY_SETTINGS: LootSettings = {
 /**
  * The start to save for a season's start date (yyyy-mm-dd): the game reset
  * (15:00 UTC) on that date in the guild's zone, or `previous` when its date is
- * still the same. NaN for no date.
+ * still the same and it has started by `now`. NaN for no date.
  */
 export const seasonStartAt = (
   date: string,
   tz: string,
   previous?: number,
+  now: number = Date.now(),
 ): number => {
-  if (previous !== undefined && zonedDate(previous, tz) === date)
+  if (
+    previous !== undefined &&
+    previous <= now &&
+    zonedDate(previous, tz) === date
+  )
     return previous;
   if (!dateOk(date)) return NaN;
   const reset = weekStartAt(date);
@@ -357,7 +362,7 @@ export const isOldSim = (
 ): boolean => {
   const current = seasonAt(settings, now);
   const ran = seasonAt(settings, simmedAt);
-  return Boolean(current && ran && ran.id !== current.id);
+  return Boolean(current && ran && ran.startAt < current.startAt);
 };
 
 // ---- GET /loot/table ---------------------------------------------------------------------

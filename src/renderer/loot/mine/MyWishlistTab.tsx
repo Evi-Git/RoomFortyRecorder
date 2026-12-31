@@ -274,13 +274,18 @@ const MyWishlistTab = () => {
   const staleSim =
     activeSim !== undefined && nowMs - activeSim.simmedAt > 14 * 86400000;
 
-  const tableIds =
-    settings.status === 'ready'
-      ? seasonItemIds(table, seasonAt(settings.data, nowMs))
-      : null;
+  // Without a configured season nothing is old.
+  const season =
+    settings.status === 'ready' ? seasonAt(settings.data, nowMs) : null;
+  const tableIds = season ? seasonItemIds(table, season) : null;
   const oldIds =
-    tableIds && simsLoaded && !simsError && wishlistReady
-      ? oldWishIds(wishChar, tableIds, Object.values(currentSims))
+    season && tableIds && simsLoaded && !simsError && wishlistReady
+      ? oldWishIds(
+          wishChar,
+          tableIds,
+          Object.values(currentSims),
+          season.startAt,
+        )
       : [];
   // Old entries are part of the 80 that a refused rank ran into.
   const oldFillLimit =

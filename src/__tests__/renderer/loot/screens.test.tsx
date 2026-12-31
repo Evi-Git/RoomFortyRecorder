@@ -632,6 +632,68 @@ describe('a new raid season', () => {
     expect(group(view)).toBeNull();
   });
 
+  test('a rank from this season stays when no sim lists the item', async () => {
+    // 777: a tier piece ranked this week. 778: crossed off this week. 779: no time.
+    const doc = wishDoc([501, 777, 778, 779], [778]);
+    const chars = (
+      doc.data as {
+        chars: Record<string, Record<string, Record<string, unknown>>>;
+      }
+    ).chars[CID];
+    chars.items['777'] = { ...wishItem, at: now - DAY };
+    chars.got['778'] = now - DAY;
+    chars.items['779'] = { rank: 1, note: '' };
+    server.docs['wishlist/p1'] = doc;
+    // A new sim without them, then no sim at all (removed).
+    for (const list of [[sim('raid-myth', 1, { '900': simItem(1) })], []]) {
+      mine = sims(...list);
+      const view = await open('mine');
+      expect(group(view)?.textContent).toContain('Item #501');
+      expect(group(view)?.querySelectorAll('li')).toHaveLength(1);
+      cleanup();
+    }
+  });
+
+  test('with no season configured nothing is old', async () => {
+    server.docs['wishlist/p1'] = wishDoc([501]);
+    server.docs['loot/settings'] = {
+      version: 5,
+      data: { v: 1, contents: {}, responses: {}, seasons: {} },
+    };
+    table = { ...tableOf(), season: null };
+    const view = await open('mine');
+    expect(view.container.textContent).toContain('New Trinket');
+    expect(group(view)).toBeNull();
+  });
+
+  test('a table with a missing raid calls nothing old', async () => {
+    server.docs['wishlist/p1'] = wishDoc([501]);
+    const full = tableOf();
+    table = {
+      ...full,
+      raids: [...full.raids, { id: 2, name: '2', bosses: [], missing: true }],
+    };
+    const view = await open('mine');
+    expect(view.container.textContent).toContain('New Trinket');
+    expect(group(view)).toBeNull();
+  });
+
+  test('neither do sims that have not loaded or failed', async () => {
+    server.docs['wishlist/p1'] = wishDoc([501]);
+    const answer = server.loot;
+    for (const sims_ of [
+      () => new Promise<Answer>(() => {}),
+      async () => ({ ok: false, status: 500, error: 'no' }),
+    ]) {
+      server.loot = (path, body) =>
+        path === '/sims' ? sims_() : answer(path, body);
+      const view = await open('mine');
+      expect(view.container.textContent).toContain('New Trinket');
+      expect(group(view)).toBeNull();
+      cleanup();
+    }
+  });
+
   test('"Clear old ranks" removes exactly the old ones, and can be undone', async () => {
     // 900 is in the table, 777 in a current sim; 501 and 502 are old.
     server.docs['wishlist/p1'] = wishDoc([900, 777, 501], [502, 900]);

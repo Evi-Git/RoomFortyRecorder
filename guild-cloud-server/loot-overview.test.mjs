@@ -264,7 +264,7 @@ test('C3: overview uses wishSpec ST sim when ranked for off-spec and never silen
 });
 
 test('a new season: old sims give no gains, and "ranked" counts this table only', async () => {
-  const collab = await makeCollab(); // Alice ranks 900001 and 900002
+  const collab = await makeCollab(); // Alice ranks 900001 and 900002, 900002 is crossed off
   const sim = (extra) => ({
     content: 'raid-myth',
     specId: 66,
@@ -275,9 +275,10 @@ test('a new season: old sims give no gains, and "ranked" counts this table only'
   });
   let record = sim({ old: true });
   let table = null;
+  let startAt = 1792000000000; // after Alice's entries
   const overview = createLootOverview({
     team: async () => (await collab.peek('roster', 'team')).data,
-    currentSeason: async () => ({ id: 'smid3', label: 'S3', startAt: 1, raids: [1] }),
+    currentSeason: async () => ({ id: 'smid3', label: 'S3', startAt, raids: [1] }),
     table: async () => table,
     sims: { simsOf: async () => ({ halice01: { 'raid-myth.66.st': record } }) },
     collab,
@@ -292,8 +293,17 @@ test('a new season: old sims give no gains, and "ranked" counts this table only'
   table = tableOf([{ id: 900001, name: 'Idol' }, { id: 900003, name: 'Cowl' }]);
   let body = await overview.build();
   assert.equal(aliceOf(body).rankedCount, 1);
+  assert.equal(aliceOf(body).gotCount, 0, 'the old crossed-off item is not counted');
   assert.equal(aliceOf(body).simAge['raid-myth'], 1790000000000, 'the age still shows');
   assert.equal(body.bosses[0].items[0].entries[0].gains['raid-myth'], null);
+
+  // Touched since the season began, or in a current sim: not old.
+  startAt = 1791200000000; // ranked before, crossed off after
+  assert.equal(aliceOf(await overview.build()).rankedCount, 2);
+  assert.equal(aliceOf(await overview.build()).gotCount, 1);
+  startAt = 1792000000000;
+  record = sim({ items: { '900002': { gain: 1, pct: 1 } } });
+  assert.equal(aliceOf(await overview.build()).gotCount, 1);
 
   record = sim();
   body = await overview.build();
