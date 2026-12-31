@@ -666,3 +666,449 @@ test("A6-F13: recovery and your role work without the global names Blizzard will
     end, { newNames = true })
   end)
 end)
+
+-- ---- The ready check sends every changed plan of the week (A6-F7) -----------
+
+local WEEK = "2026-12-22"
+
+--- A plan of boss `enc` with `lines` cooldowns.
+local function bossPlan(enc, lines, extra)
+  local cds = {}
+  for i = 1, lines or 1 do cds["c" .. i] = { i * 5 } end
+  local plan = fightPlan(cds, { encounterId = enc, planId = enc .. "-16" })
+  for k, v in pairs(extra or {}) do plan[k] = v end
+  return plan
+end
+
+--- The plans in what went out, in the order they finished: `{ boss, extra, at }`.
+local function plansSent(g, out, from)
+  local parts, list = {}, {}
+  for i = from or 1, #out do
+    local id, idx, total, kind, chunk = string.match(out[i].wire, "^RF1|([^|]+)|(%d+)/(%d+)|([^|]+)|(.*)$")
+    if kind == "PLAN_PUSH" then
+      parts[id] = parts[id] or {}
+      parts[id][tonumber(idx)] = chunk
+      local n = 0
+      for _ in pairs(parts[id]) do n = n + 1 end
+      if n == tonumber(total) then
+        local plan = g.RF.Comms.DecodePayload(table.concat(parts[id]))
+        list[#list + 1] = { boss = plan.encounterId, extra = plan.extra == true, at = out[i].at }
+      end
+    end
+  end
+  return list
+end
+
+local function bosses(g, out, from)
+  local ids = {}
+  for i, p in ipairs(plansSent(g, out, from)) do ids[i] = p.boss end
+  return table.concat(ids, " ")
+end
+
+local function said(g, text)
+  local n = 0
+  for _, m in ipairs(g.chat) do
+    if string.find(m, text, 1, true) then n = n + 1 end
+  end
+  return n
+end
+
+test("A6-F7: a ready check sends this week's other changed plans, after the loaded one", function()
+  local heroic = bossPlan(3433, 1, { difficultyId = 15 })
+  local last = bossPlan(3434, 1, { week = "2026-12-15" })
+  local nextWeek = bossPlan(3435, 1, { week = "2026-12-29" })
+  local empty = bossPlan(3436, 0)
+  fightGame({ plans = { bossPlan(3430), bossPlan(3429), heroic, last, nextWeek, empty, bossPlan(3431) } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(bosses(g, out), "3429 3430 3431")
+    local sent = plansSent(g, out)
+    assertFalse(sent[1].extra)
+    assertTrue(sent[2].extra and sent[3].extra)
+    assertEqual(said(g, "Sending the plans of 2 more bosses to the raid."), 1)
+    assertEqual(said(g, "earlier raid week"), 0)
+
+    -- A second ready check sends and says nothing, also after another boss was loaded.
+    local before = #out
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    g.Rem.Engine.LoadBoss(3430, 16)
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(#out, before)
+    assertEqual(said(g, "Sending the plans of"), 1)
+
+    -- Only what changed.
+    g.run(20)
+    before = #out
+    _G.RoomForty_Data.plans[7].planRev = _G.RoomForty_Data.plans[7].planRev + 1
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(bosses(g, out, before + 1), "3431")
+    assertEqual(said(g, "Sending the plans of 1 more boss to the raid."), 1)
+
+    -- `/tk push clear` starts over.
+    g.run(20)
+    before = #out
+    g.Rem.LivePush.ClearLivePush()
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(10)
+    assertEqual(bosses(g, out, before + 1), "3430 3429 3431")
+  end)
+end)
+
+test("A6-F7: only the leader sends the other bosses", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    local out = throttled(g)
+    _G.UnitIsGroupLeader = function(u) return u == "raid2" end
+    _G.UnitIsGroupAssistant = function(u) return u == "player" end
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(bosses(g, out), "3429")
+    assertEqual(said(g, "Sending the plans of"), 0)
+  end)
+end)
+
+test("A6-F7: a newer pushed copy of another boss is what goes out; no loaded plan is fine", function()
+  local pushed = bossPlan(3430, 2, { planRev = 1797400000000001 })
+  fightGame({ plans = { bossPlan(3430) }, db = { livePush = { ["3430-16"] = pushed } } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(bosses(g, out), "3430")
+    local id, chunks = nil, {}
+    for _, o in ipairs(out) do chunks[#chunks + 1] = string.match(o.wire, "|PLAN_PUSH|(.*)$") end
+    id = g.RF.Comms.DecodePayload(table.concat(chunks))
+    assertEqual(id.planRev, pushed.planRev)
+  end)
+end)
+
+--- Eight bosses with a plan each, 3429 first.
+local function eightPlans()
+  local plans = {}
+  for i = 1, 8 do plans[i] = bossPlan(3428 + i, 40) end
+  return plans
+end
+local EIGHT = "3429 3430 3431 3432 3433 3434 3435 3436"
+
+test("A6-F7: eight plans arrive whole, one at a time, and other messages don't wait for them all", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out, whole = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    local one = g.RF.Comms.EstimateBudget("PLAN_PUSH", _G.RoomForty_Data.plans[1])
+    assertTrue(one * 8 > g.RF.Comms.MAX_OUTBOUND_QUEUE, "they wouldn't all fit the queue")
+    assertTrue(g.RF.Comms.GetQueueLength() < one, "only the loaded one is queued")
+    g.run(15) -- the second boss is going out
+    g.RF.Comms.Send("L_SYNC", { s = 1 })
+    local at, mark = g.now, #out
+    g.run(400)
+    local lootAt
+    for i = mark + 1, #out do
+      if string.find(out[i].wire, "|L_SYNC|", 1, true) then lootAt = out[i].at - at break end
+    end
+    assertTrue(lootAt and lootAt <= one, "the loot message waited " .. tostring(lootAt) .. " s")
+    assertEqual(bosses(g, out), EIGHT)
+    assertEqual(whole(), 9, "eight plans and the loot message")
+    assertEqual(g.RF.Comms.GetQueueLength(), 0)
+  end)
+end)
+
+test("A6-F7: a pull in the middle loses nothing", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(30)
+    -- A second ready check while they go out adds nothing.
+    g.Rem.LivePush.OnReadyCheck()
+    assertEqual(said(g, "Sending the plans of"), 1)
+    local before = #out
+    g.start()
+    g.run(120)
+    assertEqual(#out, before, "nothing during the fight")
+    g.finish()
+    g.run(400)
+    assertEqual(bosses(g, out), EIGHT)
+  end)
+end)
+
+test("A6-F7: after a lost plan the next ready check sends what is missing", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430), bossPlan(3431) } }, function(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.send = function() return 5 end -- not in a group: dropped
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(5)
+    local out = throttled(g)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(bosses(g, out), "3429 3430 3431")
+  end)
+end)
+
+test("A6-F7: switching the setting off stops what is still to send", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.RF.Profile.SetOverride("reminders.autoPushOnReadyCheck", false)
+    g.run(100)
+    assertEqual(bosses(g, out), "3429")
+  end)
+end)
+
+test("A6-F7: someone who joins, or comes online, gets what they missed, once", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    local out = throttled(g)
+    local names, offline = { "Tester", "Officer", "Sleeper" }, { Sleeper = true }
+    _G.GetNumGroupMembers = function() return #names end
+    _G.GetRaidRosterInfo = function(i) return names[i], 0, 1, 80, "Priest", "PRIEST", nil, not offline[names[i]] end
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    local before = #out
+    names[2] = nil -- leaving is no reason
+    names[2], names[3] = "Officer", "Sleeper"
+    assertFalse(g.Rem.LivePush.OnReadyCheck(), "still offline")
+    local function again(who)
+      before = #out
+      assertTrue(g.Rem.LivePush.OnReadyCheck(), who)
+      g.run(20)
+      assertFalse(g.Rem.LivePush.OnReadyCheck(), who)
+      g.run(20)
+      assertEqual(bosses(g, out, before + 1), "3429 3430", who)
+    end
+    offline.Sleeper = nil -- was in the raid, but offline when they went out
+    again("came online")
+    assertEqual(said(g, "Sending the plans of 1 more boss to the raid."), 2)
+    names[4] = "Benched"
+    again("joined")
+    -- Offline while it goes out again for another: they still have it.
+    offline.Officer, names[5] = true, "Late"
+    again("another joined")
+    offline.Officer = nil
+    before = #out
+    assertFalse(g.Rem.LivePush.OnReadyCheck(), "had it already")
+    g.run(20)
+    assertEqual(#out, before)
+  end)
+end)
+
+test("A6-F7: what was sent is remembered over a /reload, for the raid week", function()
+  local saved
+  local plans = { bossPlan(3429), bossPlan(3430), bossPlan(3431) }
+  fightGame({ plans = plans }, function(g)
+    throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    saved = _G.RoomFortyDB
+  end)
+  plans[3].planRev = plans[3].planRev + 1 -- the new Data.lua the /reload brings
+  fightGame({ plans = plans, db = saved }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(20)
+    assertEqual(bosses(g, out), "3431")
+  end)
+  -- Next week the old records are gone.
+  local nextWeek = bossPlan(3429, 1, { week = "2026-12-29" })
+  fightGame({ plans = { nextWeek }, db = saved, week = "2026-12-29", epoch = 1798671600 }, function(g)
+    throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    local kept = _G.RoomFortyDB.sentPlans
+    assertEqual(kept.week, "2026-12-29")
+    assertEqual(kept.bosses["3430-16"], nil)
+    assertTrue(kept.bosses["3429-16"] ~= nil)
+  end)
+end)
+
+test("A6-F7: an emptied plan takes back what the raid was sent", function()
+  local plans = { bossPlan(3429), bossPlan(3430), bossPlan(3431, 0) }
+  fightGame({ plans = plans }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    assertEqual(bosses(g, out), "3429 3430")
+    local before = #out
+    for i = 1, 3 do plans[i].cds, plans[i].planRev = {}, plans[i].planRev + 1 end
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(20)
+    assertEqual(bosses(g, out, before + 1), "3429 3430")
+  end)
+  -- The loaded boss goes out empty even if this client never sent it, as before.
+  fightGame({ plans = { bossPlan(3429, 0) } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(bosses(g, out), "3429")
+  end)
+end)
+
+test("A6-F7: the other bosses stop when the lead is handed over", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(15) -- the second is going out
+    _G.UnitIsGroupLeader = function(u) return u == "raid2" end
+    _G.UnitIsGroupAssistant = function(u) return u == "player" end
+    g.run(200)
+    assertEqual(bosses(g, out), "3429 3430")
+  end)
+end)
+
+test("A6-F7: a plan too large to send is named once and not announced", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430, 600), bossPlan(3431) } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    assertEqual(said(g, "Sending the plans of 1 more boss to the raid."), 1)
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    g.run(20)
+    assertEqual(said(g, "too large to send in game"), 1)
+    assertEqual(said(g, "The plan for Boss 3430 is"), 1)
+    assertEqual(said(g, "Sending the plans of"), 1)
+    assertEqual(bosses(g, out), "3429 3431")
+  end)
+end)
+
+test("A6-F7: a plan just over the limit with a real id is named, not announced", function()
+  local plan = bossPlan(3430, 1, { notes = { pad = { t = 1, who = "all", text = "" } } })
+  fightGame({ plans = { bossPlan(3429), plan } }, function(g)
+    local out = throttled(g)
+    local Comms = g.RF.Comms
+    local function packets(id)
+      local copy = { extra = true }
+      for k, v in pairs(plan) do copy[k] = v end
+      return #Comms.SplitChunks("PLAN_PUSH", Comms.EncodePayload(copy), id)
+    end
+    -- Fits with a one-letter id, not with the one a real send has.
+    local n = 14000
+    repeat
+      n = n + 1
+      plan.notes.pad.text = string.rep("x", n)
+    until packets(nil) > Comms.MAX_INBOUND_CHUNKS or n > 17000
+    assertTrue(packets("0") <= Comms.MAX_INBOUND_CHUNKS and packets(nil) > Comms.MAX_INBOUND_CHUNKS, "a plan on the edge")
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    assertEqual(said(g, "too large to send in game"), 1)
+    assertEqual(said(g, "Sending the plans of"), 0)
+    assertEqual(bosses(g, out), "3429")
+  end)
+end)
+
+test("A6-F7: who had a plan counts for one evening", function()
+  local plans = { bossPlan(3429), bossPlan(3430) }
+  local saved
+  local function night(hours, expected)
+    fightGame({ plans = plans, db = saved, epoch = 1798041600 + hours * 3600 }, function(g)
+      local out = throttled(g)
+      g.Rem.Engine.LoadBoss(3429, 16)
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(20)
+      assertEqual(bosses(g, out), expected, hours .. " h")
+      saved = _G.RoomFortyDB
+    end)
+  end
+  night(0, "3429 3430")
+  night(7, "")
+  night(9, "3429 3430")
+  -- An emptied plan is still taken back another night.
+  plans[2].cds, plans[2].planRev = {}, plans[2].planRev + 1
+  night(33, "3429 3430")
+end)
+
+test("A6-F7: a plan going out at `/tk push clear` isn't recorded", function()
+  for _, one in ipairs({ false, true }) do
+    fightGame({ plans = eightPlans() }, function(g)
+      local out = throttled(g)
+      g.Rem.Engine.LoadBoss(3429, 16)
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(15) -- 3430 is half out
+      g.Rem.LivePush.ClearLivePush(one and "3430-16" or nil)
+      g.run(400)
+      local record = _G.RoomFortyDB.sentPlans
+      assertEqual(record and record.bosses["3430-16"], nil)
+      local before = #out
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(400)
+      assertTrue(string.find(bosses(g, out, before + 1), "3430", 1, true) ~= nil)
+    end)
+  end
+end)
+
+test("A6-F7: only plans of the instance's difficulty and of this week are lined up", function()
+  -- 3430 is planned for Heroic only; a Mythic push of it is stored.
+  local heroic = bossPlan(3430, 1, { difficultyId = 15 })
+  local pushed = bossPlan(3430)
+  -- A plan that names no week, from the week before.
+  local old = bossPlan(3431, 1, { planRev = 1796000000000000 })
+  old.week = nil
+  fightGame({ plans = { bossPlan(3429), heroic, old }, db = { livePush = { ["3430-16"] = pushed } } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    assertEqual(bosses(g, out), "3429")
+  end)
+end)
+
+test("A6-F7: `/tk push clear` drops the bosses still to send", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(15)
+    g.Rem.LivePush.ClearLivePush()
+    g.run(200)
+    assertEqual(bosses(g, out), "3429 3430")
+  end)
+end)
+
+test("A6-F7: another boss's plan is taken without a line or a boss change", function()
+  fightGame({ plans = {} }, function(g)
+    local LivePush = g.Rem.LivePush
+    local function push(enc, extra, rev)
+      local plan = bossPlan(enc, 1, { planRev = 1797400000000000 + (rev or 0), extra = extra })
+      return LivePush.HandleInboundPlanPush(plan, "Officer-Area52")
+    end
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(push(3430, true))
+    assertEqual(said(g, "Live plan update"), 0)
+    assertEqual(g.rt.encounterId, 3429)
+    assertEqual(_G.RoomFortyDB.livePush["3430-16"].extra, nil, "not passed on later")
+    -- The loaded boss says so, and plays.
+    assertTrue(push(3429, true))
+    assertEqual(said(g, "Live plan update"), 1)
+    assertEqual(#g.rt.reminders, 1)
+    -- An older addon, or `/tk push`, marks nothing: as before.
+    assertTrue(push(3431))
+    assertEqual(said(g, "Live plan update"), 2)
+    assertEqual(g.rt.encounterId, 3431)
+    -- Over `/tk test` the boss put back is still ours.
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.Engine.RunLiveTest(g.now)
+    assertTrue(push(3432, true))
+    g.Rem.Engine.CancelTest()
+    assertEqual(g.rt.encounterId, 3429)
+    -- All an older addon does with a marked plan is this.
+    assertTrue(g.Rem.PlanMerge.AcceptLivePush(bossPlan(3433, 1, { extra = true })))
+    -- And a mark it kept doesn't go out again with a plan sent as the loaded one.
+    local out = throttled(g)
+    LivePush.PushPlan(_G.RoomFortyDB.livePush["3433-16"], true)
+    g.run(5)
+    assertFalse(plansSent(g, out)[1].extra)
+  end)
+end)

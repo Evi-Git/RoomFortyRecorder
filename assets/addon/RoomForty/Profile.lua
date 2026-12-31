@@ -376,7 +376,7 @@ Profile.PAGES = {
     actions = { { "push", main = true }, { "paste" }, { "clearPush" }, { "clearPaste" } },
     groups = {
       { "By itself", {
-        { key = "reminders.autoPushOnReadyCheck", label = "Send it on every ready check", kind = "toggle", old = "Officer: Auto-Share Plan on Ready Check", desc = "Only when yours is newer." },
+        { key = "reminders.autoPushOnReadyCheck", label = "Send plans on every ready check", kind = "toggle", old = "Officer: Auto-Share Plan on Ready Check", desc = "Only new ones. Assistants send just the loaded boss." },
       } },
     } },
 
