@@ -437,6 +437,7 @@ test("auras: icons to bars and back leaves nothing of the other look", function(
     end
     G.set("auras.mineStyle", "bars")
     local color = parts.bar.barColor
+    for _, line in ipairs(parts.dispel) do line.shown = true end
     G.set("auras.dispelColors", false)
     assertEqual(#b.dispel, 0)
     for _, line in ipairs(parts.dispel) do assertFalse(line.shown, "colors off: none left behind") end
