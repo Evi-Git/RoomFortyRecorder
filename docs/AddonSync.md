@@ -803,6 +803,15 @@ record is dead after it), `TIMERS_WARNING({ duration, severity, sealed })` and
 `TIMERS_RESULT(result)` with `{ encounterId, difficultyId, name, kill, seconds,
 best, previousBest, newBest }`.
 
+## Auras
+
+`RoomForty_Auras` (its own folder, so installing it needs a full WoW restart) is off
+by default (`modules.Auras.enabled`). It shows debuffs on me, debuffs on my co-tank
+(while I tank in a raid with another tank) and defensives on me, in raids unless
+`auras.where` says otherwise. Blizzard's `AuraContainer` frames read and draw the
+auras; the addon reads none. Their buttons are locked while auras are secret, so a
+changed look is applied when the lock lifts.
+
 ## Timer lengths
 
 Shapes: `tools/addon/timer-lengths.contract.{sv.lua,json}`.

@@ -58,6 +58,38 @@ Profile.DEFAULTS = {
   ["loot.hideVotes"] = false, -- the council window's Hide votes button
   ["modules.Timers.enabled"] = false,
   ["modules.Timers.muted"] = false,
+  ["modules.Auras.enabled"] = false,
+
+  -- Debuffs and defensives (RoomForty_Auras)
+  ["auras.where"] = "raid", -- "raid" | "instances" | "everywhere"
+  ["auras.dispelColors"] = true,
+  ["auras.swipe"] = true,
+  ["auras.mine"] = true,
+  ["auras.mineWhich"] = "all", -- "all" | "boss" | "dispel"
+  ["auras.mineStyle"] = "icons", -- "icons" | "bars"
+  ["auras.mineSize"] = 36,
+  ["auras.mineBarWidth"] = 200,
+  ["auras.mineMax"] = 6,
+  ["auras.mineGrow"] = "RIGHT",
+  ["auras.mineSpacing"] = 4,
+  ["auras.mineTextSize"] = 14,
+  ["auras.cotank"] = true,
+  ["auras.cotankWhich"] = "boss", -- "all" | "boss" | "dispel"
+  ["auras.cotankStyle"] = "icons", -- "icons" | "bars"
+  ["auras.cotankSize"] = 30,
+  ["auras.cotankBarWidth"] = 200,
+  ["auras.cotankMax"] = 6,
+  ["auras.cotankGrow"] = "RIGHT",
+  ["auras.cotankSpacing"] = 4,
+  ["auras.cotankTextSize"] = 14,
+  ["auras.defensives"] = true,
+  ["auras.defensivesStyle"] = "icons", -- "icons" | "bars"
+  ["auras.defensivesSize"] = 32,
+  ["auras.defensivesBarWidth"] = 200,
+  ["auras.defensivesMax"] = 6,
+  ["auras.defensivesGrow"] = "RIGHT",
+  ["auras.defensivesSpacing"] = 4,
+  ["auras.defensivesTextSize"] = 14,
 
   -- Boss timers (RoomForty_Timers)
   ["timers.estimates"] = true,
@@ -176,6 +208,7 @@ Profile.PAGES = {
       { "modules.Reminders.enabled", icon = "bell", text = "Your calls from the plan" },
       { "note.enabled", icon = "note", text = "Assignments as a list" },
       { "modules.Timers.enabled", icon = "clock", text = "Bars, big text and warnings", off = "Off: BigWigs or DBM does this" },
+      { "modules.Auras.enabled", icon = "shield", text = "Debuffs and defensives", off = "Off: BigWigs or NSRT can do this" },
       { "modules.Loot.enabled", icon = "chest", text = "Answers, votes and awards", off = "Off: you press Pass yourself" },
       { "audio.enabled", icon = "sound", text = "Everything you hear from us" },
       { "modules.QoL.enabled", icon = "wrench", text = "Invites, notices, repairs, counters" },
@@ -266,6 +299,48 @@ Profile.PAGES = {
         { key = "timers.resultLines", label = "Say how the pull went", kind = "toggle", old = "Kill and Wipe Lines", desc = "A line in your chat after a kill or wipe. Quiet with BigWigs or DBM." },
         { key = "timers.victorySound", label = "Sound for a kill", kind = "lsm_sound", none = true, old = "Victory Sound", desc = "Quiet with BigWigs or DBM." },
         { key = "timers.wipeSound", label = "Sound for a wipe", kind = "lsm_sound", none = true, old = "Wipe Sound", desc = "Quiet with BigWigs or DBM." },
+      } },
+    } },
+
+  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen. Off by default: BigWigs or NSRT can show the same debuffs.",
+    master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, and defensives on you." },
+    groups = {
+      { "Where and how", {
+        { key = "auras.where", label = "Show them in", kind = "select", options = { { "raid", "Raids" }, { "instances", "Dungeons and raids" }, { "everywhere", "Everywhere" } }, desc = "" },
+        { key = "auras.dispelColors", label = "Color borders by dispel type", kind = "toggle", desc = "For debuffs." },
+        { key = "auras.swipe", label = "Swipe over the icon", kind = "toggle", desc = "" },
+      } },
+      { "Debuffs on me", {
+        { key = "auras.mine", label = "Show debuffs on me", kind = "toggle", desc = "" },
+        { key = "auras.mineWhich", label = "Which debuffs on me", kind = "select", options = { { "all", "All" }, { "boss", "Boss and role ones" }, { "dispel", "Ones the raid can dispel" } }, desc = "Debuffs that players or their pets put on you are left out, also with All." },
+        { key = "auras.mineStyle", label = "Debuffs on me: style", kind = "select", options = { { "icons", "Icons" }, { "bars", "Bars" } }, desc = "" },
+        { key = "auras.mineGrow", label = "Debuffs on me: new ones go", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "DOWN", "Down" }, { "UP", "Up" } }, desc = "" },
+        { key = "auras.mineSize", label = "Debuffs on me: size", kind = "slider", min = 16, max = 72, step = 2, desc = "The icon, or the height of a bar." },
+        { key = "auras.mineBarWidth", label = "Debuffs on me: bar width", kind = "slider", min = 100, max = 400, step = 4, desc = "" },
+        { key = "auras.mineMax", label = "Debuffs on me: at most", kind = "slider", min = 1, max = 10, step = 1, desc = "" },
+        { key = "auras.mineSpacing", label = "Debuffs on me: space between", kind = "slider", min = 0, max = 20, step = 1, desc = "" },
+        { key = "auras.mineTextSize", label = "Debuffs on me: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
+      } },
+      { "Debuffs on my co-tank", {
+        { key = "auras.cotank", label = "Show debuffs on my co-tank", kind = "toggle", desc = "Only while you tank in a raid with another tank." },
+        { key = "auras.cotankWhich", label = "Which debuffs on my co-tank", kind = "select", options = { { "all", "All" }, { "boss", "Boss and role ones" }, { "dispel", "Ones the raid can dispel" } }, desc = "Debuffs that players or their pets put on your co-tank are left out, also with All." },
+        { key = "auras.cotankStyle", label = "Co-tank: style", kind = "select", options = { { "icons", "Icons" }, { "bars", "Bars" } }, desc = "" },
+        { key = "auras.cotankGrow", label = "Co-tank: new ones go", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "DOWN", "Down" }, { "UP", "Up" } }, desc = "" },
+        { key = "auras.cotankSize", label = "Co-tank: size", kind = "slider", min = 16, max = 72, step = 2, desc = "The icon, or the height of a bar." },
+        { key = "auras.cotankBarWidth", label = "Co-tank: bar width", kind = "slider", min = 100, max = 400, step = 4, desc = "" },
+        { key = "auras.cotankMax", label = "Co-tank: at most", kind = "slider", min = 1, max = 10, step = 1, desc = "" },
+        { key = "auras.cotankSpacing", label = "Co-tank: space between", kind = "slider", min = 0, max = 20, step = 1, desc = "" },
+        { key = "auras.cotankTextSize", label = "Co-tank: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
+      } },
+      { "Defensives on me", {
+        { key = "auras.defensives", label = "Show defensives on me", kind = "toggle", desc = "" },
+        { key = "auras.defensivesStyle", label = "Defensives: style", kind = "select", options = { { "icons", "Icons" }, { "bars", "Bars" } }, desc = "" },
+        { key = "auras.defensivesGrow", label = "Defensives: new ones go", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "DOWN", "Down" }, { "UP", "Up" } }, desc = "" },
+        { key = "auras.defensivesSize", label = "Defensives: size", kind = "slider", min = 16, max = 72, step = 2, desc = "The icon, or the height of a bar." },
+        { key = "auras.defensivesBarWidth", label = "Defensives: bar width", kind = "slider", min = 100, max = 400, step = 4, desc = "" },
+        { key = "auras.defensivesMax", label = "Defensives: at most of each kind", kind = "slider", min = 1, max = 10, step = 1, desc = "" },
+        { key = "auras.defensivesSpacing", label = "Defensives: space between", kind = "slider", min = 0, max = 20, step = 1, desc = "" },
+        { key = "auras.defensivesTextSize", label = "Defensives: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
       } },
     } },
 
