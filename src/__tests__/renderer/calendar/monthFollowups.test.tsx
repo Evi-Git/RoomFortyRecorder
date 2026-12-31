@@ -30,12 +30,19 @@ test('Try again only stands beside the reason it can fix', () => {
     difficultyId: 16,
     title: '',
   } as unknown as React.ComponentProps<typeof NightDetail>['night'];
-  const detail = (reason: string) => (
+  const person = {
+    pid: 'p1',
+    name: 'Aldra',
+    role: 'healer',
+    posted: 'none',
+    note: '',
+  } as unknown as React.ComponentProps<typeof NightDetail>['people'][number];
+  const detail = (reason: string, myPid: string | null = 'p1') => (
     <NightDetail
       night={night}
       tz="America/New_York"
-      people={[]}
-      myPid={null}
+      people={[person]}
+      myPid={myPid}
       access={{ ok: false, reason }}
       canEditAll={false}
       cancelNote=""
@@ -49,6 +56,12 @@ test('Try again only stands beside the reason it can fix', () => {
   const view = render(detail('This raid is over.'));
   expect(button()).toBeNull();
   view.rerender(detail("Couldn't load time away."));
+  expect(button()).toBeTruthy();
+  // No roster card: the load problem still comes first.
+  view.rerender(detail('Claim your spot on the roster first.', null));
+  expect(screen.getByRole('note').textContent).toContain(
+    "Couldn't load time away.",
+  );
   expect(button()).toBeTruthy();
 });
 
