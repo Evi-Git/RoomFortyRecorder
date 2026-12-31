@@ -6,7 +6,7 @@ import { parseRaidbotsReport } from './loot-sims.mjs';
 import { SimcError, simcSlot, specOf, wornTwoHander } from './simc-items.mjs';
 
 /** Equipped item level, a two-hander counted twice, as for an import. */
-const equippedIlvl = ({ gear, specId }) => {
+export const equippedIlvl = ({ gear, specId }) => {
   const worn = (gear ?? []).filter((g) => g?.ilvl > 0);
   if (!worn.length) return null;
   const main = worn.find((g) => simcSlot(g.slot) === 'main_hand');
@@ -18,15 +18,18 @@ const equippedIlvl = ({ gear, specId }) => {
 // Our slot names that SimC's report spells differently.
 const REPORT_SLOT = { shoulder: 'shoulders', wrist: 'wrists' };
 
-/** Worn items SimC read at another item level than the armory shows (its data is older, or a bonus id is new). */
-const levelWarnings = (gear, seen) => {
-  const off = (gear ?? [])
+/** Worn slots SimC read at another item level than the armory shows (its data is older, or a bonus id is new). */
+export const offLevelSlots = (gear, seen) =>
+  (gear ?? [])
     .map((g) => [simcSlot(g.slot), g.ilvl])
     .filter(([slot, ilvl]) => {
       const read = seen?.[REPORT_SLOT[slot] ?? slot]?.ilevel;
       return ilvl > 0 && read > 0 && read !== ilvl;
     })
-    .map(([slot]) => slot.replace('_', ' '));
+    .map(([slot]) => slot);
+
+const levelWarnings = (gear, seen) => {
+  const off = offLevelSlots(gear, seen).map((slot) => slot.replace('_', ' '));
   return off.length ? [`SimC reads another item level than the armory for: ${off.join(', ')}`] : [];
 };
 

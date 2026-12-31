@@ -1027,6 +1027,18 @@ export const parseQeLiveReport = async (rawText, { reportId, season, now, lookup
   };
 };
 
+// ---- Our own sims ----------------------------------------------------------------------
+
+/**
+ * May our own sim replace the stored one? A pasted sim stays, unless an officer
+ * asked for it (`replace`), or for the weekly run the item level changed.
+ */
+export const mayReplace = (existing, next, { reason, replace = false }) => {
+  if (!existing || existing.source === 'simc') return true;
+  if (reason === 'person') return replace === true;
+  return existing.charIlvl > 0 && next.charIlvl > 0 && Math.abs(existing.charIlvl - next.charIlvl) >= 0.1;
+};
+
 // ---- Sliding-window per-person rate limiter --------------------------------------------
 
 const createWindowLimiter = ({ limit, windowMs, now }) => {
@@ -1384,9 +1396,29 @@ export const createLootSims = (context) => {
     return out;
   };
 
+  /** Save a sim the server ran (simc-queue.mjs). False: the stored sim stays. */
+  const saveOwn = async (record, rule) => {
+    const { cid, key } = record;
+    let saved = false;
+    await store.update((stored) => {
+      const sims = isPlain(stored?.sims) ? stored.sims : {};
+      const charSims = isPlain(sims[cid]) ? sims[cid] : {};
+      if (!mayReplace(own(charSims, key), record, rule)) return stored;
+      saved = true;
+      return { v: 1, sims: { ...sims, [cid]: { ...charSims, [key]: record } } };
+    });
+    if (!saved) return false;
+    context.audit?.append?.({ by: record.by, byName: record.byName, action: 'loot.sim.own', target: cid, detail: { keys: [key] } });
+    const team = await context.team();
+    const id = own(team?.players, own(team?.chars, cid)?.player)?.discordId;
+    await context.notify('lootSims', { cid }, typeof id === 'string' && id ? [id] : []);
+    return true;
+  };
+
   return {
     handle,
     flush: () => store.flush(),
+    saveOwn,
     simsOf,
   };
 };

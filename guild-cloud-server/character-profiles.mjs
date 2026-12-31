@@ -1160,6 +1160,13 @@ export const createCharacterProfiles = ({
     return lastSaveOk;
   };
 
-  return { start, close, flush, report, refresh, refreshNow, rosterChanged, guildMembers, isRunning: () => Boolean(running), ready: load, file, characterKey };
+  /** What our own sims read: `{ at, found, sim }` from the last armory answer, or null. */
+  const simOf = async (key) => {
+    await load();
+    const armory = entryOf(key)?.armory;
+    return armory?.at ? { at: armory.at, found: Boolean(armory.data), sim: armory.data?.sim ?? null } : null;
+  };
+
+  return { simOf, start, close, flush, report, refresh, refreshNow, rosterChanged, guildMembers, isRunning: () => Boolean(running), ready: load, file, characterKey };
 };
 

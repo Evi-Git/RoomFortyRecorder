@@ -167,6 +167,7 @@ const APP_CALLS = [
   // src/main/PullDesk.ts (pullDeskRequest, area 'pulldesk')
   ['GET', `${PD}/config`],
   ['POST', `${PD}/claim`],
+  ['POST', `${PD}/pulling`],
   ['POST', `${PD}/backfill`],
   ['GET', `${PD}/pulls?days=7`],
   ['GET', `${PD}/pulls/p1`],
