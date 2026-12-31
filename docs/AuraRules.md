@@ -1,0 +1,46 @@
+# Guild aura sounds
+
+One sound for one exact spell on one unit, set by officers for the whole guild.
+The server stores the rules (`guild-cloud-server/aura-rules.mjs`) and puts them
+into each raider's addon bundle ([AddonSync.md](AddonSync.md)). Valid and invalid
+values are in [`tools/addon/aura-rules-contract.json`](../tools/addon/aura-rules-contract.json).
+
+## The document
+
+A shared document of type `auras`, one per boss with all difficulties together:
+id `always` or `<encounterId>`. Data: `{ rules: { <ruleId>: Rule } }`, rule ids
+`u` + 6 to 20 of `a-z0-9`, at most 60 rules in a document.
+
+| Field | Value |
+| --- | --- |
+| `spellId` | 1 to 9999999 |
+| `name` | the debuff's name, for people; 1 to 80 characters |
+| `on` | `gain`, `stack` or `fade` |
+| `unit` | whose aura: `me`, `cotank`, `raid` or `boss` |
+| `sound` | 1 to 100 characters, the same names as a plan line's `soundName` |
+| `who` | optional, 1 to 10 of a plan note's groups (not `row:`); absent: everyone |
+| `diffs` | optional, from 14, 15, 16, 17, each once; absent: all |
+| `every` | optional, 0 to 5 seconds between two plays |
+| `off` | optional; the rule is kept but not sent |
+
+Text has no control characters.
+
+- **Ops:** `set` / `del` a whole rule, `set` one field, `del` an optional field.
+  No `inc`. One refused op refuses the whole batch.
+- **Who:** `planView` may open a document; every change needs `planEditAll`.
+
+## List
+
+`GET /api/guild/:guild/auras` (`planView`) → `{ docs: [{ id, rules, updatedAt }] }`:
+the documents that exist, `always` first, `rules` counting the `off` ones too.
+
+## Bundle
+
+`auraRules: { "<always|encounterId>": [ { id, spellId, name, on, unit, sound, who?, diffs?, every? } ] }`,
+rules sorted by id, `off` rules and empty documents left out. Without `planView`
+it is `{}`. An older server sends no `auraRules`; read that as none. A document
+that can't be read fails the bundle, so the Toolkit keeps its `Data.lua`.
+
+A change to a document sends the `addonBundle` hint (`reason: "auras"`) to
+everyone. Toolkits from before aura sounds don't read the reason and copy the
+new key into `Data.lua` as it is.

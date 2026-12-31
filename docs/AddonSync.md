@@ -30,7 +30,8 @@ elsewhere; a part the caller can't see is empty (`[]`, `{}`) or `null`.
   roster: { players, chars, byCharacterKey } | null,             // rosterView
   loot: { scope, season, items, chars, setup } | null,           // lootView
   timerOverrides: {},                      // reserved for RoomForty_Timers (PR 6)
-  timerLengths: { "<encounterId>-<difficultyId>": Learned } }    // planView
+  timerLengths: { "<encounterId>-<difficultyId>": Learned },     // planView
+  auraRules: { "<always|encounterId>": Rule[] } }                // planView (AuraRules.md)
 ```
 
 - **Caching:** `ETag: "<bundleHash>"`, `Cache-Control: private, no-cache`.
@@ -194,14 +195,14 @@ must be added to the council by hand; ours needs no setup from anyone.
 ## Live hint: `addonBundle`
 
 On the event stream (`/api/guild/:guild/events`), `event: addonBundle`,
-`data: { reason, reasons }` with reasons from `plan`, `roster`, `loot`,
+`data: { reason, reasons }` with reasons from `plan`, `auras`, `roster`, `loot`,
 `permissions`. No
 ids or data: the Toolkit refetches the bundle (an unchanged hash costs a 304).
 Coalesced on the server for 1 s; the Toolkit should still debounce.
 
 | Change | Who is told |
 | --- | --- |
-| Any cooldown plan, the roster team, Loot settings | everyone connected |
+| Any cooldown plan or aura sound list, the roster team, Loot settings | everyone connected |
 | A wishlist | its owner and connected lootEdit |
 | Sims or ledger rows | the same people `lootSims` / `lootLedger` go to (owners and lootEdit) |
 | A person's permissions (role, bucket or override) | that person; everyone for a guild-wide change |
