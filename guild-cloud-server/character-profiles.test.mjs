@@ -857,3 +857,16 @@ test('sim gear and talents are asked for and saved only with SimC set up', async
     await p.close();
   }
 });
+
+test('simOf gives what our own sims read from the last armory answer', async () => {
+  const net = fakeNet();
+  const { p } = make(net, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' } });
+  const list = chars('Evi');
+  assert.equal(await p.simOf(list[0].key), null);
+  await p.refreshNow(list);
+  const entry = await p.simOf(list[0].key);
+  assert.equal(entry.found, true);
+  assert.ok(entry.at > 0);
+  assert.equal(entry.sim.gear[0].slot, 'HEAD');
+  await p.close();
+});
