@@ -14,6 +14,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createPullDesk } from './pulldesk.mjs';
+import { loadEnvFile } from './env-file.mjs';
 import { createWclClient } from './recruit-clients.mjs';
 import { createCoach } from './coach.mjs';
 import { createWatcher } from './watcher.mjs';
@@ -78,21 +79,7 @@ const SERVER_VERSION = (() => {
   }
 })();
 
-const loadEnvFile = () => {
-  try {
-    const contents = fs.readFileSync(path.join(SERVER_DIR, '.env'), 'utf8');
-    for (const line of contents.split(/\r?\n/)) {
-      const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line.trim());
-      if (!match || match[1] in process.env) continue;
-      const value = match[2].replace(/^(['"])(.*)\1$/, '$2');
-      process.env[match[1]] = value;
-    }
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-};
-
-loadEnvFile();
+loadEnvFile(SERVER_DIR);
 
 const HOST = process.env.GUILD_CLOUD_HOST || '127.0.0.1';
 const PORT = Number.parseInt(process.env.GUILD_CLOUD_PORT || '8787', 10);

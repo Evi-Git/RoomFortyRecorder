@@ -305,7 +305,7 @@ const readBodyWithCap = async (res, maxBytes, controller) => {
   return text;
 };
 
-const fetchReportText = async (source, fetchImpl, timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_REPORT_BYTES) => {
+export const fetchReportText = async (source, fetchImpl, timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_REPORT_BYTES) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const providerLabel = source.provider === 'raidbots' ? 'Raidbots' : 'QE Live';
