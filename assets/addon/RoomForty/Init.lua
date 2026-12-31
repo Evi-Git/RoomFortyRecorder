@@ -422,6 +422,17 @@ function RF.ServerTime()
   return os.time()
 end
 
+--- "2 hours ago" for a number of seconds.
+function RF.AgoText(seconds)
+  for _, unit in ipairs({ { 86400, "day" }, { 3600, "hour" }, { 60, "minute" } }) do
+    local n = math.floor(seconds / unit[1])
+    if n >= 1 then
+      return string.format("%d %s%s ago", n, unit[2], n == 1 and "" or "s")
+    end
+  end
+  return "just now"
+end
+
 -- ---- Core ADDON_LOADED / PLAYER_LOGIN lifecycle ----------------------------
 
 if RF.IsWoW then

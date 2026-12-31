@@ -167,13 +167,19 @@ Profile.DEFAULTS = {
 -- them, so it is found in one place only.
 --   section  the menu heading a page stands under
 --   master   the feature's own switch: in the page's header, and "Off" in the menu
---   shows    switches of other pages this one shows as well
+--   cards    Overview only: the main switches it draws as cards
 --   actions  buttons on top: a callback to fire, or a command of `Settings.ACTIONS`
 --   old      names from before 0.2.13, for the search
 Profile.PAGES = {
   { id = "overview", label = "Overview", icon = "home", intro = "What is on, and what you need before a raid.",
-    actions = { { "timeline", main = true }, { "test" }, { "version" } },
-    shows = { "modules.Reminders.enabled", "note.enabled", "modules.Timers.enabled", "modules.Loot.enabled", "audio.enabled" },
+    cards = { -- `off`: who does it instead
+      { "modules.Reminders.enabled", icon = "bell", text = "Your calls from the plan" },
+      { "note.enabled", icon = "note", text = "Assignments as a list" },
+      { "modules.Timers.enabled", icon = "clock", text = "Bars, big text and warnings", off = "Off: BigWigs or DBM does this" },
+      { "modules.Loot.enabled", icon = "chest", text = "Answers, votes and awards", off = "Off: you press Pass yourself" },
+      { "audio.enabled", icon = "sound", text = "Everything you hear from us" },
+      { "modules.QoL.enabled", icon = "wrench", text = "Invites, notices, repairs, counters" },
+    },
     groups = {
       { "What is on", {
         { key = "modules.QoL.enabled", requiresModule = "QoL", label = "Group and comfort tools", kind = "toggle", old = "Enable Quality of Life Module", desc = "Invites, group notices, the combat log, repairs, tooltips and fight counters." },
@@ -329,7 +335,7 @@ Profile.PAGES = {
     } },
 
   { id = "version", section = "With the group", label = "Version check", icon = "shield", intro = "Who has the addon, the plan and loot, in your group right now.",
-    actions = { { "version", main = true } }, groups = {} },
+    groups = {} },
 
   { id = "fight", section = "Just for me", label = "Fight counters", icon = "heart", old = "Repair & Fight Tools", requiresModule = "QoL", intro = "Battle resses left, and how long the fight lasts.",
     groups = {

@@ -2,7 +2,8 @@
 --
 -- The window draws `Profile.PAGES` (Profile.lua): a menu where every page is always
 -- in the same place, a page header with the feature's own switch, and its settings
--- as rows in named groups. The search and "Changed by me" use the same rows.
+-- as rows in named groups. The search and "Changed by me" use the same rows. Overview,
+-- Version check and Profiles draw something of their own first (`CONTENT`).
 
 local RF = _G.RoomForty
 local Settings = {}
@@ -22,11 +23,12 @@ local ui = {
   rowPool = {},
   groupPool = {},
   actionButtons = {},
+  content = {}, -- by page id: the frame a page draws itself
   liveTestRunning = false,
 }
 
 local function liveTestLabel()
-  return ui.liveTestRunning and "Stop the test" or "Play a 30-second test"
+  return ui.liveTestRunning and "Stop the test" or "Play a test"
 end
 
 local function isModuleInstalled(modName)
@@ -43,7 +45,7 @@ end
 Settings.ACTIONS = {
   timeline = { label = "Open the timeline", width = 140, closes = true, run = function() RF.FireCallback("OPEN_TIMELINE", "") end },
   timelineTest = { label = "Try it on a made-up fight", width = 176, closes = true, run = function() RF.FireCallback("OPEN_TIMELINE", "test") end },
-  test = { label = liveTestLabel, width = 160, tip = "Reminders and voice, as in a fight. Escape stops it too.", run = function() RF.FireCallback("RUN_LIVE_TEST") end },
+  test = { label = liveTestLabel, width = 108, tip = "30 seconds of reminders and voice, as in a fight. Escape stops it too.", run = function() RF.FireCallback("RUN_LIVE_TEST") end },
   version = { label = "Version check", width = 120, tip = "Who has the addon, which version, the plan and loot.", run = function()
     if RF.ReadyCheck then RF.ReadyCheck.RunVersionCheck() end
   end },
@@ -190,6 +192,7 @@ end
 
 local PROV_W = CONTENT_W - CONTROL_W - 44 - 122 -- beside Keep and Accept
 
+-- A holder with less room has its own `provWidth` and a shorter `provText`.
 local function paintProvenance(holder, item, locked)
   local prov = (locked or item.kind == "button") and "guild" or RF.Profile.GetProvenance(item.key)
   local updated = prov == "updated"
@@ -204,9 +207,10 @@ local function paintProvenance(holder, item, locked)
   holder.resetBtn:SetScript("OnClick", reset)
   RF.Theme.StyleFontString(holder.prov, 13, "statusAmber", "window")
   holder.prov:SetWidth(0)
-  holder.prov:SetText(updated and ("Guild updated: now " .. formatValue(RF.Profile.GetGuildDefault(item.key), item)) or "")
+  holder.prov:SetText(updated and ((holder.provText or "Guild updated: now ") .. formatValue(RF.Profile.GetGuildDefault(item.key), item)) or "")
   holder.prov:SetShown(updated)
-  if holder.prov:GetStringWidth() > PROV_W then holder.prov:SetWidth(PROV_W) end
+  local room = holder.provWidth or PROV_W
+  if holder.prov:GetStringWidth() > room then holder.prov:SetWidth(room) end
   holder.keepBtn:SetShown(updated)
   holder.keepBtn:SetScript("OnClick", function()
     RF.Profile.AcknowledgeGuildUpdate(item.key)
@@ -435,6 +439,142 @@ local function acquireGroup(parent, idx)
   return group
 end
 
+local function cardText(parent, size, color)
+  local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  fs:SetJustifyH("LEFT")
+  fs:SetWordWrap(false)
+  RF.Theme.StyleFontString(fs, size, color, "window")
+  return fs
+end
+
+-- Overview: the main switches as cards, this week's plan, and the version check.
+local CARD_GAP, CARD_H, SECTION_H = 10, 62, 58
+local CARD_W = (CONTENT_W - CARD_GAP) / 2
+local CARD_TEXT_W = CARD_W - 64 - 64 -- between the icon and the switch
+
+local function createSwitchCard(parent, entry)
+  local card = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  card.entry = entry
+  card:SetSize(CARD_W, CARD_H)
+  RF.Theme.ApplyBackdrop(card, "bgCard", "borderHairline")
+  card.iconBox = CreateFrame("Frame", nil, card, "BackdropTemplate")
+  card.iconBox:SetSize(38, 38)
+  card.iconBox:SetPoint("LEFT", card, "LEFT", 14, 0)
+  card.icon = card.iconBox:CreateTexture(nil, "ARTWORK")
+  card.icon:SetSize(21, 21)
+  card.icon:SetPoint("CENTER", card.iconBox, "CENTER", 0, 0)
+  RF.Theme.SetIcon(card.icon, entry.icon)
+  card.label = cardText(card, 15, "textPrimary")
+  card.label:SetPoint("BOTTOMLEFT", card, "LEFT", 64, 1)
+  card.desc = cardText(card, 13, "textSecondary")
+  card.desc:SetPoint("TOPLEFT", card, "LEFT", 64, -3)
+  card.desc:SetWidth(CARD_TEXT_W)
+  card.toggle = RF.Widgets.CreateToggleSwitch(card, { showLabel = false })
+  card.toggle:SetPoint("RIGHT", card, "RIGHT", -14, 0)
+  addProvenance(card, card)
+  card.provText, card.provWidth = "Guild: now ", CARD_TEXT_W - 122
+  card.resetBtn:SetPoint("LEFT", card.label, "RIGHT", 10, 0)
+  card.prov:SetPoint("TOPLEFT", card, "LEFT", 64, -5)
+  card.keepBtn:SetPoint("LEFT", card.prov, "RIGHT", 8, 0)
+  card:EnableMouse(true)
+  local function backdrop(key)
+    return function() RF.Theme.ApplyBackdrop(card, key, "borderHairline") end
+  end
+  card:SetScript("OnEnter", backdrop("bgCardHover"))
+  card:SetScript("OnLeave", backdrop("bgCard"))
+  card:SetScript("OnHide", backdrop("bgCard"))
+  return card
+end
+
+local function paintSwitchCard(card)
+  local entry = card.entry
+  local item = RF.Profile.GetItem(entry[1])
+  local locked = not isModuleInstalled(item.requiresModule)
+  local on = RF.Profile.Get(item.key) == true and not locked
+  RF.Theme.ApplyBackdrop(card.iconBox, on and "bgAccentBtn" or "bgSidebar", "borderHairline")
+  local tint = RF.Theme.GetColor(on and "accentText" or "textSecondary")
+  card.icon:SetVertexColor(tint[1], tint[2], tint[3], 1)
+  RF.Theme.StyleFontString(card.label, 15, locked and "textMuted" or "textPrimary", "window")
+  card.label:SetText(item.label)
+  card.desc:SetText(locked and "Not loaded. Restart WoW after an update." or not on and entry.off or entry.text)
+  card.toggle:SetEnabledState(not locked)
+  card.toggle:SetValue(RF.Profile.Get(item.key) == true, true)
+  card.toggle:SetOnChange(function(value) setToggle(item, value) end)
+  card.desc:SetShown(not paintProvenance(card, item, locked))
+end
+
+-- A box with a title, a line and room for buttons on the right.
+local function createSection(parent, title, y)
+  local box = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  box:SetSize(CONTENT_W, SECTION_H)
+  box:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+  RF.Theme.ApplyBackdrop(box, "bgCard", "borderHairline")
+  box.title = cardText(box, 15, "textPrimary")
+  box.title:SetPoint("BOTTOMLEFT", box, "LEFT", 14, 1)
+  box.title:SetText(title)
+  box.line = cardText(box, 13, "textSecondary")
+  box.line:SetPoint("TOPLEFT", box, "LEFT", 14, -3)
+  return box
+end
+
+-- The page's buttons, right to left.
+local function placeActions(box, child, ids)
+  local x = -14
+  for i, id in ipairs(ids) do
+    local btn = actionButton(child, id)
+    btn:SetVariant(i == 1 and id == "timeline" and "accent" or "secondary")
+    paintAction(btn, id)
+    btn:SetFrameLevel(box:GetFrameLevel() + 2)
+    btn:ClearAllPoints()
+    btn:SetPoint("RIGHT", box, "RIGHT", x, 0)
+    btn:Show()
+    x = x - btn:GetWidth() - 8
+  end
+end
+
+local function planLine()
+  local summary = RF.GetDataSummary()
+  if summary.status == "serverUnsupported" then
+    return "The guild server needs an update. Tell an officer."
+  end
+  local reminders = RF.GetModule("Reminders")
+  local week = reminders and reminders.Engine and reminders.Engine.WeekSummary()
+  if not week or (week.bosses == 0 and not summary.loaded) then
+    return "Not synced yet. Run the Toolkit app, then type /reload."
+  elseif week.bosses == 0 then
+    return week.older and "No plan for this week yet. Until there is one, the last one plays." or "No plan for this week yet."
+  end
+  local bosses = plural(week.bosses, "boss")
+  if week.bosses > 1 then bosses = week.bosses .. " bosses" end
+  local mine = week.mine == 0 and "No reminders for you." or plural(week.mine, "reminder") .. " for you."
+  local changed = week.changedAt and ", changed " .. RF.AgoText(RF.ServerTime() - week.changedAt) or ""
+  return bosses .. changed .. ". " .. mine
+end
+
+local function paintOverview(child)
+  local f = ui.content.overview
+  if not f then
+    f = CreateFrame("Frame", nil, child)
+    f.cards = {}
+    local rowH = CARD_H + CARD_GAP
+    for i, entry in ipairs(RF.Profile.GetPage("overview").cards) do
+      local card = createSwitchCard(f, entry)
+      card:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) % 2 * (CARD_W + CARD_GAP), -math.floor((i - 1) / 2) * rowH)
+      f.cards[i] = card
+    end
+    local y = -math.ceil(#f.cards / 2) * rowH - 4
+    f.plan = createSection(f, "This week's plan", y)
+    f.before = createSection(f, "Before the raid", y - SECTION_H - 14)
+    f.before.line:SetText("See who has the addon, the plan and loot.")
+    f:SetSize(CONTENT_W, -y + 2 * SECTION_H + 14)
+  end
+  for _, card in ipairs(f.cards) do paintSwitchCard(card) end
+  f.plan.line:SetText(planLine())
+  placeActions(f.plan, child, { "timeline", "test" })
+  placeActions(f.before, child, { "version" })
+  return f
+end
+
 -- Profiles: which one is in use, and what to do with it.
 local function ensureProfileCard(parent)
   if ui.frame.profCard then return ui.frame.profCard end
@@ -538,7 +678,8 @@ local function ensureProfileCard(parent)
   return card
 end
 
-local function paintProfileCard(card)
+local function paintProfiles(child)
+  local card = ensureProfileCard(child)
   local names, options = RF.Profile.ListProfiles(), {}
   for i, name in ipairs(names) do
     options[i] = { name, name }
@@ -548,7 +689,19 @@ local function paintProfileCard(card)
   card.info:SetText(plural(RF.Profile.CountOverrides(), "setting") .. " changed by you.")
   card.DisarmConfirms()
   card.deleteBtn:SetEnabledState(#names > 1)
+  return card
 end
+
+-- What a page draws itself, above its settings: `paint` returns the frame, sized;
+-- `opened` runs when you come to the page.
+local CONTENT = {
+  overview = { paint = paintOverview },
+  version = {
+    paint = function(child) return RF.ReadyCheck.PaintPage(child, CONTENT_W) end,
+    opened = function() RF.ReadyCheck.OnPageOpened() end,
+  },
+  profiles = { paint = paintProfiles },
+}
 
 -- A line above the settings, when there is something to say about the page.
 local function pageNote(page)
@@ -562,22 +715,6 @@ local function pageNote(page)
       return reminders.LivePush.GetStatusSummary(), "textSoft"
     end
   end
-end
-
--- What the page shows: named groups of settings.
-local function pageGroups(page)
-  local out = {}
-  for g, group in ipairs(page.groups) do
-    local items = {}
-    for _, key in ipairs(g == 1 and page.shows or {}) do
-      items[#items + 1] = RF.Profile.GetItem(key)
-    end
-    for _, item in ipairs(group[2]) do
-      items[#items + 1] = item
-    end
-    out[#out + 1] = { group[1], items }
-  end
-  return out
 end
 
 -- The matches, under the page and group they are in.
@@ -634,7 +771,6 @@ local function renderContent()
     group.box:Hide()
   end
   for _, btn in pairs(ui.actionButtons) do btn:Hide() end
-  if ui.frame.profCard then ui.frame.profCard:Hide() end
   ui.frame.note:Hide()
 
   local page, groups, count, mine
@@ -642,19 +778,23 @@ local function renderContent()
     groups, count, mine = filteredGroups()
   else
     page = RF.Profile.GetPage(ui.page)
-    groups = pageGroups(page)
+    groups = page.cards and {} or page.groups -- cards are its settings already
+  end
+  -- Drawn again, a page's own frame stays up: a click on it isn't lost.
+  for id, frame in pairs(ui.content) do
+    if not page or page.id ~= id then frame:Hide() end
   end
   paintPageHeader(page, count, mine)
 
   local y = -14
   if page then
-    if page.id == "profiles" then
-      local card = ensureProfileCard(child)
-      paintProfileCard(card)
-      card:ClearAllPoints()
-      card:SetPoint("TOPLEFT", child, "TOPLEFT", 0, y)
-      card:Show()
-      y = y - card:GetHeight() - 14
+    if CONTENT[page.id] then
+      local frame = CONTENT[page.id].paint(child)
+      ui.content[page.id] = frame
+      frame:ClearAllPoints()
+      frame:SetPoint("TOPLEFT", child, "TOPLEFT", 0, y)
+      frame:Show()
+      y = y - frame:GetHeight() - 14
     end
     local x = 0
     for _, entry in ipairs(page.actions or {}) do
@@ -736,9 +876,20 @@ local function paintMenuButton(btn)
   btn.tag:SetText(isPageOn(btn.page) and "" or "Off")
 end
 
+-- Tells the page you came to it. Whoever calls this draws it next.
+local function pageOpened()
+  local content = not isFiltered() and CONTENT[ui.page]
+  if content and content.opened then
+    ui.suppressFullRefresh = true
+    content.opened()
+    ui.suppressFullRefresh = false
+  end
+end
+
 local function goTo(pageId)
   ui.page = pageId
   clearFilter()
+  pageOpened()
   Settings.Refresh()
   ui.frame.scrollWrap.ScrollToTop()
 end
@@ -813,15 +964,15 @@ local function ensureWindow()
     subtitle = "by Room Forty · v" .. RF.VERSION,
   })
   ui.frame = f
-  f.rowPool, f.actions = ui.rowPool, ui.actionButtons
+  f.rowPool, f.actions, f.content = ui.rowPool, ui.actionButtons, ui.content
 
   f.accentDot:Hide()
   f.logo = f.header:CreateTexture(nil, "OVERLAY")
-  f.logo:SetSize(24, 24)
+  f.logo:SetSize(30, 30)
   f.logo:SetPoint("LEFT", f.header, "LEFT", 12, 0)
   RF.Theme.SetIcon(f.logo, "logo")
-  local cy = RF.Theme.GetColor("accentCyan")
-  f.logo:SetVertexColor(cy[1], cy[2], cy[3], 1)
+  local grey = RF.Theme.GetColor("textSecondary") -- as "by Room Forty" beside it
+  f.logo:SetVertexColor(grey[1], grey[2], grey[3], 1)
   f.titleText:ClearAllPoints()
   f.titleText:SetPoint("LEFT", f.logo, "RIGHT", 9, 0)
   RF.Theme.StyleFontString(f.subtitleText, 13, "textSecondary", "window")
@@ -990,6 +1141,7 @@ function Settings.Toggle()
   if ui.frame:IsShown() and not moved then
     ui.frame:Hide()
   else
+    if not ui.frame:IsShown() then pageOpened() end
     ui.frame:Show() -- moved away, it comes back instead of closing
     Settings.Refresh()
   end
@@ -1167,6 +1319,11 @@ if RF.IsWoW then
   end)
   RF.RegisterCallback("PROFILE_CHANGED", Settings, function()
     Settings.Refresh()
+  end)
+  RF.RegisterCallback("VERSION_CHECK_CHANGED", Settings, function()
+    if ui.page == "version" and not ui.suppressFullRefresh and ui.frame and ui.frame:IsShown() and not isFiltered() then
+      renderContent()
+    end
   end)
   -- A test can start before the window exists, so its state is kept here.
   RF.RegisterCallback("LIVE_TEST_CHANGED", Settings, function(_, running)

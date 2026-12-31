@@ -2,7 +2,8 @@
 /**
  * [RoomFortyRecorder] Draws `assets/addon/RoomForty/Media/Icons.tga`: the line
  * icons of the `/tk` window, white in one sheet of 32 px cells (tinted in game).
- * Our own drawings, as SVG paths on a 20 x 20 grid.
+ * Our own drawings, as SVG paths on a 20 x 20 grid. The logo is filled: the 4 and
+ * the keyhole of `assets/brand/keyhole-40.svg`.
  *
  * Usage:
  *   node tools/addon/build-icons.mjs          # write the texture
@@ -41,8 +42,15 @@ const ICONS = {
   font: 'M3 16.5L8 4l5 12.5M4.7 12.5h6.6M13.5 16.5l2-5 2 5',
   person: 'M10 9.5a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6zM3.5 17.5c0-4 3-5.5 6.5-5.5s6.5 1.5 6.5 5.5',
   search: 'M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM12.5 12.5L17 17',
-  logo: 'M10 1.500l7.5 4.300v8.400L10 18.500l-7.5-4.300V5.800zM6.5 7.200h7M10 7.200v6.6',
+  logo: [
+    'M21.28 47.65L5.85 47.65L5.85 41.72L19 20.99L28.56 20.99L28.56 41.66L32.41 41.66L32.41 47.65L28.56 47.65L28.56 53L21.28 53L21.28 47.65ZM13.39 41.66L21.45 41.66L21.45 29.07L21.19 29.07L13.39 41.40Z',
+    'M36 24a10 10 0 1 1 20 0a10 10 0 1 1 -20 0Z',
+    'M40 29L52 29L56 53L36 53Z',
+  ],
 };
+// The mark is about 50 x 39 on a 64 grid: as wide as the cell, in its middle.
+const MARK_SCALE = 19 / 50.15;
+const markPoint = ([x, y]) => [10 + (x - 30.925) * MARK_SCALE, 10 + (y - 33.5) * MARK_SCALE];
 
 /** One SVG path (absolute and relative M L H V C S A Z) as polylines. */
 function flatten(d) {
@@ -106,6 +114,39 @@ function distance(px, py, [ax, ay], [bx, by]) {
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
+/** How far a point is from the nearest line. */
+function nearest(px, py, lines) {
+  let near = Infinity;
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i += 1) near = Math.min(near, distance(px, py, line[i - 1], line[i]));
+  }
+  return near;
+}
+
+/** Is it inside a filled shape? A line within another one is a hole. */
+function inside(px, py, lines) {
+  let odd = false;
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i += 1) {
+      const [[ax, ay], [bx, by]] = [line[i - 1], line[i]];
+      if (ay > py !== by > py && px < ax + ((py - ay) * (bx - ax)) / (by - ay)) odd = !odd;
+    }
+  }
+  return odd;
+}
+
+const clamp = (v) => Math.max(0, Math.min(1, v));
+
+/** How much of a pixel an icon covers: `(x, y)` in, 0 to 1 out. */
+function painter(icon) {
+  if (typeof icon === 'string') {
+    const lines = flatten(icon);
+    return (x, y) => clamp(STROKE / 2 - nearest(x, y, lines) * SCALE + 0.5);
+  }
+  const shapes = icon.map((d) => flatten(d).map((line) => line.map(markPoint)));
+  return (x, y) => Math.max(...shapes.map((s) => clamp(nearest(x, y, s) * SCALE * (inside(x, y, s) ? 1 : -1) + 0.5)));
+}
+
 const names = Object.keys(ICONS);
 if (names.length > COLS * ROWS) throw new Error('The sheet is full: make it bigger here and in Theme.lua.');
 const [width, height] = [COLS * CELL, ROWS * CELL];
@@ -118,16 +159,10 @@ header[17] = 8; // 8 alpha bits, last row first
 const pixels = Buffer.alloc(width * height * 4, 255);
 for (let i = 3; i < pixels.length; i += 4) pixels[i] = 0;
 names.forEach((name, index) => {
-  const lines = flatten(ICONS[name]);
+  const cover = painter(ICONS[name]);
   for (let y = 0; y < CELL; y += 1) {
     for (let x = 0; x < CELL; x += 1) {
-      let near = Infinity;
-      for (const line of lines) {
-        for (let i = 1; i < line.length; i += 1) {
-          near = Math.min(near, distance((x + 0.5) / SCALE, (y + 0.5) / SCALE, line[i - 1], line[i]) * SCALE);
-        }
-      }
-      const alpha = Math.max(0, Math.min(1, STROKE / 2 - near + 0.5));
+      const alpha = cover((x + 0.5) / SCALE, (y + 0.5) / SCALE);
       const at = ((height - 1 - Math.floor(index / COLS) * CELL - y) * width + (index % COLS) * CELL + x) * 4;
       pixels[at + 3] = Math.round(alpha * 255);
     }
