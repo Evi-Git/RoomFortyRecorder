@@ -528,6 +528,21 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
     expect(fs.readFileSync(dataLua, 'utf8')).not.toContain('serverUnsupported');
   });
 
+  test('a refresh after the sign-in came back leaves "waiting" behind', async () => {
+    await writeBundledAddon(mockBundledRoot);
+    mockAddonBundleRequest.mockResolvedValueOnce({
+      status: 200,
+      data: makeBundle(),
+      etag: '"w1"',
+    });
+    const sync = WowAddonSync.getInstance();
+    await sync.syncNow(false);
+    mockSignInState = 'offline';
+    expect((await sync.refreshEnvironment()).state).toBe('waiting');
+    mockSignInState = 'connected';
+    expect((await sync.refreshEnvironment()).state).toBe('synced');
+  });
+
   test.each(['connecting', 'offline'] as const)(
     'says "waiting", not "signed out", while the sign-in is %s',
     async (state) => {
@@ -1821,6 +1836,27 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
           ['cd:gone', true, null],
         ]);
       });
+
+      test.each([403, 404])(
+        'a change the server answers %i to is said, and the copy dropped',
+        async (status) => {
+          const sync = await setup();
+          await sync.syncNow(false);
+          mockAddonPersonalRequest.mockResolvedValueOnce({ status, data: {} });
+          const res = await sync.handle({
+            action: 'personalDismiss',
+            key: '1-16',
+            reminderId: 'cd:gone',
+          });
+          expect(res).toEqual({
+            ok: false,
+            error: "This guild server isn't sending personal edits yet.",
+          });
+          expect(await sync.handle({ action: 'personalEdits' })).toMatchObject({
+            data: { available: false },
+          });
+        },
+      );
 
       test('dismiss PUTs one higher-rev bucket, updates the view and forces a sync', async () => {
         const sync = await setup();

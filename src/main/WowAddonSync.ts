@@ -1037,6 +1037,11 @@ export default class WowAddonSync {
       nextState === 'standby'
     ) {
       nextState = dataHash ? 'synced' : 'signedOut';
+    } else if (
+      dataHash &&
+      (nextState === 'waiting' || nextState === 'signedOut')
+    ) {
+      nextState = 'synced';
     }
 
     return this.updateStatus({
