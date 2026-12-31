@@ -362,6 +362,9 @@ const IGNORED_SLOTS = new Set(['shirt', 'tabard']);
 // Blizzard's numeric inventory types that can take both hands.
 const TWO_HAND_INV_TYPES = { 15: 'RANGED', 17: 'TWOHWEAPON', 26: 'RANGEDRIGHT' };
 
+/** How `charIlvl` counts two-handers, saved with each import. */
+export const ILVL_RULE = 2;
+
 /**
  * Equipped item level of `[{ slot, ilvl, twoHand }]`: the mean, with a
  * two-hander and no off hand counted twice. For imports and our own sims.
@@ -1283,6 +1286,7 @@ export const createLootSims = (context) => {
         const fullRecords = records.map((rec) => ({
           cid,
           ...rec,
+          ilvlRule: ILVL_RULE,
           importedAt,
           by,
           byName,

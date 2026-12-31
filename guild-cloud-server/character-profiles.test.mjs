@@ -878,3 +878,32 @@ test('a failed talent answer keeps the last talents of the same spec', async () 
   assert.equal(await talents(), null);
   await p.close();
 });
+
+test("a failed talent answer doesn't keep another spec's talents", async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let specId = 65;
+  let down = false;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('/specializations')) {
+      return down ? reply({}, 500) : reply({ specializations: [{ specialization: { id: 65 }, loadouts: [{ is_active: true, talent_loadout_code: 'CODE' }] }] });
+    }
+    const res = await net.fetchImpl(url);
+    const body = await res.json();
+    if (body.active_spec) body.active_spec.id = specId;
+    return reply(body, res.status);
+  };
+  let time = Date.now();
+  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => (time += 3600000) });
+  const list = chars('Evi');
+  const sim = async () => {
+    await p.refreshNow(list);
+    return Object.values(JSON.parse(fs.readFileSync(path.join(storage, 'roster', 'profiles.json'), 'utf8')).chars)[0].armory.data.sim;
+  };
+  assert.equal((await sim()).talents, 'CODE');
+  specId = 66;
+  down = true;
+  const after = await sim();
+  assert.deepEqual([after.specId, after.talents], [66, null]);
+  await p.close();
+});

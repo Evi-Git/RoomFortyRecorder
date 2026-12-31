@@ -2,7 +2,7 @@
 // import makes (docs/Loot.md). The run is dressed as a Raidbots answer and
 // read by the same parser, so the stored shape can't drift from an import.
 
-import { meanIlvl, parseRaidbotsReport } from './loot-sims.mjs';
+import { ILVL_RULE, meanIlvl, parseRaidbotsReport } from './loot-sims.mjs';
 import { SimcError, simcSlot, specOf, wornTwoHander } from './simc-items.mjs';
 
 const piecesOf = ({ gear, specId }) => {
@@ -13,15 +13,17 @@ const piecesOf = ({ gear, specId }) => {
 };
 
 /**
- * Whether a saved record's `charIlvl` is this gear's item level. Imports saved
- * before a two-hander rule change counted a bow once and a lone wand twice, and
- * the report they came from is gone, so a lone main hand may count either way.
+ * Whether a saved record's `charIlvl` is this gear's item level. Imports without
+ * `ilvlRule` were saved when a bow counted once and a lone wand twice, and the
+ * report they came from is gone, so their lone main hand may count either way.
  */
-export const sameIlvl = (saved, character) => {
+export const sameIlvl = (record, character) => {
   const pieces = piecesOf(character);
-  return [true, false].some((twoHand) => {
-    const ilvl = meanIlvl(pieces.map((p) => (p.slot === 'main_hand' ? { ...p, twoHand } : p)));
-    return ilvl !== null && Math.abs(ilvl - saved) < 0.05;
+  const old = record?.source !== 'simc' && !(record?.ilvlRule >= ILVL_RULE);
+  return (old ? [true, false] : [null]).some((twoHand) => {
+    const counted = twoHand === null ? pieces : pieces.map((p) => (p.slot === 'main_hand' ? { ...p, twoHand } : p));
+    const ilvl = meanIlvl(counted);
+    return ilvl !== null && Math.abs(ilvl - record?.charIlvl) < 0.05;
   });
 };
 

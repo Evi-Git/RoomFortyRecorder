@@ -89,10 +89,26 @@ test('an import counts bows, guns and two-handers twice, and a lone wand once', 
   assert.equal(imported(26, 19), 715);
 });
 
-test('a saved item level is matched under the old and new two-hander rules', () => {
-  const bow = character(253, [gearOf('HEAD', 1, { ilvl: 700 }), gearOf('MAIN_HAND', 2, { ilvl: 730, inv: 'RANGED' })]);
-  assert.equal(sameIlvl(720, bow), true);
-  assert.equal(sameIlvl(715, bow), true); // an import from before
-  assert.equal(sameIlvl(717, bow), false);
-  assert.equal(sameIlvl(null, bow), false);
+const bowHunter = (bow) => character(253, [gearOf('HEAD', 1, { ilvl: 700 }), gearOf('MAIN_HAND', 2, { ilvl: bow, inv: 'RANGED' })]);
+
+test('a saved item level from an older import is matched under both two-hander rules', () => {
+  const old = (charIlvl) => ({ source: 'raidbots', charIlvl });
+  assert.equal(sameIlvl(old(720), bowHunter(730)), true);
+  assert.equal(sameIlvl(old(715), bowHunter(730)), true);
+  assert.equal(sameIlvl(old(717), bowHunter(730)), false);
+  assert.equal(sameIlvl(old(null), bowHunter(730)), false);
+});
+
+test('a new import or our own sim counts one way, so a bow 3 levels up is a change', () => {
+  // 14 other slots and a 710 bow are 707.0, and so is the old count with a 713 bow.
+  const others = ['NECK', 'SHOULDER', 'BACK', 'CHEST', 'WRIST', 'HANDS', 'WAIST', 'LEGS', 'FEET', 'FINGER_1', 'FINGER_2', 'TRINKET_1', 'TRINKET_2'];
+  const hunter = (bow) => character(253, [
+    gearOf('HEAD', 1, { ilvl: 701 }),
+    ...others.map((slot) => gearOf(slot, 1, { ilvl: 707 })),
+    gearOf('MAIN_HAND', 2, { ilvl: bow, inv: 'RANGED' }),
+  ]);
+  for (const record of [{ source: 'raidbots', charIlvl: 707, ilvlRule: 2 }, { source: 'simc', charIlvl: 707 }]) {
+    assert.equal(sameIlvl(record, hunter(710)), true);
+    assert.equal(sameIlvl(record, hunter(713)), false);
+  }
 });
