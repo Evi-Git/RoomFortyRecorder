@@ -59,6 +59,9 @@ boss-debuffs.mjs
 boss-debuffs-extract.mjs
 loot.mjs
 loot-sims.mjs
+simc-items.mjs
+simc-input.mjs
+simc-record.mjs
 loot-ledger.mjs
 loot-overview.mjs
 addon-sync.mjs
