@@ -367,6 +367,39 @@ const SideMenu = (props: IProps) => {
     );
   };
 
+  // [RoomFortyRecorder] Home has no menu row: a button beside the search box
+  // (above it in the icon strip).
+  const renderHomeButton = (d: Destination) => {
+    const open = currentId === d.id;
+    const name = destinationLabel(d, language);
+    const Icon = d.icon;
+    return (
+      <Tooltip content={name} side={rail ? 'right' : 'bottom'}>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label={name}
+          aria-current={open ? 'page' : undefined}
+          className={cn(
+            'h-9 shrink-0 rounded-[10px] border-panel-line bg-panel-raised/40 text-foreground hover:border-brand/40 hover:bg-brand/15 hover:text-foreground-lighter',
+            rail ? 'w-full' : 'w-9',
+            open && 'border-brand/30 bg-brand/15 !text-brand hover:!text-brand',
+          )}
+          onClick={(e) => openDestination(d.id, e.ctrlKey || e.metaKey)}
+          // Middle-click opens a new tab, without the scroll cursor.
+          onMouseDown={(e) => {
+            if (e.button === 1) e.preventDefault();
+          }}
+          onAuxClick={(e) => {
+            if (e.button === 1) openDestination(d.id, true);
+          }}
+        >
+          <Icon size={16} />
+        </Button>
+      </Tooltip>
+    );
+  };
+
   const renderGroup = (
     id: string,
     heading: string | undefined,
@@ -452,35 +485,44 @@ const SideMenu = (props: IProps) => {
             </Button>
           </Tooltip>
         </div>
-        {/* Ctrl+K: search or jump to any page, boss, setting or action. */}
-        {rail ? (
-          <Tooltip content="Search (Ctrl+K)" side="right">
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-9 w-full rounded-[10px] border-panel-line bg-panel-raised/40 text-foreground hover:border-brand/40 hover:bg-brand/15 hover:text-foreground-lighter"
+        {/* Home, and Ctrl+K: search or jump to any page, boss, setting or
+            action. */}
+        <div
+          className={cn(
+            'flex w-full shrink-0',
+            rail ? 'flex-col gap-1' : 'gap-2',
+          )}
+        >
+          {homeDestination && renderHomeButton(homeDestination)}
+          {rail ? (
+            <Tooltip content="Search (Ctrl+K)" side="right">
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-9 w-full rounded-[10px] border-panel-line bg-panel-raised/40 text-foreground hover:border-brand/40 hover:bg-brand/15 hover:text-foreground-lighter"
+                aria-label="Search or jump to"
+                aria-keyshortcuts="Control+K"
+                onClick={openPalette}
+              >
+                <Search size={16} />
+              </Button>
+            </Tooltip>
+          ) : (
+            <button
+              type="button"
               aria-label="Search or jump to"
               aria-keyshortcuts="Control+K"
               onClick={openPalette}
+              className="flex h-9 min-w-0 flex-1 items-center gap-x-2 whitespace-nowrap rounded-[10px] border border-panel-line bg-panel-raised/40 px-2.5 text-[13px] font-sans text-foreground transition-colors hover:border-brand/40 hover:bg-panel-raised/70 hover:text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
             >
-              <Search size={16} />
-            </Button>
-          </Tooltip>
-        ) : (
-          <button
-            type="button"
-            aria-label="Search or jump to"
-            aria-keyshortcuts="Control+K"
-            onClick={openPalette}
-            className="flex h-9 w-full shrink-0 items-center gap-x-2 whitespace-nowrap rounded-[10px] border border-panel-line bg-panel-raised/40 px-2.5 text-[13px] font-sans text-foreground transition-colors hover:border-brand/40 hover:bg-panel-raised/70 hover:text-foreground-lighter focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
-          >
-            <Search size={15} aria-hidden="true" />
-            <span className="flex-1 text-left">Search or jump to…</span>
-            <kbd className="rounded-md border border-panel-line bg-panel/60 px-1.5 py-0.5 font-mono text-[10.5px] leading-none">
-              Ctrl K
-            </kbd>
-          </button>
-        )}
+              <Search size={15} aria-hidden="true" />
+              <span className="flex-1 text-left">Search</span>
+              <kbd className="rounded-md border border-panel-line bg-panel/60 px-1.5 py-0.5 font-mono text-[10.5px] leading-none">
+                Ctrl K
+              </kbd>
+            </button>
+          )}
+        </div>
 
         {/* Only this list scrolls; the status strip and Go live stay put. */}
         <ScrollArea
@@ -489,14 +531,12 @@ const SideMenu = (props: IProps) => {
           withScrollIndicators={rail}
         >
           <>
-            {homeDestination &&
-              renderGroup('home', undefined, [homeDestination])}
             {GROUPS.map((g) =>
               renderGroup(
                 g.id,
                 g.label,
                 visible.filter((d) => d.group === g.id && !d.paletteOnly),
-                'mt-4',
+                'mt-4 first:mt-0',
               ),
             )}
           </>

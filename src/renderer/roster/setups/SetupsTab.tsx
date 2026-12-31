@@ -340,7 +340,12 @@ const SetupsTab = () => {
     const now = dataRef.current;
     if (bossIds(now).length > 0)
       setConfirm({ from, fromWeek: found.w, docId: targetDocId });
-    else setup.send(carryOps(teamData, from, now), { docId: targetDocId });
+    else {
+      setup.send(carryOps(teamData, from, now), {
+        docId: targetDocId,
+        replace: true,
+      });
+    }
   };
 
   const lockAll = allLocked(teamData, data);
@@ -783,7 +788,7 @@ const SetupsTab = () => {
             <DialogDescription>
               This copies the week of {monthDay(nightDate(confirm.fromWeek))}:
               its bosses and seats, without pins. What this week holds now is
-              replaced. Undo brings it back.
+              removed for everyone. This can&apos;t be undone.
             </DialogDescription>
             <div className="flex gap-3">
               <Button
@@ -791,6 +796,7 @@ const SetupsTab = () => {
                 onClick={() => {
                   setup.send(carryOps(teamData, confirm.from, data), {
                     docId: confirm.docId,
+                    replace: true,
                   });
                   setConfirm(null);
                 }}
