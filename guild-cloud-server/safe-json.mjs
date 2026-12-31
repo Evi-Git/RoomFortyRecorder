@@ -31,6 +31,18 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // tool has the file open.
 const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
+const renameRetrying = async (from, to) => {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await fsp.rename(from, to);
+      return;
+    } catch (error) {
+      if (attempt >= 4 || !RETRY_CODES.has(error.code)) throw error;
+      await sleep(50 * (attempt + 1));
+    }
+  }
+};
+
 /** Write `body` to `file` so the file is always either the old or the new one. */
 export const writeFileAtomic = async (file, body) => {
   counter += 1;
@@ -43,15 +55,7 @@ export const writeFileAtomic = async (file, body) => {
     } finally {
       await handle.close();
     }
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        await fsp.rename(temp, file);
-        return;
-      } catch (error) {
-        if (attempt >= 4 || !RETRY_CODES.has(error.code)) throw error;
-        await sleep(50 * (attempt + 1));
-      }
-    }
+    await renameRetrying(temp, file);
   } catch (error) {
     await fsp.rm(temp, { force: true }).catch(() => {});
     throw error;
@@ -144,8 +148,9 @@ export const writeJsonSafe = async (file, body, { backup = false, now, log } = {
  *                                           the newest good copy was put back
  *   { value: null, from: 'none' }           no file and no backups (first run)
  *
- * Throws when the file is damaged and no copy reads either: the caller must
- * not start from empty data over a file a person could still repair.
+ * Throws when the file is damaged and no copy reads either, or it can't be
+ * set aside: the caller must not start from empty data, or write over a file a
+ * person could still repair.
  */
 export const readJsonSafe = async (file, { log = console.error, now = Date.now(), backupOnRead = true } = {}) => {
   let problem = null;
@@ -173,7 +178,16 @@ export const readJsonSafe = async (file, { log = console.error, now = Date.now()
     }
     if (!missing) {
       const aside = `${file}.damaged-${stampOf(now)}`;
-      await fsp.rename(file, aside).catch(() => {});
+      try {
+        await renameRetrying(file, aside);
+      } catch (error) {
+        // Writing the copy now would lose what's in the damaged file. Its own
+        // code, not DAMAGED_JSON: a later try may work.
+        throw Object.assign(
+          new Error(`${file} is damaged (${problem.message}) and could not be set aside (${error.message}). It was left as it is.`),
+          { code: 'DAMAGED_HELD' },
+        );
+      }
       log(`[guild-cloud] ${path.basename(file)} could not be read (${problem.message}). The damaged file was kept as ${path.basename(aside)}.`);
     }
     await writeFileAtomic(file, text);

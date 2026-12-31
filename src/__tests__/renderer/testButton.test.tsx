@@ -31,8 +31,12 @@ describe('TestButton', () => {
         activityStatus={activityStatus}
       />
     );
-    const recordingSince = (start: number) =>
-      at(RecStatus.Recording, { category: VideoCategory.Raids, start });
+    const recordingSince = (start: number, test = false) =>
+      at(RecStatus.Recording, {
+        category: VideoCategory.Raids,
+        start,
+        test,
+      });
     const stopButton = () => screen.queryByText('Force Stop');
 
     const { rerender } = render(recordingSince(Date.now()));
@@ -43,7 +47,11 @@ describe('TestButton', () => {
     fireEvent.click(screen.getByText('Raids'));
     expect(sendMessage).toHaveBeenCalledWith('test', ['Raids', true]);
 
+    // A boss pulled in the instant of the click is not the test.
     rerender(recordingSince(clicked + 50));
+    expect(stopButton()).toBeNull();
+
+    rerender(recordingSince(clicked + 50, true));
     fireEvent.click(screen.getByText('Force Stop'));
     expect(forceStopRecording).toHaveBeenCalledTimes(1);
 

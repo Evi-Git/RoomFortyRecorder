@@ -58,6 +58,15 @@ function RF.SafeNumber(value, fallback)
   return n
 end
 
+--- A raid difficulty as the guild files it: flex Mythic (233) is Mythic (16).
+--- For every difficulty the game hands us.
+function RF.RaidDifficulty(id)
+  if not RF.IsSecret(id) and id == 233 then
+    return 16
+  end
+  return id
+end
+
 -- ---- Normalization (matches docs/AddonSync.md & addon-sync.mjs) ------------
 
 function RF.Trim(s)

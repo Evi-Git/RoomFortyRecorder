@@ -518,6 +518,8 @@ export const useSharedDoc = <T>(
       if (first.skipGone) {
         // It may have been removed before we heard: look, then send the rest.
         r.sending = true;
+        // One already on its way may have asked before the removal: ask anew.
+        if (r.catchingUp) await r.catchingUp;
         await catchUp();
         if (generation !== r.generation || !r.sync) return;
         r.sending = false;

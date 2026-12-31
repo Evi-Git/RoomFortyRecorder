@@ -230,7 +230,7 @@ export const checkPr = (pr) => {
     const r = pr.release;
     if ((r.lockVersions || []).some((v) => v !== r.newVersion)) {
       errors.push(
-        `release/app/package-lock.json says ${r.lockVersions.join(' and ')}, but release/app/package.json says ${r.newVersion}. Set both "version" lines at its top (lines 3 and 9).`,
+        `release/app/package-lock.json says ${r.lockVersions.map((v) => v ?? 'missing').join(' and ')}, but release/app/package.json says ${r.newVersion}. Set both "version" lines at its top (lines 3 and 9).`,
       );
     }
     const sinceServer = (r.changedSinceLastRelease || []).filter((n) =>

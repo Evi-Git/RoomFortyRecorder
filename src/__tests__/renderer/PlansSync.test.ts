@@ -269,6 +269,20 @@ describe('dropGone', () => {
     expect(dropGone(s, 'plan', 'a')).toBe(s);
   });
 
+  it('leaves out the removal of something already gone', () => {
+    const s = queue(initialSync(withRow, 1), {
+      opId: 'a',
+      ops: [
+        { op: 'del', path: ['cds', 'gone'] },
+        { op: 'del', path: ['rows', 'rabcdef1'] },
+      ],
+      skipGone: true,
+    });
+    expect(dropGone(s, 'plan', 'a').pending[0].ops).toEqual([
+      { op: 'del', path: ['rows', 'rabcdef1'] },
+    ]);
+  });
+
   it('drops a batch with nothing left, and leaves other batches alone', () => {
     const gone = { opId: 'a', ops: [field('gone')] };
     const marked = queue(initialSync(withRow, 1), {

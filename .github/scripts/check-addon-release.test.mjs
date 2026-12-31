@@ -43,7 +43,7 @@ test('a version older than the addon in the last Toolkit release is refused', (t
     ['notes.md'],
   );
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /older than addon 0\.2\.7 in v1\.0\.1/);
+  assert.match(res.stderr, /older than addon 0\.2\.7 in v1\.0\.1\. Addon versions only move up/);
 });
 
 test('a .toc left on the old version is refused', (t) => {

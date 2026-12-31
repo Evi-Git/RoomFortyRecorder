@@ -460,7 +460,7 @@ describe('addonInstaller & SavedVariables locator', () => {
     expect(await readInstalledDataHash(addons)).toBe('hash-aaa');
 
     const rawLua = await fs.promises.readFile(w1.dataFile, 'utf8');
-    expect(rawLua).toContain('RoomForty_Data.plans = (function()');
+    expect(rawLua).toContain('RoomForty_Data.plans[1] = (function()');
     const toc1 = await fs.promises.readFile(
       path.join(addons, 'RoomForty_Data', 'RoomForty_Data.toc'),
       'utf8',

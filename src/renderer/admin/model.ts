@@ -555,6 +555,13 @@ const docTitle = (
   if (type === 'wishlist') return { kind: 'wishlist', on: '' };
   if (type === 'loot' && id === 'settings')
     return { kind: 'Loot settings', on: '' };
+  // Guild aura sounds (auras/always, auras/<encounterId>).
+  if (type === 'auras' && id === 'always')
+    return { kind: 'aura sound', on: ' for every fight' };
+  if (type === 'auras' && /^[1-9]\d*$/.test(id)) {
+    const boss = names.bosses?.[Number(id)] || `boss ${id}`;
+    return { kind: 'aura sound', on: ` on ${boss}` };
+  }
   // Wave 4: the calendar (calendar/config, calendar/away, signups/<week>).
   if (type === 'calendar' && id === 'config')
     return { kind: 'calendar', on: '' };

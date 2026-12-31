@@ -196,7 +196,7 @@ function Bus.StartEncounter(encounterId, encounterName, difficultyId, groupSize,
   state.inEncounter = true
   state.encounterId = RF.SafeNumber(encounterId, 0)
   state.encounterName = RF.SafeString(encounterName, "Boss")
-  state.difficultyId = RF.SafeNumber(difficultyId, 16)
+  state.difficultyId = RF.RaidDifficulty(RF.SafeNumber(difficultyId, 16))
   state.groupSize = RF.SafeNumber(groupSize, 20)
   state.startedAt = t
   resetPhase(t)
@@ -218,7 +218,7 @@ function Bus.EndEncounter(encounterId, encounterName, difficultyId, groupSize, s
   local info = {
     encounterId = RF.SafeNumber(encounterId, state.encounterId),
     encounterName = RF.SafeString(encounterName, state.encounterName),
-    difficultyId = RF.SafeNumber(difficultyId, state.difficultyId),
+    difficultyId = RF.RaidDifficulty(RF.SafeNumber(difficultyId, state.difficultyId)),
     groupSize = RF.SafeNumber(groupSize, state.groupSize),
     success = RF.SafeNumber(success, 0) == 1,
     bossHealthInfo = state.lastBossHealth,
@@ -262,7 +262,7 @@ function Bus.RecoverEncounterOnLogin(now, isRelog)
     state.inEncounter = true
     state.encounterId = saved.encounterId
     state.encounterName = saved.encounterName or "Boss"
-    state.difficultyId = saved.difficultyId or 16
+    state.difficultyId = RF.RaidDifficulty(saved.difficultyId or 16)
     state.groupSize = saved.groupSize or 20
     state.startedAt = t - elapsed
     state.phase = tonumber(saved.phase) or 1

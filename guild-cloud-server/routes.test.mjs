@@ -245,6 +245,8 @@ const APP_CALLS = [
   ['GET', `${G}/members/me`],
   ['POST', `${G}/members/me/characters`],
   ['PUT', `${G}/members/100000000000000003/characters`],
+  // The aura sounds page (docs/AuraRules.md)
+  ['GET', `${G}/auras`],
   ['GET', `${G}/plans?encounterId=3182&difficultyId=16`],
   ['GET', `${G}/plans/timeline?encounterId=3182&difficultyId=16&pullId=p1`],
   ['GET', `${G}/plans/debuffs?encounterId=3182&difficultyId=16`],

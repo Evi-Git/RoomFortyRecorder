@@ -1,7 +1,11 @@
+import type ChallengeModeDungeon from '../../activitys/ChallengeModeDungeon';
 import LogHandler from '../../parsing/LogHandler';
 import RetailLogHandler from '../../parsing/RetailLogHandler';
 import { VideoCategory } from '../../types/VideoCategory';
-import { runRetailRecordingTest } from '../../utils/testButtonUtils';
+import {
+  isTestStart,
+  runRetailRecordingTest,
+} from '../../utils/testButtonUtils';
 
 // Stopping the recorder takes a moment, like OBS.
 const STOP_MS = 300;
@@ -101,6 +105,16 @@ describe('recording test', () => {
     expect(recording()).toBeUndefined();
   });
 
+  test('only the recording a test started is called a test', async () => {
+    const isTest = () => isTestStart(LogHandler.activity!.startDate.getTime());
+    startTest();
+    await seconds(1);
+    expect(isTest()).toBe(true);
+    pullRealBoss();
+    await seconds(1);
+    expect(isTest()).toBe(false);
+  });
+
   test('a boss pulled during the test is recorded to its own end', async () => {
     startTest();
     await seconds(5);
@@ -168,5 +182,36 @@ describe('recording test', () => {
     );
     await seconds(60);
     expect(LogHandler.activity?.category).toBe(VideoCategory.MythicPlus);
+  });
+
+  test("a key in a dungeon we don't know yet is recorded, without chests", async () => {
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  CHALLENGE_MODE_START,"Thraegar's Stand",3062,99999,22,[10,11,124]`,
+    );
+    await seconds(1);
+    const key = LogHandler.activity as ChallengeModeDungeon;
+    expect(key?.category).toBe(VideoCategory.MythicPlus);
+    expect(key.dungeonName).toBe("Thraegar's Stand");
+    key.CMDuration = 1500;
+    expect(key.upgradeLevel).toBeUndefined();
+  });
+
+  test("a boss we don't know doesn't end the key, a raid boss does", async () => {
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  CHALLENGE_MODE_START,"A new dungeon",99998,99999,22,[10,11,124]`,
+    );
+    await seconds(60);
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  ENCOUNTER_START,99997,"A new boss",8,5,99998`,
+    );
+    await seconds(1);
+    const key = LogHandler.activity as ChallengeModeDungeon;
+    expect(key?.category).toBe(VideoCategory.MythicPlus);
+
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  ENCOUNTER_START,99996,"A raid boss",16,20,99995`,
+    );
+    await seconds(1);
+    expect(LogHandler.activity).not.toBe(key);
   });
 });

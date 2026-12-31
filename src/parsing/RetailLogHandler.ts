@@ -119,9 +119,9 @@ export default class RetailLogHandler extends LogHandler {
       mapID,
     );
 
+    // A new season's dungeon is recorded too, only without its timers.
     if (unknownMap) {
-      console.error('[RetailLogHandler] Unknown map', mapID);
-      return;
+      console.warn('[RetailLogHandler] Unknown map', mapID);
     }
 
     const unknownTimer = !Object.prototype.hasOwnProperty.call(
@@ -130,8 +130,7 @@ export default class RetailLogHandler extends LogHandler {
     );
 
     if (unknownTimer) {
-      console.error('[RetailLogHandler] Unknown timer', mapID);
-      return;
+      console.warn('[RetailLogHandler] Unknown timer', mapID);
     }
 
     const startTime = line.date();
@@ -209,10 +208,11 @@ export default class RetailLogHandler extends LogHandler {
 
     const encounterID = parseInt(line.arg(1), 10);
 
-    const knownDungeonEncounter = Object.prototype.hasOwnProperty.call(
-      dungeonEncounters,
-      encounterID,
-    );
+    // A new dungeon's bosses may not be in our list yet; the difficulty says
+    // it's a dungeon too.
+    const knownDungeonEncounter =
+      Object.prototype.hasOwnProperty.call(dungeonEncounters, encounterID) ||
+      instanceDifficulty[parseInt(line.arg(3), 10)]?.partyType === 'party';
 
     if (!LogHandler.activity && knownDungeonEncounter) {
       // We can hit this branch due to a few cases:
