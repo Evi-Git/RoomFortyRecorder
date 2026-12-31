@@ -1285,10 +1285,10 @@ test("Wave 6.1c Profile: Q15 hidden outside raid by default, Q11 honest module m
   for i = 1, #RF.Profile.SCHEMA do
     local item = RF.Profile.SCHEMA[i]
     assertFalse(string.find(item.label, "Wave 6", 1, true) ~= nil, "schema label should not expose internal wave numbers: " .. item.label)
-    if item.pillar == "Timers" then
+    if item.page == "timers" then
       assertEqual(item.requiresModule, "Timers")
       sawTimers = true
-    elseif item.pillar == "Loot" then
+    elseif item.page == "loot" then
       assertEqual(item.requiresModule, "Loot")
       sawLoot = true
     end
@@ -2665,6 +2665,7 @@ local function runMockedWoWTests(extraTests, only)
     return { l = l, t = t, w = w, h = h }
   end
 
+  local focusBox
   local function newMockRegion(parent, kind)
     local r = {
       _parent = parent,
@@ -2696,6 +2697,7 @@ local function runMockedWoWTests(extraTests, only)
     function r:Show() self._shown = true end
     function r:Hide() self._shown = false end
     function r:IsShown() return self._shown == true end
+    function r:SetShown(on) if on then self:Show() else self:Hide() end end
     function r:SetText(t)
       -- Like WoW: a FontString with no font errors on SetText ("Font not set").
       if self._kind == "FontString" and not self._fontSet then
@@ -2719,7 +2721,14 @@ local function runMockedWoWTests(extraTests, only)
     function r:SetWordWrap() end
     function r:SetNonSpaceWrap() end
     function r:SetMaxLines() end
-    function r:GetStringWidth() return #self._text * 6 end
+    function r:GetStringWidth()
+      local up = _G.HIDDEN_TEXT_HAS_NO_SIZE and self -- the careful reading of the game
+      while up do
+        if up._shown == false then return 0 end
+        up = up._parent
+      end
+      return #self._text * 6
+    end
     function r:GetStringHeight() return self._fontSize + 4 end
     function r:SetTexture(tex) self._tex = tex end
     function r:SetAtlas(a) self._atlas = a; return true end
@@ -2802,6 +2811,7 @@ local function runMockedWoWTests(extraTests, only)
     function f:HighlightText() end
     function f:SetFocus()
       self._focused = true
+      focusBox = self
       if self._scripts.OnEditFocusGained then self._scripts.OnEditFocusGained(self) end
     end
     function f:ClearFocus()
@@ -2836,6 +2846,10 @@ local function runMockedWoWTests(extraTests, only)
     function f:Hide()
       local was = self._shown
       self._shown = false
+      -- Like WoW: a box that is hidden, also with a parent, loses the keyboard at once.
+      local up = focusBox and focusBox._focused and focusBox
+      while up and up ~= self do up = up._parent end
+      if up then focusBox:ClearFocus() end
       if was and self._scripts.OnHide then self._scripts.OnHide(self) end
     end
     if frameType == "Cooldown" then
@@ -3196,9 +3210,9 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
 
     -- C10 & C15: Settings Reset Overrides needs two clicks; Delete Profile button exists & works
     MRF.Profile.SetOverride("reminders.lookahead", 15)
-    MRF.Settings.Open()
+    MRF.Settings.Open("profiles")
     local sf = _G.RoomFortySettingsFrame
-    local pc = sf.contextCards.profCard
+    local pc = sf.profCard
     local timerAfter = _G.C_Timer.After
     _G.C_Timer.After = function() end -- keep confirmation armed for test
     pc.resetAllBtn:Fire("OnClick")
@@ -3208,26 +3222,25 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     assertTrue(pc.deleteBtn ~= nil)
     _G.C_Timer.After = timerAfter
 
-    -- C19: locked row keeps bgDisabled backdrop after hover OnEnter/OnLeave
-    MRF.Settings.Open("Timers", "Module Status")
-    local pal = MRF.Theme.GetPalette()
-    local lockedRow = sf.rowPool and sf.rowPool[1]
-    assertTrue(lockedRow ~= nil and lockedRow._isLocked == true, "Timers row 1 should be locked")
-    lockedRow:Fire("OnEnter")
-    assertEqual(lockedRow._bgColor[1], pal.bgDisabled[1], "locked row hover must keep bgDisabled")
-    lockedRow:Fire("OnLeave")
-    assertEqual(lockedRow._bgColor[1], pal.bgDisabled[1], "locked row leave must keep bgDisabled")
+    -- Without the Timers addon its settings show, but answer to nothing.
+    MRF.Settings.Open("timers")
+    local locked = sf.rowPool[1]
+    assertTrue(locked:IsShown() and locked._isLocked, "Timers row 1 should be locked")
+    locked:Fire("OnEnter")
+    assertFalse(locked.hover:IsShown())
+    assertFalse(sf.pageHead.toggle._enabled)
+    assertTrue(sf.note:IsShown() and string.find(sf.note:GetText(), "isn't loaded", 1, true) ~= nil)
   end)
 
   test("Audio page: Warning Style and the Warning Sound picker render, and picking a sound plays it", function()
     local realPlay, played = _G.PlaySound, {}
     _G.PlaySound = function(id) played[#played + 1] = id; return true end
-    MRF.Settings.Open("Core", "Audio & Muter")
+    MRF.Settings.Open("sound")
     local sf = _G.RoomFortySettingsFrame
     local soundRow
     for i = 1, #(sf.rowPool or {}) do
       local row = sf.rowPool[i]
-      if row:IsShown() and row.label:GetText() == "Warning Sound" then soundRow = row end
+      if row:IsShown() and row.label:GetText() == "Warning sound" then soundRow = row end
     end
     assertTrue(soundRow ~= nil, "Warning Sound row is shown")
     assertEqual(soundRow.dropdown._options[1][1], "Raid Warning")
@@ -3598,16 +3611,16 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
     MRF.QoL.Consumables.ResetForTests()
   end)
 
-  test("Settings opened for the first time mid-test already says Stop Test", function()
+  test("Settings opened for the first time mid-test already says Stop the test", function()
     local slash, oldSettings, oldFrame = _G.SlashCmdList.ROOMFORTY, MRF.Settings, _G.RoomFortySettingsFrame
     loadAddonFile("assets/addon/RoomForty/Settings.lua") -- a window that was never opened
     slash("test")
     MRF.Settings.Open()
-    local btn = _G.RoomFortySettingsFrame.testBtn
-    assertEqual(btn.label:GetText(), "Stop Test")
+    local btn = _G.RoomFortySettingsFrame.actions.test
+    assertEqual(btn.label:GetText(), "Stop the test")
     btn:Fire("OnClick")
     assertFalse(MRem.Engine.IsTestRunning())
-    assertEqual(btn.label:GetText(), "Run 30s Audio Test")
+    assertEqual(btn.label:GetText(), "Play a 30-second test")
     _G.RoomFortySettingsFrame:Hide()
     for _, event in ipairs({ "SETTING_CHANGED", "PROFILE_CHANGED", "LIVE_TEST_CHANGED" }) do
       MRF.UnregisterCallback(event, MRF.Settings)
@@ -3866,14 +3879,14 @@ loadAddonFile("assets/addon/RoomForty/Break.lua")
 
   test("QoL Mocked IsWoW: Settings text EditBox, /tk qol test banner, and Preview toggle", function()
     MRF.Profile.ResetActiveProfileOverrides()
-    MRF.Settings.Open("QoL", "Raid Group Tools")
+    MRF.Settings.Open("invites")
     local sf = _G.RoomFortySettingsFrame
     local kwRow
     for i = 1, #(sf.rowPool or {}) do
       local row = sf.rowPool[i]
-      if row:IsShown() and row.label:GetText() == "Invite Keywords" then kwRow = row end
+      if row:IsShown() and row.label:GetText() == "Words that count" then kwRow = row end
     end
-    assertTrue(kwRow ~= nil and kwRow.textInput:IsShown(), "Invite Keywords text input should be shown")
+    assertTrue(kwRow ~= nil and kwRow.textInput:IsShown(), "the words that count should be shown")
     assertEqual(kwRow.textInput:GetText(), "inv")
     kwRow.textInput:SetFocus()
     kwRow.textInput:SetText("unsaved, junk")
@@ -11405,26 +11418,15 @@ local function qolDisplayTests(env)
     end
   end)
 
-  test("6.4b: the settings page lists the new options in plain words", function()
-    MRF.Settings.Open("QoL", "Repair & Fight Tools")
-    local shown = {}
-    for _, row in ipairs(_G.RoomFortySettingsFrame.rowPool) do
-      if row:IsShown() then shown[row.label:GetText()] = true end
-    end
-    for _, label in ipairs({ "Repair Gear at Vendors", "Use Guild Bank for Repairs", "Battle Res Tracker",
-      "Combat Timer", "Timer: Boss Fights Only", "Timer: Show Tenths", "Timer: Keep the Last Time" }) do
-      assertTrue(shown[label], label)
-    end
-  end)
-
   test("Combat Log page: ticking places in the list saves them, and the menu stays open", function()
-    MRF.Settings.Open("QoL", "Combat Log")
+    MRF.Settings.Open("combatlog")
     local rows = {}
     for _, row in ipairs(_G.RoomFortySettingsFrame.rowPool) do
       if row:IsShown() then rows[row.label:GetText()] = row end
     end
-    assertTrue(rows["Record the Combat Log"] ~= nil and rows["Say It in Chat"] ~= nil)
-    local row = rows["Record In"]
+    assertTrue(rows["Say it in chat"] ~= nil)
+    assertTrue(_G.RoomFortySettingsFrame.pageHead.toggle:GetValue(), "the log's own switch is in the header")
+    local row = rows["Record in"]
     local drop = row.dropdown
     assertEqual(drop.label:GetText(), "Mythic Raid, Heroic Raid")
     drop:GetScript("OnClick")(drop)
@@ -11456,7 +11458,7 @@ local function qolDisplayTests(env)
     row.resetBtn:GetScript("OnClick")(row.resetBtn)
     assertEqual(MRF.Profile.Get("qol.combatLogIn"), "raidMythic,raidHeroic")
     -- Sound lists open wider than their button; the rows are shared with other kinds.
-    MRF.Settings.Open("Core", "Audio & Muter")
+    MRF.Settings.Open("sound")
     local widths = {}
     for _, r in ipairs(_G.RoomFortySettingsFrame.rowPool) do
       if r:IsShown() and r.dropdown:IsShown() then
@@ -11465,23 +11467,23 @@ local function qolDisplayTests(env)
         MRF.Widgets.CloseAllDropdowns()
       end
     end
-    assertEqual(widths["Warning Sound"], 300)
-    assertEqual(widths["Audio Channel"], 186)
+    assertEqual(widths["Warning sound"], 300)
+    assertEqual(widths["Play ours on"], 218)
     -- A choice saved under an old name shows today's.
     _G.RoomForty_SoundPack = { format = 1, voice = {}, alerts = { { "Siren", "Warning", "Alerts\\siren.ogg" } } }
     MRF.Profile.SetOverride("audio.warnSound", "Toolkit: Siren")
-    MRF.Settings.Open("Core", "Audio & Muter")
+    MRF.Settings.Open("sound")
     local shown
     for _, r in ipairs(_G.RoomFortySettingsFrame.rowPool) do
-      if r:IsShown() and r.label:GetText() == "Warning Sound" then shown = r.dropdown.label:GetText() end
+      if r:IsShown() and r.label:GetText() == "Warning sound" then shown = r.dropdown.label:GetText() end
     end
     _G.RoomForty_SoundPack = nil
     MRF.Profile.ResetToGuildDefault("audio.warnSound")
     assertEqual(shown, "|cffe8b450Siren -Toolkit|r")
     -- The same row on another page is a list with one choice again.
-    MRF.Settings.Open("Core", "Appearance & Media")
+    MRF.Settings.Open("fonts")
     for _, r in ipairs(_G.RoomFortySettingsFrame.rowPool) do
-      if r:IsShown() and r.label:GetText() == "Combat HUD Outline" then
+      if r:IsShown() and r.label:GetText() == "Outline on screen" then
         r.dropdown:GetScript("OnClick")(r.dropdown)
         assertFalse(r.dropdown.menu._rows[1].box:IsShown())
         r.dropdown.menu._rows[1]:GetScript("OnClick")(r.dropdown.menu._rows[1])
@@ -14531,6 +14533,11 @@ end)()
 assert(loadfile("tools/addon/test_audit_core.lua"))({
   test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
   world = lootWorld, mocked = function(tests) return runMockedWoWTests(tests, true) end,
+})
+
+assert(loadfile("tools/addon/test_settings_window.lua"))({
+  test = test, assertEqual = assertEqual, assertTrue = assertTrue, assertFalse = assertFalse,
+  mocked = function(tests) return runMockedWoWTests(tests, true) end,
 })
 
 -- 6.2b to 6.2d: each part's tests are in a file of their own.

@@ -487,11 +487,11 @@ return function(env)
     ui.frame:Hide()
     local item = RF.Profile.QuerySchema({ search = "bosses and abilities" })
     local found = nil
-    for _, i in ipairs(RF.Profile.QuerySchema({ pillar = "Timers", page = "Module Status" })) do
+    for _, i in ipairs(RF.Profile.QuerySchema({ page = "timers" })) do
       if i.kind == "button" then found = i end
     end
     assertTrue(found ~= nil and item ~= nil)
-    RF.Settings.Open("Timers", "Module Status")
+    RF.Settings.Open("timers")
     local settings = _G.RoomFortySettingsFrame
     local button = nil
     for _, r in ipairs(settings.rowPool) do

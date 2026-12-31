@@ -163,141 +163,301 @@ Profile.DEFAULTS = {
   ["qol.combatLogChat"] = true,
 }
 
--- Setting catalog metadata for `/tk` Search and `Overrides Only (N)` filter.
--- Q11: plain-English labels (no internal wave numbers), `requiresModule` disables
--- uninstalled modules cleanly. Q14: plain-English descriptions throughout.
-Profile.SCHEMA = {
-  { key = "core.hudFont", pillar = "Core", page = "Appearance & Media", label = "On-Screen Font", kind = "lsm_font", desc = "Font of what shows in a fight: reminders, the raid note, timers and notices. Ours, the game's, and those of your SharedMedia addons." },
-  { key = "core.font", pillar = "Core", page = "Appearance & Media", label = "Window Font", kind = "lsm_font", desc = "Font of our windows: settings, the timeline and loot." },
-  { key = "core.fontOutline", pillar = "Core", page = "Appearance & Media", label = "Combat HUD Outline", kind = "select", options = { { "NONE", "None" }, { "OUTLINE", "Outline" }, { "THICKOUTLINE", "Thick Outline" } }, desc = "Edge outline applied to in-combat HUD bars and raid notes for legibility." },
-  { key = "core.barTexture", pillar = "Core", page = "Appearance & Media", label = "Bar Texture", kind = "lsm_statusbar", desc = "Status bar fill texture used by reminder and timer bars." },
-  { key = "core.iconBorder", pillar = "Core", page = "Appearance & Media", label = "Crisp 1px Icon Crop", kind = "toggle", desc = "Trims Blizzard icon bevels and adds a sharp 1px dark border." },
-  { key = "core.snapGrid", pillar = "Core", page = "Appearance & Media", label = "Snap HUD Anchors to Grid", kind = "toggle", desc = "Aligns dragged HUD frames to the snap grid while positioning anchors." },
-  { key = "core.snapSize", pillar = "Core", page = "Appearance & Media", label = "Grid Snap Step (px)", kind = "slider", min = 2, max = 20, step = 2, desc = "Pixel increment used when dragging HUD anchors with snap enabled." },
+-- The pages of `/tk`, in the order of its menu. A setting stands in exactly one of
+-- them, so it is found in one place only.
+--   section  the menu heading a page stands under
+--   master   the feature's own switch: in the page's header, and "Off" in the menu
+--   shows    switches of other pages this one shows as well
+--   actions  buttons on top: a callback to fire, or a command of `Settings.ACTIONS`
+--   old      names from before 0.2.13, for the search
+Profile.PAGES = {
+  { id = "overview", label = "Overview", icon = "home", intro = "What is on, and what you need before a raid.",
+    actions = { { "timeline", main = true }, { "test" }, { "version" } },
+    shows = { "modules.Reminders.enabled", "note.enabled", "modules.Timers.enabled", "modules.Loot.enabled", "audio.enabled" },
+    groups = {
+      { "What is on", {
+        { key = "modules.QoL.enabled", requiresModule = "QoL", label = "Group and comfort tools", kind = "toggle", old = "Enable Quality of Life Module", desc = "Invites, group notices, the combat log, repairs, tooltips and fight counters." },
+      } },
+    } },
 
-  { key = "audio.enabled", pillar = "Core", page = "Audio & Muter", label = "Master Addon Audio", kind = "toggle", desc = "Turns all Toolkit sound alerts, countdowns, and spoken cues on or off." },
-  { key = "audio.channel", pillar = "Core", page = "Audio & Muter", label = "Audio Channel", kind = "select", options = { { "Master", "Master" }, { "SFX", "Sound Effects" }, { "Dialog", "Dialog" } }, desc = "WoW sound channel used for alert sounds and voice pack files." },
-  { key = "audio.ttsEnabled", pillar = "Core", page = "Audio & Muter", label = "Enable Spoken Voice Callouts", kind = "toggle", desc = "Speaks reminder cues one at a time in order so callouts never talk over each other." },
-  { key = "audio.voice", pillar = "Core", page = "Audio & Muter", label = "Callout Voice", kind = "select", options = { { "windows", "Windows speech" }, { "toolkit", "Toolkit voice" } }, desc = "Who says your callouts. Toolkit voice plays our recorded clip when one says the same thing, and Windows speech reads the rest. Countdowns always use the recorded numbers." },
-  { key = "audio.ttsOverSound", pillar = "Core", page = "Audio & Muter", label = "Prefer Voice Over Sounds", kind = "toggle", desc = "Off: a line with a sound of its own plays that sound. On: its callout is spoken instead, unless the sound is one of our voice clips." },
-  { key = "audio.ttsRate", pillar = "Core", page = "Audio & Muter", label = "Voice Callout Speed", kind = "slider", min = -10, max = 10, step = 1, desc = "Adjusts spoken voice speed from -10 (slower) to +10 (faster)." },
-  { key = "audio.ttsVolume", pillar = "Core", page = "Audio & Muter", label = "Voice Callout Volume", kind = "slider", min = 0, max = 100, step = 5, desc = "Output volume for spoken voice callouts (0 to 100)." },
-  { key = "audio.muteDialogueInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Boss Dialogue in Combat", kind = "toggle", desc = "Silences boss dialogue during encounters (note: WoW's dialogue channel mute also quiets OS voice callouts)." },
-  { key = "audio.muteSfxInCombat", pillar = "Core", page = "Audio & Muter", label = "Mute Spell SFX in Combat", kind = "toggle", desc = "Temporarily lowers spell sound effects during boss pulls and restores them afterwards." },
-  { key = "audio.countdownEnabled", pillar = "Core", page = "Audio & Muter", label = "Warn Before Reminders", kind = "toggle", desc = "Lets reminders warn you in the seconds before they are due, with a spoken countdown or a sound (see Warning Style). Off silences both. The numbers on screen always show." },
-  { key = "audio.warnStyle", pillar = "Core", page = "Audio & Muter", label = "Warning Style", kind = "select", options = { { "countdown", "Spoken countdown" }, { "sound", "Sound file" } }, desc = "Spoken countdown counts the last seconds aloud. Sound file plays one sound at the warning time instead." },
-  { key = "audio.countdownEvery", pillar = "Core", page = "Audio & Muter", label = "Count Down Every Reminder", kind = "toggle", desc = "Spoken countdown before every one of your reminders. Off: only before a line that has a countdown of its own." },
-  { key = "audio.countdownEnd", pillar = "Core", page = "Audio & Muter", label = "Sound at Zero", kind = "lsm_sound", none = true, desc = "Sound that ends a spoken countdown, in place of a zero. Picking one plays it." },
-  { key = "audio.countdownFrom", pillar = "Core", page = "Audio & Muter", label = "Warning Time (sec)", kind = "slider", min = 1, max = 10, step = 1, desc = "Seconds before a reminder that the countdown starts or the warning sound plays. A note line's own countdown time wins." },
-  { key = "audio.warnSound", pillar = "Core", page = "Audio & Muter", label = "Warning Sound", kind = "lsm_sound", desc = "Sound played at the warning time when Warning Style is Sound file. Lists SharedMedia sounds (from BigWigs, DBM or media packs) and a few built-in WoW sounds. Picking one plays it." },
+  { id = "reminders", section = "In the fight", label = "Reminders", icon = "bell", old = "Combat Displays", intro = "Your calls from the plan, shown and spoken in time.",
+    master = { key = "modules.Reminders.enabled", kind = "toggle", old = "Enable Reminders Module", desc = "Your calls from the plan." },
+    groups = {
+      { "Look", {
+        { key = "reminders.displayMode", label = "Style", kind = "select", old = "Default Display Style", options = { { "icontext", "Big text with icon" }, { "text", "Big text" }, { "bar", "Bars" }, { "icon", "Icons" }, { "circle", "Circles" } }, desc = "For lines that don't have their own." },
+        { key = "reminders.lookahead", label = "Show ahead (seconds)", kind = "slider", min = 3, max = 30, step = 1, old = "Lookahead Window (sec)", desc = "How early a reminder appears." },
+        { key = "reminders.maxVisible", label = "At most at once", kind = "slider", min = 2, max = 12, step = 1, old = "Max Simultaneous Reminders", desc = "The rest wait their turn." },
+        { key = "reminders.decimalsThreshold", label = "Tenths below (seconds)", kind = "slider", min = 0, max = 10, step = 1, old = "Decimal Threshold (sec)", desc = "Shows tenths of a second when less than this is left." },
+        { key = "reminders.iconGlow", label = "Highlight the last 3 seconds", kind = "toggle", old = "Urgent Highlight (<3s)", desc = "The reminder turns amber, then red." },
+      } },
+      { "Bars", {
+        { key = "reminders.growth", label = "New bars go", kind = "select", old = "Bar Stack Direction", options = { { "DOWN", "Down" }, { "UP", "Up" } }, desc = "From the first bar." },
+        { key = "reminders.barWidth", label = "Bar width", kind = "slider", min = 160, max = 420, step = 4, old = "Bar Width (px)", desc = "" },
+        { key = "reminders.barHeight", label = "Bar height", kind = "slider", min = 18, max = 44, step = 2, old = "Bar Height (px)", desc = "" },
+        { key = "reminders.fontSize", label = "Bar text size", kind = "slider", min = 10, max = 22, step = 1, old = "Bar Font Size", desc = "The name and the numbers on a bar." },
+        { key = "reminders.barTwoLine", label = "Two lines for long names", kind = "toggle", old = "Allow 2-Line Bar Labels", desc = "Off cuts them short." },
+      } },
+      { "Icons and circles", {
+        { key = "reminders.iconSize", label = "Icon size", kind = "slider", min = 28, max = 76, step = 2, old = "Icon Size (px)", desc = "" },
+        { key = "reminders.circleSize", label = "Circle size", kind = "slider", min = 32, max = 80, step = 2, old = "Circle Size (px)", desc = "" },
+      } },
+      { "More", {
+        { key = "reminders.showShared", label = "Show other raiders' cooldowns", kind = "toggle", old = "Show Teammates' Cooldowns", desc = "On screen only, never spoken." },
+        { key = "reminders.glowUnits", label = "Light up raid frames", kind = "toggle", old = "Glow Target Raid Frames", desc = "Of the people named in a reminder, for example who gets your external." },
+        { key = "modules.Reminders.muted", label = "No sound for reminders", kind = "toggle", old = "Mute Reminders Audio", desc = "They still show." },
+      } },
+    } },
 
-  { key = "core.readyCheckBar", pillar = "Core", page = "Profiles & Ready Check", label = "Personal Ready Check Bar", kind = "toggle", desc = "Shows your Flask, Food, Raid Buffs, and Gateway Shard status during Ready Check." },
-  { key = "core.readyCheckGatewayCheck", pillar = "Core", page = "Profiles & Ready Check", label = "Check Gateway Control Shard", kind = "toggle", desc = "Turn off if you bind Gateway Control Shard with BindPad or an external macro addon." },
-  { key = "core.breakBar", pillar = "Core", page = "Profiles & Ready Check", label = "Break Timer Bar", kind = "toggle", desc = "Shows a countdown bar for raid breaks, including breaks started from BigWigs or DBM, and says when the break is over. Turn off if your boss mod already does." },
-  { key = "core.specProfileSync", pillar = "Core", page = "Profiles & Ready Check", label = "Auto-Switch Profile on Spec Change", kind = "toggle", desc = "Automatically switches to your bound profile whenever you change specialization." },
+  { id = "note", section = "In the fight", label = "Raid note", icon = "note", old = "Static Raid Note", intro = "The boss's assignments as a list on your screen.",
+    master = { key = "note.enabled", kind = "toggle", old = "Enable On-Screen Raid Note", desc = "The boss's assignments as a list." },
+    groups = {
+      { "What it shows", {
+        { key = "note.viewMode", label = "Lines", kind = "select", old = "Note View Mode", options = { { "personal", "Only mine" }, { "all", "Everyone's" }, { "text", "Written note" } }, desc = "Your own lines, the whole raid's, or the note someone wrote." },
+        { key = "note.dynamicCountdown", label = "Count down in the fight", kind = "toggle", old = "Live Combat Countdowns", desc = "Seconds left in place of fixed times." },
+        { key = "note.hidePassed", label = "Hide lines that are done", kind = "toggle", old = "Auto-Hide Passed Rows", desc = "The next ones stay on top." },
+      } },
+      { "Look", {
+        { key = "note.fontSize", label = "Text size", kind = "slider", min = 9, max = 18, step = 1, old = "Note Font Size", desc = "" },
+        { key = "note.showOutsideRaid", label = "Also show outside a raid", kind = "toggle", old = "Show Outside of Raid", desc = "For setting it up in town." },
+      } },
+    } },
 
-  { key = "modules.Reminders.enabled", pillar = "Reminders", page = "Combat Displays", label = "Enable Reminders Module", kind = "toggle", desc = "Turn on or off independently so you can safely dual-run alongside other raid addons." },
-  { key = "modules.Reminders.muted", pillar = "Reminders", page = "Combat Displays", label = "Mute Reminders Audio", kind = "toggle", desc = "Keep on-screen visuals active while silencing reminder audio during dual-run." },
-  { key = "reminders.displayMode", pillar = "Reminders", page = "Combat Displays", label = "Default Display Style", kind = "select", options = { { "icontext", "Big Text + Icon" }, { "text", "Big Text" }, { "bar", "Bars" }, { "icon", "Icons" }, { "circle", "Circles" } }, desc = "Style used when a reminder does not pick its own." },
-  { key = "reminders.growth", pillar = "Reminders", page = "Combat Displays", label = "Bar Stack Direction", kind = "select", options = { { "DOWN", "Down" }, { "UP", "Up" } }, desc = "Direction reminder bars stack away from the Bars anchor." },
-  { key = "reminders.lookahead", pillar = "Reminders", page = "Combat Displays", label = "Lookahead Window (sec)", kind = "slider", min = 3, max = 30, step = 1, desc = "How many seconds ahead upcoming reminders appear on screen." },
-  { key = "reminders.barWidth", pillar = "Reminders", page = "Combat Displays", label = "Bar Width (px)", kind = "slider", min = 160, max = 420, step = 4, desc = "Width of reminder timer bars." },
-  { key = "reminders.barHeight", pillar = "Reminders", page = "Combat Displays", label = "Bar Height (px)", kind = "slider", min = 18, max = 44, step = 2, desc = "Height of reminder timer bars." },
-  { key = "reminders.barTwoLine", pillar = "Reminders", page = "Combat Displays", label = "Allow 2-Line Bar Labels", kind = "toggle", desc = "Off truncates long labels cleanly on one line; on expands bar height for wrapped text." },
-  { key = "reminders.iconSize", pillar = "Reminders", page = "Combat Displays", label = "Icon Size (px)", kind = "slider", min = 28, max = 76, step = 2, desc = "Square size for the Icons display group." },
-  { key = "reminders.circleSize", pillar = "Reminders", page = "Combat Displays", label = "Circle Size (px)", kind = "slider", min = 32, max = 80, step = 2, desc = "Size for the Circles countdown display group." },
-  { key = "reminders.fontSize", pillar = "Reminders", page = "Combat Displays", label = "Bar Font Size", kind = "slider", min = 10, max = 22, step = 1, desc = "Text size for reminder bar labels and countdown numbers." },
-  { key = "reminders.decimalsThreshold", pillar = "Reminders", page = "Combat Displays", label = "Decimal Threshold (sec)", kind = "slider", min = 0, max = 10, step = 1, desc = "Shows tenths of a second when remaining time drops below this value." },
-  { key = "reminders.maxVisible", pillar = "Reminders", page = "Combat Displays", label = "Max Simultaneous Reminders", kind = "slider", min = 2, max = 12, step = 1, desc = "Maximum number of active reminders shown at once." },
-  { key = "reminders.showShared", pillar = "Reminders", page = "Combat Displays", label = "Show Teammates' Cooldowns", kind = "toggle", desc = "Visuals only; off by default. Never plays audio for other raiders' cooldowns." },
-  { key = "reminders.iconGlow", pillar = "Reminders", page = "Combat Displays", label = "Urgent Highlight (<3s)", kind = "toggle", desc = "Highlights reminders in red/amber when fewer than 3 seconds remain." },
+  { id = "timeline", section = "In the fight", label = "Timeline", icon = "timeline", intro = "The boss, your cooldowns and your reminders on one line of time. It opens in a window of its own.",
+    actions = { { "timeline", main = true }, { "timelineTest" } }, groups = {} },
 
-  { key = "reminders.glowUnits", pillar = "Reminders", page = "Combat Displays", label = "Glow Target Raid Frames", kind = "toggle", desc = "Highlights the raid frames named in a reminder (for example who gets your external) while it is on screen." },
-  { key = "reminders.readyCheckAssignments", pillar = "Reminders", page = "Combat Displays", label = "Assignments on Ready Check", kind = "toggle", desc = "Lists your assignments for the loaded boss when a Ready Check starts." },
+  { id = "timers", section = "In the fight", label = "Boss timers", icon = "clock", old = "Bars and text Module Status", requiresModule = "Timers", intro = "Our own bars, big text and warnings for bosses. While this is off, BigWigs or DBM does it.",
+    master = { key = "modules.Timers.enabled", kind = "toggle", old = "Enable Boss Timers Module", desc = "Bars, big text, warnings and sounds for bosses. Off, BigWigs or DBM does this." },
+    groups = {
+      { "Bosses and abilities", {
+        { key = "timers.bosses", label = "What each ability does", kind = "button", button = "Bosses and abilities", event = "TIMERS_CHOICES", old = "Boss Abilities", desc = "Bar, big text, message, color and sounds, for each boss ability." },
+      } },
+      { "Timers", {
+        { key = "timers.hideBlizzard", label = "Hide Blizzard's boss displays", kind = "toggle", desc = "Its timeline and warnings, since ours show them. Stays off with BigWigs or DBM." },
+        { key = "timers.useLearned", label = "Use what the Toolkit learned", kind = "toggle", old = "Use Learned Timers", desc = "Names timers and follows phases from past pulls, when it is sure." },
+        { key = "timers.estimates", label = "Estimate when Blizzard sends none", kind = "toggle", old = "Estimate Timers", desc = "From a saved pull. Marked, and silent." },
+        { key = "timers.collect", label = "Save how long timers were", kind = "toggle", old = "Collect Timer Lengths", desc = "No names, no sound. The Toolkit learns boss timers from it, also with BigWigs or DBM and with boss timers off." },
+        { key = "timers.pullCount", label = "Count the pull aloud", kind = "toggle", desc = "Quiet with BigWigs or DBM." },
+        { key = "modules.Timers.muted", label = "No sound for boss timers", kind = "toggle", old = "Mute Boss Timers Audio", desc = "No sounds and no spoken numbers. The bars stay." },
+      } },
+      { "Bars", {
+        { key = "timers.barGrowth", label = "Order", kind = "select", old = "Bar Order", options = { { "UP", "Soonest at the bottom" }, { "DOWN", "Soonest at the top" } }, desc = "Which end the next ability is on." },
+        { key = "timers.maxBars", label = "At most", kind = "slider", min = 2, max = 15, step = 1, old = "Max Boss Bars", desc = "Only the soonest abilities get a bar." },
+        { key = "timers.barWidth", label = "Boss bar width", kind = "slider", min = 160, max = 420, step = 4, old = "Boss Bar Width (px)", desc = "" },
+        { key = "timers.barHeight", label = "Boss bar height", kind = "slider", min = 16, max = 40, step = 2, old = "Boss Bar Height (px)", desc = "" },
+        { key = "timers.barSpacing", label = "Space between bars", kind = "slider", min = 0, max = 16, step = 2, old = "Boss Bar Spacing (px)", desc = "" },
+        { key = "timers.barFontSize", label = "Boss bar text size", kind = "slider", min = 9, max = 22, step = 1, old = "Boss Bar Font Size", desc = "" },
+        { key = "timers.decimalsThreshold", label = "Tenths below (seconds)", kind = "slider", min = 0, max = 10, step = 1, old = "Tenths Below (sec)", desc = "Shows tenths of a second when less than this is left." },
+        { key = "timers.roleIcons", label = "Role marks", kind = "toggle", old = "Role Marks on Bars", desc = "Blizzard's tank, healer, damage and effect marks next to the name." },
+      } },
+      { "Big text and warnings", {
+        { key = "timers.big", label = "Big text", kind = "toggle", old = "Boss Big Text", desc = "The last seconds of the worst abilities and the ones you pick. All of them if Blizzard's displays show too. With BigWigs or DBM, only picked ones we can name." },
+        { key = "timers.soonAt", label = "Big text starts at (seconds)", kind = "slider", min = 2, max = 10, step = 1, old = "Big Text Starts At (sec)", desc = "This long before the ability." },
+        { key = "timers.bigFontSize", label = "Big text size", kind = "slider", min = 16, max = 48, step = 2, desc = "" },
+        { key = "timers.warnings", label = "Boss warnings", kind = "toggle", desc = "Blizzard's boss warnings as our text." },
+        { key = "timers.warningFontSize", label = "Warning text size", kind = "slider", min = 14, max = 44, step = 2, desc = "" },
+      } },
+      { "After the pull", {
+        { key = "timers.resultLines", label = "Say how the pull went", kind = "toggle", old = "Kill and Wipe Lines", desc = "A line in your chat after a kill or wipe. Quiet with BigWigs or DBM." },
+        { key = "timers.victorySound", label = "Sound for a kill", kind = "lsm_sound", none = true, old = "Victory Sound", desc = "Quiet with BigWigs or DBM." },
+        { key = "timers.wipeSound", label = "Sound for a wipe", kind = "lsm_sound", none = true, old = "Wipe Sound", desc = "Quiet with BigWigs or DBM." },
+      } },
+    } },
 
-  { key = "note.enabled", pillar = "Reminders", page = "Static Raid Note", label = "Enable On-Screen Raid Note", kind = "toggle", desc = "Shows your active boss assignment list on screen." },
-  { key = "note.viewMode", pillar = "Reminders", page = "Static Raid Note", label = "Note View Mode", kind = "select", options = { { "personal", "Personal Reminders" }, { "all", "All Reminders" }, { "text", "Text Note Only" } }, desc = "Choose between only your own lines, the full raid assignment list, or free-text raid notes." },
-  { key = "note.showOutsideRaid", pillar = "Reminders", page = "Static Raid Note", label = "Show Outside of Raid", kind = "toggle", desc = "Keep the raid note visible in town. Off by default to keep your screen clean." },
-  { key = "note.dynamicCountdown", pillar = "Reminders", page = "Static Raid Note", label = "Live Combat Countdowns", kind = "toggle", desc = "Replaces static timestamps with live remaining seconds during a boss pull." },
-  { key = "note.hidePassed", pillar = "Reminders", page = "Static Raid Note", label = "Auto-Hide Passed Rows", kind = "toggle", desc = "Hides completed lines during a pull so upcoming assignments stay at the top." },
-  { key = "note.fontSize", pillar = "Reminders", page = "Static Raid Note", label = "Note Font Size", kind = "slider", min = 9, max = 18, step = 1, desc = "Text size inside the On-Screen Raid Note panel." },
+  { id = "loot", section = "In the fight", label = "Loot council", icon = "chest", old = "Module Status", requiresModule = "Loot", intro = "Answers, votes and awards in the game. Use it or RCLootCouncil, not both.",
+    master = { key = "modules.Loot.enabled", kind = "toggle", old = "Enable Loot Council Module", desc = "Answers, votes and awards in the game. Use this or RCLootCouncil, not both." },
+    actions = { { "lootTest", main = true }, { "lootTrades" } },
+    groups = {
+      { "Loot council", {
+        { key = "loot.run", label = "Run it when I lead loot", kind = "toggle", old = "Run Loot Council When I Lead Loot", desc = "Your addon rolls on every raid drop for the guild and asks everyone what they want. Leave it on, so loot carries on when the lead changes." },
+        { key = "loot.announce", label = "Say awards in raid chat", kind = "toggle", old = "Say Awards in Raid Chat", desc = "When you award a drop, everyone in the raid sees who gets it, also without the addon." },
+        { key = "modules.Loot.muted", label = "No sound for loot", kind = "toggle", old = "Mute Loot Chimes", desc = "For the loot popup and the trade reminder." },
+      } },
+    } },
 
-  { key = "reminders.autoPushOnReadyCheck", pillar = "Reminders", page = "Live Push & Paste", label = "Officer: Auto-Share Plan on Ready Check", kind = "toggle", desc = "Automatically sends your active boss plan to the raid on Ready Check when yours is newer." },
+  { id = "ready", section = "With the group", label = "Ready check", icon = "check", old = "Profiles & Ready Check", intro = "What you see when someone asks if the raid is ready.",
+    groups = {
+      { "On a ready check", {
+        { key = "core.readyCheckBar", label = "My flask, food and buffs", kind = "toggle", old = "Personal Ready Check Bar", desc = "A small bar with what is missing." },
+        { key = "core.readyCheckGatewayCheck", label = "Also check the gateway shard", kind = "toggle", old = "Check Gateway Control Shard", desc = "Turn it off if you use the shard through BindPad or another macro addon." },
+        { key = "reminders.readyCheckAssignments", label = "My jobs for this boss", kind = "toggle", old = "Assignments on Ready Check", desc = "From the plan." },
+      } },
+      { "Breaks", {
+        { key = "core.breakBar", label = "Break timer", kind = "toggle", old = "Break Timer Bar", desc = "Also for breaks from BigWigs or DBM. Says when the break is over." },
+      } },
+    } },
 
-  { key = "modules.QoL.enabled", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Enable Quality of Life Module", kind = "toggle", desc = "Turn on or off independently so you can disable group, consumable, or tooltip tools anytime." },
-  { key = "qol.autoInviteEnabled", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Invite on Whisper", kind = "toggle", desc = "Automatically invites players who whisper a matching keyword (supports standard and Battle.net whispers)." },
-  { key = "qol.inviteKeywords", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Invite Keywords", kind = "text", placeholder = "inv, invite, 123", desc = "Comma- or space-separated keywords (case-insensitive) that trigger an automatic group invite." },
-  { key = "qol.inviteGuildOnly", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Guild Members Only", kind = "toggle", desc = "Restricts keyword auto-invites to guild members and Battle.net friends in your guild." },
-  { key = "qol.autoConvertRaid", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Convert Party to Raid", kind = "toggle", desc = "Automatically converts a 5-player party to a raid when auto-inviting a new member." },
-  { key = "qol.autoAcceptGuildInvites", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Accept Guild Invites", kind = "toggle", desc = "Automatically accepts party or raid invites from guildmates while out of combat." },
-  { key = "qol.autoPromoteOfficers", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Auto-Promote Guild Officers", kind = "toggle", desc = "Automatically promotes qualifying guild officers to raid assistant when you lead a raid." },
-  { key = "qol.officerRankIndex", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Officer Rank Threshold", kind = "slider", min = 1, max = 10, step = 1, desc = "Promotes guild members at or above this rank number (1 = Guild Master, 2 = rank 2, etc.)." },
-  { key = "qol.alwaysPromote", pillar = "QoL", page = "Raid Group Tools", requiresModule = "QoL", label = "Always Promote Names", kind = "text", placeholder = "Name1, Name2", desc = "Comma-separated character names always promoted to raid assistant when you lead a raid (add -Realm for cross-realm players, and keep the commas: a realm can have spaces)." },
+  { id = "share", section = "With the group", label = "Share the plan", icon = "share", old = "Live Push & Paste", intro = "For the raid leader and assistants. Raiders get it without doing anything.",
+    actions = { { "push", main = true }, { "paste" }, { "clearPush" }, { "clearPaste" } },
+    groups = {
+      { "By itself", {
+        { key = "reminders.autoPushOnReadyCheck", label = "Send it on every ready check", kind = "toggle", old = "Officer: Auto-Share Plan on Ready Check", desc = "Only when yours is newer." },
+      } },
+    } },
 
-  { key = "qol.consumablesEnabled", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Consumable Drop Notices", kind = "toggle", desc = "Shows an on-screen notice when a group member drops a Soulwell, Feast, Cauldron, or Repair Bot." },
-  { key = "qol.consumableSoulwell", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Soulwell Notices", kind = "toggle", desc = "Announces Warlock Soulwells dropped by group members." },
-  { key = "qol.consumableFeast", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Feast Notices", kind = "toggle", desc = "Announces raid feasts dropped by group members." },
-  { key = "qol.consumableCauldron", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Cauldron Notices", kind = "toggle", desc = "Announces flask and potion cauldrons dropped by group members." },
-  { key = "qol.consumableRepair", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Repair Bot Notices", kind = "toggle", desc = "Announces repair bots dropped by group members." },
-  { key = "qol.consumableTts", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Speak Consumable Notices", kind = "toggle", desc = "Reads consumable drops aloud using Room Forty voice callouts." },
-  { key = "qol.consumableDuration", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Duration (sec)", kind = "slider", min = 2, max = 15, step = 1, desc = "How many seconds each consumable drop notice stays visible on screen." },
-  { key = "qol.consumableFontSize", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Notice Font Size", kind = "slider", min = 14, max = 40, step = 2, desc = "Text size for on-screen consumable drop notices." },
-  { key = "qol.tooltipIds", pillar = "QoL", page = "Consumables & Tooltips", requiresModule = "QoL", label = "Show IDs in Tooltips", kind = "toggle", desc = "Appends Spell ID on spells/auras and Item ID on items in tooltips (combat-safe)." },
+  { id = "invites", section = "With the group", label = "Invites", icon = "invite", old = "Raid Group Tools", requiresModule = "QoL", intro = "Fill the raid without typing names.",
+    groups = {
+      { "When someone whispers", {
+        { key = "qol.autoInviteEnabled", label = "Invite them", kind = "toggle", old = "Auto-Invite on Whisper", desc = "For in-game and Battle.net whispers with one of your words." },
+        { key = "qol.inviteKeywords", label = "Words that count", kind = "text", placeholder = "inv, invite, 123", old = "Invite Keywords", desc = "Put commas between them." },
+        { key = "qol.inviteGuildOnly", label = "Only guild members", kind = "toggle", old = "Guild Members Only", desc = "And Battle.net friends who are in the guild." },
+        { key = "qol.autoConvertRaid", label = "Turn the party into a raid", kind = "toggle", old = "Auto-Convert Party to Raid", desc = "When the party is full." },
+      } },
+      { "For me", {
+        { key = "qol.autoAcceptGuildInvites", label = "Accept invites from the guild", kind = "toggle", old = "Auto-Accept Guild Invites", desc = "Never in a fight." },
+      } },
+      { "When I lead", {
+        { key = "qol.autoPromoteOfficers", label = "Make officers assistants", kind = "toggle", old = "Auto-Promote Guild Officers", desc = "" },
+        { key = "qol.officerRankIndex", label = "Officers are rank", kind = "slider", min = 1, max = 10, step = 1, old = "Officer Rank Threshold", desc = "And everyone above. 1 is the guild master." },
+        { key = "qol.alwaysPromote", label = "Always these people", kind = "text", placeholder = "Name1, Name2", old = "Always Promote Names", desc = "Put commas between them, and add -Realm if it isn't yours." },
+      } },
+    } },
 
-  { key = "qol.autoCombatLog", pillar = "QoL", page = "Combat Log", requiresModule = "QoL", label = "Record the Combat Log", kind = "toggle", desc = "Turns the game's combat log on by itself where you choose below, and off when you leave. The Toolkit needs it for logs and recordings." },
-  { key = "qol.combatLogIn", pillar = "QoL", page = "Combat Log", requiresModule = "QoL", label = "Record In", kind = "multi", none = "Nowhere", options = {
-    { "raidMythic", "Mythic Raid" }, { "raidHeroic", "Heroic Raid" }, { "raidNormal", "Normal Raid" }, { "raidFinder", "LFR" },
-    { "keystone", "Mythic+ Dungeons" }, { "dungeonMythic", "Mythic Dungeons" }, { "dungeonHeroic", "Heroic Dungeons" }, { "dungeonNormal", "Normal Dungeons" },
-    { "delve", "Delves" }, { "scenario", "Scenarios" },
-    { "arena", "Arena" }, { "bgRated", "Rated Battlegrounds" }, { "bgBlitz", "Battleground Blitz" }, { "bg", "Other Battlegrounds" },
-  }, desc = "Tick every place to record. Mythic+ begins as you enter the dungeon, so the log has the start of the key." },
-  { key = "qol.combatLogChat", pillar = "QoL", page = "Combat Log", requiresModule = "QoL", label = "Say It in Chat", kind = "toggle", desc = "A line in your chat, only for you, when the log goes on." },
+  { id = "drops", section = "With the group", label = "Group notices", icon = "feast", old = "Consumables & Tooltips", requiresModule = "QoL", intro = "A line on screen when someone puts down a feast, soulwell or cauldron.",
+    master = { key = "qol.consumablesEnabled", kind = "toggle", old = "Consumable Drop Notices", desc = "When someone puts down a feast, soulwell or cauldron." },
+    groups = {
+      { "Tell me about", {
+        { key = "qol.consumableSoulwell", label = "Soulwells", kind = "toggle", old = "Soulwell Notices", desc = "" },
+        { key = "qol.consumableFeast", label = "Feasts", kind = "toggle", old = "Feast Notices", desc = "" },
+        { key = "qol.consumableCauldron", label = "Cauldrons", kind = "toggle", old = "Cauldron Notices", desc = "Flasks and potions." },
+        { key = "qol.consumableRepair", label = "Repair bots", kind = "toggle", old = "Repair Bot Notices", desc = "" },
+      } },
+      { "How", {
+        { key = "qol.consumableTts", label = "Say it aloud", kind = "toggle", old = "Speak Consumable Notices", desc = "" },
+        { key = "qol.consumableDuration", label = "Stays for (seconds)", kind = "slider", min = 2, max = 15, step = 1, old = "Notice Duration (sec)", desc = "" },
+        { key = "qol.consumableFontSize", label = "Notice text size", kind = "slider", min = 14, max = 40, step = 2, old = "Notice Font Size", desc = "" },
+      } },
+    } },
 
-  { key = "qol.autoRepair", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Repair Gear at Vendors", kind = "toggle", desc = "Repairs your gear when you open a vendor who can. Chat says what it cost and, when it's certain, who paid. Hold Shift while opening the vendor to skip it." },
-  { key = "qol.repairGuildBank", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Use Guild Bank for Repairs", kind = "toggle", desc = "Pays with guild bank money when your rank allows it and it covers the cost, otherwise with your own." },
-  { key = "qol.battleRes", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Tracker", kind = "toggle", desc = "Shows the battle resses left and the time to the next one, in raid boss fights and Mythic+. Move it with /tk unlock." },
-  { key = "qol.battleResSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Icon Size", kind = "slider", min = 20, max = 72, step = 2, desc = "Size of the battle res icon." },
-  { key = "qol.battleResFontSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Text Size", kind = "slider", min = 10, max = 32, step = 1, desc = "Size of the charge count and the time to the next res." },
-  { key = "qol.battleResTextSide", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Battle Res Text Side", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }, desc = "Which side of the icon the time to the next res is on." },
-  { key = "qol.combatTimer", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Combat Timer", kind = "toggle", desc = "Shows how long this fight has lasted. Move it with /tk unlock." },
-  { key = "qol.combatTimerBossOnly", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Boss Fights Only", kind = "toggle", desc = "Shows the timer in boss fights only, not for trash or a target dummy." },
-  { key = "qol.combatTimerTenths", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Show Tenths", kind = "toggle", desc = "Shows tenths of a second." },
-  { key = "qol.combatTimerHold", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer: Keep the Last Time", kind = "toggle", desc = "Leaves the final time up for 5 seconds after the fight." },
-  { key = "qol.combatTimerSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Icon Size", kind = "slider", min = 20, max = 72, step = 2, desc = "Size of the combat timer icon." },
-  { key = "qol.combatTimerFontSize", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Size", kind = "slider", min = 10, max = 32, step = 1, desc = "Size of the combat timer numbers." },
-  { key = "qol.combatTimerTextSide", pillar = "QoL", page = "Repair & Fight Tools", requiresModule = "QoL", label = "Timer Text Side", kind = "select", options = { { "RIGHT", "Right" }, { "LEFT", "Left" }, { "TOP", "Above" }, { "BOTTOM", "Below" } }, desc = "Which side of the icon the time is on." },
+  { id = "version", section = "With the group", label = "Version check", icon = "shield", intro = "Who has the addon, the plan and loot, in your group right now.",
+    actions = { { "version", main = true } }, groups = {} },
 
-  { key = "modules.Timers.enabled", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Enable Boss Timers Module", kind = "toggle", desc = "Boss bars, big text and warnings, with sounds, countdowns and a line after each pull. Off by default, so BigWigs or DBM works as before." },
-  { key = "modules.Timers.muted", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Mute Boss Timers Audio", kind = "toggle", desc = "Keep boss timers running but without sounds or spoken numbers." },
-  { key = "timers.estimates", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Estimate Timers", kind = "toggle", desc = "When Blizzard sends no boss timers, uses the times from a saved pull. Estimates are marked and silent." },
-  { key = "timers.collect", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Collect Timer Lengths", kind = "toggle", desc = "Silent. Saves only how long boss timers were, no names, so the Toolkit can learn boss timers. Works beside BigWigs or DBM, also with Boss Timers off." },
-  { key = "timers.useLearned", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Use Learned Timers", kind = "toggle", desc = "Names timers and follows phase starts from what the Toolkit learned in past pulls, when it is sure." },
-  { key = "timers.pullCount", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Count the Pull Aloud", kind = "toggle", desc = "Speaks the last seconds of a pull timer. Stays quiet with BigWigs or DBM." },
-  { key = "timers.resultLines", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Kill and Wipe Lines", kind = "toggle", desc = "Says in your chat how a boss pull went. BigWigs and DBM print their own, so with them this stays quiet." },
+  { id = "fight", section = "Just for me", label = "Fight counters", icon = "heart", old = "Repair & Fight Tools", requiresModule = "QoL", intro = "Battle resses left, and how long the fight lasts.",
+    groups = {
+      { "Battle res", {
+        { key = "qol.battleRes", label = "Show battle resses left", kind = "toggle", old = "Battle Res Tracker", desc = "And the time to the next one, in raid boss fights and Mythic+." },
+        { key = "qol.battleResSize", label = "Battle res icon size", kind = "slider", min = 20, max = 72, step = 2, desc = "" },
+        { key = "qol.battleResFontSize", label = "Battle res text size", kind = "slider", min = 10, max = 32, step = 1, desc = "" },
+        { key = "qol.battleResTextSide", label = "Its time goes", kind = "select", old = "Battle Res Text Side", options = { { "RIGHT", "Right of the icon" }, { "LEFT", "Left of it" }, { "TOP", "Above it" }, { "BOTTOM", "Below it" } }, desc = "" },
+      } },
+      { "Fight timer", {
+        { key = "qol.combatTimer", label = "Show how long the fight lasts", kind = "toggle", old = "Combat Timer", desc = "" },
+        { key = "qol.combatTimerBossOnly", label = "Only in boss fights", kind = "toggle", old = "Timer: Boss Fights Only", desc = "Not for trash or a target dummy." },
+        { key = "qol.combatTimerTenths", label = "Show tenths", kind = "toggle", old = "Timer: Show Tenths", desc = "" },
+        { key = "qol.combatTimerHold", label = "Leave the final time up", kind = "toggle", old = "Timer: Keep the Last Time", desc = "For 5 seconds." },
+        { key = "qol.combatTimerSize", label = "Fight timer icon size", kind = "slider", min = 20, max = 72, step = 2, old = "Timer Icon Size", desc = "" },
+        { key = "qol.combatTimerFontSize", label = "Fight timer text size", kind = "slider", min = 10, max = 32, step = 1, old = "Timer Text Size", desc = "" },
+        { key = "qol.combatTimerTextSide", label = "Its time goes", kind = "select", old = "Timer Text Side", options = { { "RIGHT", "Right of the icon" }, { "LEFT", "Left of it" }, { "TOP", "Above it" }, { "BOTTOM", "Below it" } }, desc = "" },
+      } },
+    } },
 
-  { key = "timers.bosses", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Boss Abilities", kind = "button", button = "Bosses and abilities", event = "TIMERS_CHOICES", desc = "Choose what each boss ability does: bar, big text, message, color and sounds." },
-  { key = "timers.hideBlizzard", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Hide Blizzard's Boss Displays", kind = "toggle", desc = "Makes Blizzard's boss timeline and warnings invisible, since ours show them. Stays off with BigWigs or DBM." },
-  { key = "timers.barGrowth", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Bar Order", kind = "select", options = { { "UP", "Soonest at the bottom" }, { "DOWN", "Soonest at the top" } }, desc = "Which end of the boss bars the next ability is on." },
-  { key = "timers.barWidth", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Bar Width (px)", kind = "slider", min = 160, max = 420, step = 4, desc = "Width of the boss bars." },
-  { key = "timers.barHeight", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Bar Height (px)", kind = "slider", min = 16, max = 40, step = 2, desc = "Height of the boss bars." },
-  { key = "timers.barSpacing", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Bar Spacing (px)", kind = "slider", min = 0, max = 16, step = 2, desc = "Gap between boss bars." },
-  { key = "timers.barFontSize", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Bar Font Size", kind = "slider", min = 9, max = 22, step = 1, desc = "Text size on the boss bars." },
-  { key = "timers.maxBars", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Max Boss Bars", kind = "slider", min = 2, max = 15, step = 1, desc = "Only the soonest abilities get a bar." },
-  { key = "timers.decimalsThreshold", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Tenths Below (sec)", kind = "slider", min = 0, max = 10, step = 1, desc = "Shows tenths of a second when a boss timer drops below this." },
-  { key = "timers.roleIcons", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Role Marks on Bars", kind = "toggle", desc = "Shows Blizzard's tank, healer, damage and effect marks next to the ability name." },
-  { key = "timers.big", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Big Text", kind = "toggle", desc = "Big text for the last seconds of the worst abilities and the ones you pick. It shows every ability if Blizzard's displays are not hidden. With BigWigs or DBM, only picked abilities that Toolkit can name." },
-  { key = "timers.bigFontSize", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Big Text Size", kind = "slider", min = 16, max = 48, step = 2, desc = "Text size of the boss big text." },
-  { key = "timers.soonAt", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Big Text Starts At (sec)", kind = "slider", min = 2, max = 10, step = 1, desc = "How many seconds before the ability the big text shows." },
-  { key = "timers.warnings", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Boss Warnings", kind = "toggle", desc = "Shows Blizzard's boss warnings as Toolkit text." },
-  { key = "timers.warningFontSize", pillar = "Timers", page = "Bars and text", requiresModule = "Timers", label = "Warning Text Size", kind = "slider", min = 14, max = 44, step = 2, desc = "Text size of the boss warnings." },
-  { key = "timers.victorySound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Victory Sound", kind = "lsm_sound", none = true, desc = "Played when your raid kills a boss. Stays quiet with BigWigs or DBM." },
-  { key = "timers.wipeSound", pillar = "Timers", page = "Module Status", requiresModule = "Timers", label = "Wipe Sound", kind = "lsm_sound", none = true, desc = "Played when your raid wipes on a boss. Stays quiet with BigWigs or DBM." },
+  { id = "repair", section = "Just for me", label = "Repairs and tooltips", icon = "wrench", old = "Repair & Fight Tools Consumables & Tooltips", requiresModule = "QoL", intro = "Small things you don't have to do by hand.",
+    groups = {
+      { "At a vendor", {
+        { key = "qol.autoRepair", label = "Repair my gear", kind = "toggle", old = "Repair Gear at Vendors", desc = "Chat says what it cost and, when it's certain, who paid. Hold Shift while you open the vendor to skip it." },
+        { key = "qol.repairGuildBank", label = "Pay from the guild bank", kind = "toggle", old = "Use Guild Bank for Repairs", desc = "If your rank may and it covers the cost, else with your own gold." },
+      } },
+      { "Tooltips", {
+        { key = "qol.tooltipIds", label = "Show spell and item IDs", kind = "toggle", old = "Show IDs in Tooltips", desc = "" },
+      } },
+    } },
 
-  { key = "modules.Loot.enabled", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Enable Loot Council Module", kind = "toggle", desc = "Loot sessions, votes and awards in game. Use this or RCLootCouncil, not both." },
-  { key = "loot.run", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Run Loot Council When I Lead Loot", kind = "toggle", desc = "While you are the loot leader, your addon rolls on every raid drop for the guild and asks everyone what they want. Leave it on, so loot carries on when group lead changes." },
-  { key = "loot.announce", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Say Awards in Raid Chat", kind = "toggle", desc = "When you award a drop, everyone in the raid sees who gets it, also without the addon." },
-  { key = "modules.Loot.muted", pillar = "Loot", page = "Module Status", requiresModule = "Loot", label = "Mute Loot Chimes", kind = "toggle", desc = "Silence loot roll popup and trade reminder chimes." },
+  { id = "combatlog", section = "Just for me", label = "Combat log", icon = "log", requiresModule = "QoL", intro = "The game's log, on by itself where you choose. The Toolkit needs it for logs and recordings.",
+    master = { key = "qol.autoCombatLog", kind = "toggle", old = "Record the Combat Log", desc = "On by itself where you choose, off when you leave." },
+    groups = {
+      { "Combat log", {
+        { key = "qol.combatLogIn", label = "Record in", kind = "multi", none = "Nowhere", options = {
+          { "raidMythic", "Mythic Raid" }, { "raidHeroic", "Heroic Raid" }, { "raidNormal", "Normal Raid" }, { "raidFinder", "LFR" },
+          { "keystone", "Mythic+ Dungeons" }, { "dungeonMythic", "Mythic Dungeons" }, { "dungeonHeroic", "Heroic Dungeons" }, { "dungeonNormal", "Normal Dungeons" },
+          { "delve", "Delves" }, { "scenario", "Scenarios" },
+          { "arena", "Arena" }, { "bgRated", "Rated Battlegrounds" }, { "bgBlitz", "Battleground Blitz" }, { "bg", "Other Battlegrounds" },
+        }, desc = "Tick every place to record. Mythic+ begins as you enter the dungeon, so the log has the start of the key." },
+        { key = "qol.combatLogChat", label = "Say it in chat", kind = "toggle", desc = "A line only you see, when the log goes on." },
+      } },
+    } },
+
+  { id = "sound", section = "Just for me", label = "Sound and voice", icon = "sound", old = "Audio & Muter", intro = "Everything you hear from us, in one place.",
+    master = { key = "audio.enabled", kind = "toggle", old = "Master Addon Audio", desc = "Everything you hear from us." },
+    actions = { { "test", main = true } },
+    groups = {
+      { "Voice", {
+        { key = "audio.ttsEnabled", label = "Speak reminders", kind = "toggle", old = "Enable Spoken Voice Callouts", desc = "One after the other, never over each other." },
+        { key = "audio.voice", label = "Callout voice", kind = "select", options = { { "windows", "Windows speech" }, { "toolkit", "Toolkit voice" } }, desc = "Toolkit voice plays our recorded clip when one says the same thing, and Windows reads the rest. Countdowns are always recorded." },
+        { key = "audio.ttsOverSound", label = "Speak lines that have a sound", kind = "toggle", old = "Prefer Voice Over Sounds", desc = "Off plays the line's own sound. On speaks it instead, unless the sound is one of our voice clips." },
+        { key = "audio.ttsRate", label = "Windows voice speed", kind = "slider", min = -10, max = 10, step = 1, old = "Voice Callout Speed", desc = "" },
+        { key = "audio.ttsVolume", label = "Windows voice volume", kind = "slider", min = 0, max = 100, step = 5, old = "Voice Callout Volume", desc = "" },
+      } },
+      { "Before a reminder", {
+        { key = "audio.countdownEnabled", label = "Warn me", kind = "toggle", old = "Warn Before Reminders", desc = "Aloud, in the seconds before. The numbers on screen always show." },
+        { key = "audio.warnStyle", label = "With", kind = "select", old = "Warning Style", options = { { "countdown", "A spoken countdown" }, { "sound", "One sound" } }, desc = "" },
+        { key = "audio.countdownFrom", label = "This early (seconds)", kind = "slider", min = 1, max = 10, step = 1, old = "Warning Time (sec)", desc = "A line's own countdown time wins." },
+        { key = "audio.countdownEvery", label = "Count down every reminder", kind = "toggle", desc = "Off: only lines with a countdown of their own." },
+        { key = "audio.countdownEnd", label = "Sound at zero", kind = "lsm_sound", none = true, desc = "Ends a spoken countdown. Picking one plays it." },
+        { key = "audio.warnSound", label = "Warning sound", kind = "lsm_sound", desc = "When it warns with one sound. Picking one plays it." },
+      } },
+      { "The game's own sound", {
+        { key = "audio.channel", label = "Play ours on", kind = "select", old = "Audio Channel", options = { { "Master", "Master" }, { "SFX", "Sound effects" }, { "Dialog", "Dialogue" } }, desc = "The game's volume slider they follow." },
+        { key = "audio.muteDialogueInCombat", label = "Mute the boss's talking in a fight", kind = "toggle", old = "Mute Boss Dialogue in Combat", desc = "Can make the Windows voice quieter too." },
+        { key = "audio.muteSfxInCombat", label = "Mute spell sounds in a boss fight", kind = "toggle", old = "Mute Spell SFX in Combat", desc = "They come back after it." },
+      } },
+    } },
+
+  { id = "fonts", section = "Just for me", label = "Fonts and look", icon = "font", old = "Appearance & Media", intro = "For everything we show, on screen and in our windows.",
+    groups = {
+      { "Fonts", {
+        { key = "core.hudFont", label = "On screen", kind = "lsm_font", old = "On-Screen Font", desc = "Reminders, the raid note, timers and notices." },
+        { key = "core.font", label = "In windows", kind = "lsm_font", old = "Window Font", desc = "This one, the timeline and loot." },
+        { key = "core.fontOutline", label = "Outline on screen", kind = "select", old = "Combat HUD Outline", options = { { "NONE", "None" }, { "OUTLINE", "Thin" }, { "THICKOUTLINE", "Thick" } }, desc = "Easier to read over the fight." },
+      } },
+      { "Bars and icons", {
+        { key = "core.barTexture", label = "Bar texture", kind = "lsm_statusbar", desc = "" },
+        { key = "core.iconBorder", label = "Clean icon edges", kind = "toggle", old = "Crisp 1px Icon Crop", desc = "Cuts off Blizzard's frame." },
+      } },
+      { "Moving things on screen", {
+        { key = "core.snapGrid", label = "Snap to a grid", kind = "toggle", old = "Snap HUD Anchors to Grid", desc = "So things line up when you drag them." },
+        { key = "core.snapSize", label = "Grid step", kind = "slider", min = 2, max = 20, step = 2, old = "Grid Snap Step (px)", desc = "" },
+      } },
+    } },
+
+  { id = "profiles", section = "Just for me", label = "Profiles", icon = "person", old = "Profiles & Ready Check", intro = "A set of settings for each character or spec.",
+    groups = {
+      { "By itself", {
+        { key = "core.specProfileSync", label = "Switch when I change spec", kind = "toggle", old = "Auto-Switch Profile on Spec Change", desc = "Each spec remembers its profile." },
+      } },
+    } },
 }
+
+-- Every setting in page order, each with its page, for the window, the search and "Changed by me".
+Profile.SCHEMA = {}
+local PAGE_BY_ID, ITEM_BY_KEY = {}, {}
+local function addItem(page, group, item)
+  item.page, item.group = page.id, group
+  item.requiresModule = item.requiresModule or page.requiresModule
+  item.find = string.lower(table.concat({
+    item.label, item.old or "", item.desc, item.key, group or "", page.label, page.old or "",
+  }, " "))
+  Profile.SCHEMA[#Profile.SCHEMA + 1] = item
+  ITEM_BY_KEY[item.key] = item
+end
+for _, page in ipairs(Profile.PAGES) do
+  PAGE_BY_ID[page.id] = page
+  if page.master then
+    page.master.label = page.label
+    addItem(page, nil, page.master)
+  end
+  for _, group in ipairs(page.groups) do
+    for _, item in ipairs(group[2]) do
+      addItem(page, group[1], item)
+    end
+  end
+end
+
+function Profile.GetPage(id)
+  return PAGE_BY_ID[id]
+end
+
+function Profile.GetItem(key)
+  return ITEM_BY_KEY[key]
+end
 
 local SCHEMA_KEYS = {}
 for i = 1, #Profile.SCHEMA do
@@ -809,32 +969,17 @@ function Profile.CountGuildUpdated()
 end
 
 --- Search & filter schema rows for the `/tk` Settings window.
+-- Settings that match: `page`, or in all pages `search` and `overridesOnly`.
 function Profile.QuerySchema(opts)
   opts = opts or {}
   local query = string.lower(RF.Trim(opts.search or ""))
-  local overridesOnly = opts.overridesOnly == true
-  local pillar = opts.pillar
-  local page = opts.page
+  local everywhere = query ~= "" or opts.overridesOnly == true
   local out = {}
   for i = 1, #Profile.SCHEMA do
     local item = Profile.SCHEMA[i]
-    local ok = true
-    if pillar and query == "" and not overridesOnly and item.pillar ~= pillar then
-      ok = false
-    end
-    if page and query == "" and not overridesOnly and item.page ~= page then
-      ok = false
-    end
-    if ok and overridesOnly and Profile.GetProvenance(item.key) == "guild" then
-      ok = false
-    end
-    if ok and query ~= "" then
-      local hay = string.lower(item.label .. " " .. item.desc .. " " .. item.pillar .. " " .. item.page .. " " .. item.key)
-      if not string.find(hay, query, 1, true) then
-        ok = false
-      end
-    end
-    if ok then
+    if (everywhere or not opts.page or item.page == opts.page)
+      and (not opts.overridesOnly or Profile.GetProvenance(item.key) ~= "guild")
+      and (query == "" or string.find(item.find, query, 1, true)) then
       out[#out + 1] = item
     end
   end

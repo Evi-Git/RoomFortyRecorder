@@ -484,10 +484,25 @@ Nothing is sent for it beyond `L_GIVEN`.
   `/tk preview` group with `RF.Preview.RegisterGroup` (see its comment for the
   fields), not with a case in `Preview.lua`.
 
+## The `/tk` window
+
+- `Profile.PAGES` (`Profile.lua`) is the whole window: the menu, each page's groups and
+  settings, its buttons and the feature's own switch (`master`, shown in the header).
+  `Settings.lua` only draws it. Add a setting there, on exactly one page; a test fails
+  for one that has none, or two.
+- The menu always shows every page, in the same place. "Off" beside a page means its
+  feature is off.
+- Rename a label freely, but keep the name it had in `old`: the search finds both.
+- "Changed by me" lists what differs from the guild (typing "overrides" finds it too).
+  A row, or a page's header, offers Reset, or Keep and Accept after a guild change.
+- `Settings.Open("timers")` opens a page by its `id`.
+- The icons are our own: `Media/Icons.tga`, drawn by `tools/addon/build-icons.mjs`. The
+  game sees a new file only after a full restart; until then icons are green or blank.
+
 ## Fonts and windows
 
-- `core.hudFont` ("On-Screen Font", default Montserrat Narrow) is for what shows in a
-  fight, `core.font` ("Window Font", default PT Sans Narrow) for our windows. A font
+- `core.hudFont` ("On screen", default Montserrat Narrow) is for what shows in a
+  fight, `core.font` ("In windows", default PT Sans Narrow) for our windows. A font
   picked before there were two stays on both.
 - Sixteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
   what was changed). `Theme.ListFonts` offers ours, the game's, then SharedMedia's; a
@@ -599,9 +614,9 @@ Reminder editor (`TimelineEditor.lua`):
   plays ("Play it 5 seconds before it's due", `ttsTimer`, for a sound as much as
   for the voice) and the countdown, with a sentence that says what it comes to.
 - Spoken countdowns are off unless a line has a `countdown` of its own (yours or
-  the plan's), or `audio.countdownEvery` ("Count Down Every Reminder") is on.
-  `audio.countdownEnabled` off still silences them all, and Warning Style "Sound
-  file" still plays before every line. The numbers on screen don't depend on any
+  the plan's), or `audio.countdownEvery` ("Count down every reminder") is on.
+  `audio.countdownEnabled` off still silences them all, and warning with "One
+  sound" still plays before every line. The numbers on screen don't depend on any
   of these.
 - Our voice clips are at the end of the editor's sound list ("Rally -Toolkit voice").
 - The spell list (`TimelineSpellbook.lua`) is read from your spellbook when the
@@ -626,10 +641,10 @@ that comes with the Toolkit app, not with addon releases. `RoomForty/Sounds.lua`
 reads its index. Without the folder everything sounds as it did before.
 
 - **Countdowns** always use our recorded numbers, whatever the voice settings.
-- **Sound at Zero** (`audio.countdownEnd`, default "Target (low) -Toolkit", or None)
+- **Sound at zero** (`audio.countdownEnd`, default "Target (low) -Toolkit", or None)
   plays 0.15 s before the line, together with its callout, and only after a
   countdown that was heard (a callout more than 0.3 s early ends it without a 0).
-- **Callout Voice** (`audio.voice`): Windows speech (default), or the Toolkit voice:
+- **Callout voice** (`audio.voice`): Windows speech (default), or the Toolkit voice:
   then a callout one of our clips says word for word plays that clip, and Windows
   speech reads the rest.
 - A voice clip can also be picked as the sound of one line. A clip waits its turn
