@@ -192,7 +192,7 @@ test('a pull start kills the sim, which waits first in line and runs again after
   w.desk.busy = 'Waiting for a pull log';
   await w.run();
   assert.equal(w.fake.calls().length, 1);
-  assert.equal((await w.get()).blocked.why, 'Waiting for a pull log');
+  assert.deepEqual((await w.get()).blocked, { kind: 'busy', why: 'Waiting for a pull log', until: null });
   w.desk.busy = null;
   w.fake.mode({});
   await w.run();
@@ -512,6 +512,7 @@ test('nothing starts in raid hours', async () => {
   await q.idle();
   assert.equal(w.fake.calls().length, 0);
   assert.equal((await w.get(q)).blocked.why, 'Sims wait until raid is over');
+  assert.equal((await w.get(q)).blocked.kind, 'raid');
 });
 
 test('the weekly setting and item levels are officer settings', async () => {
@@ -536,9 +537,11 @@ test('a calendar that cannot be read blocks: it is not an empty one', async () =
   await q.tick();
   await q.idle();
   assert.equal(w.fake.calls().length, 0);
-  assert.equal((await w.get(q)).blocked.why, "The raid calendar can't be read");
+  const { blocked } = await w.get(q);
+  assert.deepEqual([blocked.kind, blocked.why], ['calendar', "The raid calendar can't be read"]);
   await q.tick();
   assert.equal(logs.filter((l) => String(l).includes('Could not read calendar')).length, 1);
+  assert.deepEqual(w.logs.filter((l) => /calendar/i.test(l)), []);
 });
 
 test('raid time stops a running sim, also when the program has gone missing', async () => {
