@@ -30,10 +30,10 @@ export type PageTargets = {
   [Pages.PullDesk]: { night: string; pullId?: string };
   /** A cooldown plan: boss, difficulty, raid week ('YYYY-MM-DD'), a view. */
   [Pages.Plans]: {
-    encounterId: number;
-    difficultyId: number;
+    encounterId?: number;
+    difficultyId?: number;
     week?: string;
-    view?: 'timeline' | 'grid' | 'mine' | 'versions';
+    view?: 'timeline' | 'grid' | 'mine' | 'versions' | 'auras';
   };
   /** The Roster page at a tab; Setups at a difficulty and raid week. */
   [Pages.Roster]: {

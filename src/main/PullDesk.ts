@@ -263,6 +263,8 @@ export type PullDeskRequest =
   | { action: 'audit'; before?: number; limit?: number; actionFilter?: string }
   | { action: 'plansList'; encounterId?: number; difficultyId?: number }
   | { action: 'planBosses' }
+  | { action: 'planDebuffs'; encounterId: number; difficultyId: number }
+  | { action: 'auraList' }
   | { action: 'planItems'; ids: number[] }
   | { action: 'planRoster'; encounterId: number; difficultyId: number }
   | { action: 'rosterReport' }
@@ -1807,6 +1809,17 @@ export default class PullDesk {
         return client.pullDeskRequest('get', '/bosses', undefined, {
           area: 'plans',
         });
+      case 'planDebuffs':
+        return client.pullDeskRequest(
+          'get',
+          `/debuffs?encounterId=${id(request.encounterId)}&difficultyId=${id(request.difficultyId)}`,
+          undefined,
+          { area: 'plans' },
+        );
+      // Guild aura sounds (aura-rules.mjs); the rules themselves are shared
+      // documents (docGet/docOps with type 'auras').
+      case 'auraList':
+        return client.pullDeskRequest('get', '', undefined, { area: 'auras' });
       case 'planItems':
         return client.pullDeskRequest(
           'post',

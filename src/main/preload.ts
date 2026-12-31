@@ -72,6 +72,7 @@ export type Channels =
   | 'getTimeline'
   | 'spellIcons'
   | 'iconImage'
+  | 'toolkitSound'
   | 'liveListStreams'
   | 'bugReport'
   | 'liveWatch'

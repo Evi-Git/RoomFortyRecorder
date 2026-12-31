@@ -16,7 +16,6 @@ import { allows, refreshPermissions, usePermissions } from '../usePermissions';
 import { useRosterMe } from '../roster/useRoster';
 import { usePageTarget } from '../nav/targets';
 import { local, PREF } from '../prefs';
-import { cn } from '../components/utils';
 import { TabContext } from '../tabs/tabs';
 import {
   bossNameOf,
@@ -50,6 +49,8 @@ import Versions from './Versions';
 import WeekPicker from './WeekPicker';
 import PlanActions from './PlanActions';
 import StartPlan from './StartPlan';
+import SyncStatus from './SyncStatus';
+import AuraSounds from './auras/AuraSounds';
 
 export const DIFFICULTY_NAME: Record<number, string> = {
   14: 'Normal',
@@ -65,6 +66,7 @@ const VIEWS: { key: PlanView; label: string }[] = [
   { key: 'mine', label: 'My assignments' },
   { key: 'personal', label: 'My personal edits' },
   { key: 'versions', label: 'Versions' },
+  { key: 'auras', label: 'Aura sounds' },
 ];
 
 const isView = (v: unknown): v is PlanView =>
@@ -72,7 +74,8 @@ const isView = (v: unknown): v is PlanView =>
   v === 'grid' ||
   v === 'mine' ||
   v === 'personal' ||
-  v === 'versions';
+  v === 'versions' ||
+  v === 'auras';
 
 const bossKey = (b: { encounterId: number; difficultyId: number }) =>
   `${b.encounterId}-${b.difficultyId}`;
@@ -153,11 +156,15 @@ const PlansPage = () => {
     };
   }, [bossTry]);
 
+  // Aura sounds: a boss (the planner's), or the list for every boss.
+  const [aurasForAll, setAurasForAll] = React.useState(false);
+
   usePageTarget(Pages.Plans, (target) => {
-    setPicked({
-      encounterId: target.encounterId,
-      difficultyId: target.difficultyId,
-    });
+    if (target.encounterId && target.difficultyId)
+      setPicked({
+        encounterId: target.encounterId,
+        difficultyId: target.difficultyId,
+      });
     if (target.week) setWeek(target.week);
     if (target.view) setView(target.view);
   });
@@ -338,7 +345,9 @@ const PlansPage = () => {
   // ---- Page shortcuts: undo/redo, Delete, Esc (views add C/V and the rest) ----
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!active || isTyping(e.target) || hasModalDialog()) return;
+      // Aura sounds has its own document and undo.
+      if (!active || view === 'auras') return;
+      if (isTyping(e.target) || hasModalDialog()) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       if (ctrl && key === 'z' && !e.shiftKey) {
@@ -423,19 +432,6 @@ const PlansPage = () => {
         }
       : null;
 
-  const syncLine = (() => {
-    if (doc.status !== 'ready') return null;
-    if (doc.offline)
-      return { text: "Can't reach the guild server · retrying", tone: 'warn' };
-    if (doc.saving) return { text: 'Saving…', tone: 'muted' };
-    if (doc.mode === 'live')
-      return { text: 'Connected · saves as you go', tone: 'ok' };
-    return {
-      text: 'Saves as you go · checking for changes every few seconds',
-      tone: 'muted',
-    };
-  })();
-
   const header = (
     <PageHeader
       title="Cooldown plans"
@@ -443,91 +439,83 @@ const PlansPage = () => {
       tab={view}
       onTab={setView}
       actions={
-        <>
-          {boss && (
-            <div className="flex items-center gap-1" aria-label="Boss">
-              <Button
-                variant="ghost"
-                size="xs"
-                aria-label="Previous boss"
-                onClick={() => stepBoss(-1)}
-              >
-                <ChevronLeft size={16} />
-              </Button>
-              <select
-                aria-label="Boss and difficulty"
-                className="h-8 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter"
-                value={bossKey(boss)}
-                onChange={(e) => {
-                  const b = sortedBosses.find(
-                    (x) => bossKey(x) === e.target.value,
-                  );
-                  if (b) pickBoss(b);
-                }}
-              >
-                {!bossInfo && (
-                  <option value={bossKey(boss)}>
-                    {bossName} ·{' '}
-                    {DIFFICULTY_NAME[boss.difficultyId] ?? boss.difficultyId}
-                  </option>
-                )}
-                {sortedBosses.map((b) => (
-                  <option key={bossKey(b)} value={bossKey(b)}>
-                    {bossNameOf(bosses, b.encounterId, b.difficultyId)} ·{' '}
-                    {DIFFICULTY_NAME[b.difficultyId] ?? b.difficultyId}
-                  </option>
-                ))}
-              </select>
-              <Button
-                variant="ghost"
-                size="xs"
-                aria-label="Next boss"
-                onClick={() => stepBoss(1)}
-              >
-                <ChevronRight size={16} />
-              </Button>
-            </div>
-          )}
-          {editor && <WeekPicker editor={editor} now={now} onWeek={setWeek} />}
-          {syncLine && (
-            <span
-              className={cn(
-                'text-xs',
-                syncLine.tone === 'ok' && 'text-foreground-lighter',
-                syncLine.tone === 'muted' && 'text-foreground',
-                syncLine.tone === 'warn' && 'text-warning',
-              )}
-              data-testid="plan-sync"
-            >
-              {syncLine.text}
-            </span>
-          )}
-          {editor && doc.exists && (
-            <>
-              <Button
-                variant="ghost"
-                size="xs"
-                aria-label="Undo (Ctrl+Z)"
-                title="Undo (Ctrl+Z)"
-                disabled={!doc.canUndo}
-                onClick={doc.undo}
-              >
-                <Undo2 size={16} />
-              </Button>
-              <Button
-                variant="ghost"
-                size="xs"
-                aria-label="Redo (Ctrl+Shift+Z)"
-                title="Redo (Ctrl+Shift+Z)"
-                disabled={!doc.canRedo}
-                onClick={doc.redo}
-              >
-                <Redo2 size={16} />
-              </Button>
-              <PlanActions editor={editor} />
-            </>
-          )}
-        </>
+        view !== 'auras' && (
+          <>
+            {boss && (
+              <div className="flex items-center gap-1" aria-label="Boss">
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Previous boss"
+                  onClick={() => stepBoss(-1)}
+                >
+                  <ChevronLeft size={16} />
+                </Button>
+                <select
+                  aria-label="Boss and difficulty"
+                  className="h-8 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter"
+                  value={bossKey(boss)}
+                  onChange={(e) => {
+                    const b = sortedBosses.find(
+                      (x) => bossKey(x) === e.target.value,
+                    );
+                    if (b) pickBoss(b);
+                  }}
+                >
+                  {!bossInfo && (
+                    <option value={bossKey(boss)}>
+                      {bossName} ·{' '}
+                      {DIFFICULTY_NAME[boss.difficultyId] ?? boss.difficultyId}
+                    </option>
+                  )}
+                  {sortedBosses.map((b) => (
+                    <option key={bossKey(b)} value={bossKey(b)}>
+                      {bossNameOf(bosses, b.encounterId, b.difficultyId)} ·{' '}
+                      {DIFFICULTY_NAME[b.difficultyId] ?? b.difficultyId}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Next boss"
+                  onClick={() => stepBoss(1)}
+                >
+                  <ChevronRight size={16} />
+                </Button>
+              </div>
+            )}
+            {editor && (
+              <WeekPicker editor={editor} now={now} onWeek={setWeek} />
+            )}
+            <SyncStatus doc={doc} testId="plan-sync" />
+            {editor && doc.exists && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Undo (Ctrl+Z)"
+                  title="Undo (Ctrl+Z)"
+                  disabled={!doc.canUndo}
+                  onClick={doc.undo}
+                >
+                  <Undo2 size={16} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Redo (Ctrl+Shift+Z)"
+                  title="Redo (Ctrl+Shift+Z)"
+                  disabled={!doc.canRedo}
+                  onClick={doc.redo}
+                >
+                  <Redo2 size={16} />
+                </Button>
+                <PlanActions editor={editor} />
+              </>
+            )}
+          </>
+        )
       }
     />
   );
@@ -549,6 +537,23 @@ const PlansPage = () => {
       <PersonalEdits
         bosses={bosses}
         selectedKey={boss ? bossKey(boss) : undefined}
+      />
+    );
+  } else if (view === 'auras') {
+    body = (
+      <AuraSounds
+        bosses={bosses}
+        encounterId={aurasForAll || !boss ? null : boss.encounterId}
+        onPick={(encounterId) => {
+          setAurasForAll(encounterId === null);
+          // The planner follows, at the same difficulty when it has it.
+          const same = sortedBosses.filter(
+            (b) => b.encounterId === encounterId,
+          );
+          const next =
+            same.find((b) => b.difficultyId === boss?.difficultyId) ?? same[0];
+          if (next) pickBoss(next);
+        }}
       />
     );
   } else if (!editor) {
@@ -586,7 +591,7 @@ const PlansPage = () => {
       className="flex h-full w-full flex-col gap-y-4 overflow-y-auto px-7 pb-8 pt-5 text-foreground-lighter"
     >
       {header}
-      {doc.refusal && (
+      {doc.refusal && view !== 'auras' && (
         <div
           role="alert"
           className="flex items-center justify-between gap-3 rounded-md border border-error-border bg-panel px-3 py-2 text-sm"

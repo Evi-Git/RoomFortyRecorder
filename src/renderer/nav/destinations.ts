@@ -95,6 +95,16 @@ export const DESTINATIONS: Destination[] = [
     to: { page: Pages.Plans },
   },
   {
+    id: 'plans-auras',
+    label: 'Aura sounds',
+    group: 'raid',
+    icon: CalendarClock,
+    keywords: ['auras', 'debuff sound', 'private aura', 'alerts'],
+    needs: 'planView',
+    paletteOnly: true,
+    to: { page: Pages.Plans, target: { view: 'auras' } },
+  },
+  {
     id: 'roster',
     label: 'Roster',
     group: 'raid',

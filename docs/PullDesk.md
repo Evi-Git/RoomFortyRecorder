@@ -358,8 +358,8 @@ lists the debuffs a boss put on our raiders, merged over the recent pulls:
 `pulls` (how many it was in), `people` (most in one pull), `tanks` / `healers` /
 `dps` (people, summed over pulls), `hits` (times put on someone, average per
 pull), `seconds` (longest), `typical`, `stacks`, `refreshed` and `sources`. With
-nothing read yet it answers 200 with an empty list. Nothing in the app uses it
-yet.
+nothing read yet it answers 200 with an empty list. The planner's Aura sounds
+view lists them ([AuraRules.md](AuraRules.md#the-page)).
 
 - **Read from the full log**, on the server, so the app sends nothing new. Kills
   and wipes of 30 s or more; not imported pulls or personal runs; flex Mythic

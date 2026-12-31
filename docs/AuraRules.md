@@ -44,3 +44,18 @@ that can't be read fails the bundle, so the Toolkit keeps its `Data.lua`.
 A change to a document sends the `addonBundle` hint (`reason: "auras"`) to
 everyone. Toolkits from before aura sounds don't read the reason and copy the
 new key into `Data.lua` as it is.
+
+## The page
+
+Cooldown plans > **Aura sounds** (also in Ctrl+K). Everyone with `planView` can
+read and play; `planEditAll` edits, live between officers, with Undo (Ctrl+Z).
+
+- One list per boss, or **Every boss**.
+- **Add** lists the debuffs our pulls saw on the boss, all difficulties merged
+  (`GET plans/debuffs`, [PullDesk.md](PullDesk.md#boss-debuffs)). One click makes
+  a rule: on me, when it lands, everyone, every difficulty, with the voice clip
+  that says the debuff's name or else `Target -Toolkit`. Any spell can also be
+  added by ID.
+- **Play** works for sound pack sounds only.
+- Raiders need the Auras module in `/tk` on. Sounds don't know phases and are cut
+  off after 5 seconds.

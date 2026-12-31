@@ -120,6 +120,7 @@ const docWords = (type: string, id: string) => {
   if (type === PLAN_TYPE) return `the cooldown plan${weekWords(id)}`;
   if (type === 'setup') return `the setup${weekWords(id)}`;
   if (type === 'signups') return `raid answers${weekWords(id)}`;
+  if (type === 'auras') return 'aura sounds';
   if (type === 'roster') return 'the raid team';
   if (type === 'calendar')
     return id === 'away' ? 'time away' : 'the raid calendar';
