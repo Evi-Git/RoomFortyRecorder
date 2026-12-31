@@ -68,16 +68,18 @@ export const createSeason = ({ storage, env, wcl, now = Date.now }) => {
   };
 
   const refresh = async () => {
-    const zoneName = wanted();
+    // The raid that is open, else the newest one before it: Warcraft Logs may
+    // not list a new raid, or its bosses, on its first day.
+    const names = chosen ? [chosen] : RAID_ZONES.filter((z) => z.from <= now()).map((z) => z.name).reverse();
     const data = await wcl.query('query { worldData { zones { id name encounters { id name } } } }');
-    const zone = (data.worldData?.zones || [])
-      .filter((z) => norm(z.name) === norm(zoneName))
-      .sort((a, b) => b.id - a.id)[0];
-    if (!zone) throw new Error(`Warcraft Logs has no zone called "${zoneName}".`);
+    const zones = (data.worldData?.zones || []).filter((z) => z.encounters?.length).sort((a, b) => b.id - a.id);
+    const zoneName = names.find((name) => zones.some((z) => norm(z.name) === norm(name)));
+    if (!zoneName) throw new Error(`Warcraft Logs has no zone called "${names[0]}" with bosses.`);
+    const zone = zones.find((z) => norm(z.name) === norm(zoneName));
     const value = {
       at: now(),
       zoneName,
-      zone: { id: zone.id, name: zone.name, encounters: (zone.encounters || []).map((e) => ({ id: e.id, name: e.name })) },
+      zone: { id: zone.id, name: zone.name, encounters: zone.encounters.map((e) => ({ id: e.id, name: e.name })) },
     };
     await writeJsonSafe(file, value);
     memo = value;

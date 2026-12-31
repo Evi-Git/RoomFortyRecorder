@@ -94,6 +94,18 @@ test('season zone: the new raid takes over on its opening day, once Warcraft Log
   assert.equal((await season.zone()).id, 60);
   assert.equal((await make().zone()).id, 60);
 
+  // A new server on that day takes the raid before, and asks again.
+  zones.pop();
+  const fresh = await fsp.mkdtemp(path.join(os.tmpdir(), 'season-'));
+  const first = createSeason({ storage: fresh, env: {}, wcl, now: () => at });
+  assert.equal((await first.zone()).id, 53);
+  zones.push({ id: 60, name: 'Worldcore', encounters: [] });
+  at += 2 * HOUR;
+  assert.equal((await first.zone()).id, 53, 'listed without its bosses is not listed');
+  zones[1].encounters = [{ id: 3540, name: 'Azhemoth' }];
+  at += 2 * HOUR;
+  assert.equal((await first.zone()).id, 60);
+
   // A name in .env always wins, and never falls back to another raid.
   assert.equal((await make({ GUILD_CLOUD_RAID_ZONE: 'The Venomous Abyss' }).zone()).id, 53);
   const typo = await fsp.mkdtemp(path.join(os.tmpdir(), 'season-'));

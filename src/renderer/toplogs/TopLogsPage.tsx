@@ -875,8 +875,8 @@ const TopLogsPage = ({
           )}
           {!infoError && info?.configured && season && !season.length && (
             <p className="text-sm text-foreground flex items-center gap-x-2">
-              <Flag size={14} /> No raid bosses yet: set GUILD_CLOUD_RAID_ZONE
-              in the server&apos;s .env.
+              <Flag size={14} /> No raid bosses yet: Warcraft Logs didn&apos;t
+              list any. The server asks again every hour.
             </p>
           )}
           {!infoError &&
