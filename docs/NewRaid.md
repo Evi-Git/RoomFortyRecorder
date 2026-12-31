@@ -13,7 +13,7 @@ Most of the app follows Blizzard and Warcraft Logs by itself. This is what doesn
 - **Mythic+:** new dungeons need their map and their timers in `src/main/constants.ts`. A key in a dungeon it doesn't know isn't recorded.
 
 ## In the app, by an officer
-- **Loot > Settings > Seasons:** the new season with its start date and the raid's journal instance ID. The loot table stays on the old raid until then.
+- **Loot > Settings > Seasons:** the new season with its start date and the raid's journal instance ID. Until then the loot table keeps the raids named in the old season, or follows the boss strip when that season names none.
 - **Watcher** (its settings) and the **recruiting page** keep their own raid and bosses.
 
 ## For 12.2, still open
