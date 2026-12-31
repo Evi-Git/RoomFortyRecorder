@@ -5559,12 +5559,11 @@ const simsScene = (name, shows, tab, after) => ({
         const queue = {
           available: true,
           running: { ...job('jharness01', cids[1]), stage: 2, stages: 3 },
-          queue: [job('jharness02', cids[2]), job('jharness03', cids[3])],
+          queue: [job('jharness02', cids[0]), job('jharness03', cids[5])],
           blocked: null,
           failed: [
-            { id: 'jharness11', cid: cids[6], content: 'raid-heroic', message: 'Blizzard has no recent gear for this character. Log out in raid gear, then try again.' },
+            { id: 'jharness11', cid: cids[6], content: 'raid-myth', message: 'Blizzard has no recent gear for this character. Log out in raid gear, then try again.' },
             { id: 'jharness12', cid: cids[7], content: 'raid-myth', message: "The sim didn't finish, so nothing changed. The server log says why." },
-            { id: 'jharness13', cid: cids[5], content: 'raid-myth', message: 'Blizzard has no recent gear for this character. Log out in raid gear, then try again.' },
           ],
         };
         window.__harness.answer('pullDesk:loot', (args) => {
