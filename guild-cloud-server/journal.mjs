@@ -570,6 +570,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
   // levels only. Blizzard's item and item-media endpoints, once per item,
   // kept for good (a miss is asked again after a day).
   let itemCache = null;
+  let itemRead = null; // one read, however many first calls at once
   let itemSave = Promise.resolve();
   const itemFlight = new Map();
   const ITEM_RETRY_MS = 24 * 60 * 60 * 1000;
@@ -578,7 +579,7 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
       const [item, media] = await Promise.all([api(`/data/wow/item/${id}`), api(`/data/wow/media/item/${id}`)]);
       if (!item) return { missing: true, checkedAt: Date.now() };
       const url = (media?.assets || []).find((a) => a.key === 'icon')?.value || '';
-      const icon = url ? url.split('/').pop().replace(/\.(jpg|png)$/i, '') : null;
+      const icon = url ? url.split('/').pop().replace(/\.(jpg|png)$/i, '').toLowerCase() : null;
       // itemClass / subclass / mainStats feed the Loot page's "my spec can
       // use" filter (loot.mjs). Always numbers / a list, so a cached item
       // without `itemClass` is one from before they existed (see `items`).
@@ -643,7 +644,8 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
   // `failed`: ids Blizzard couldn't be asked about just now (not "no such item").
   const items = async (itemIds, budget = 30, waitMs = 5000, { withUse = false } = {}) => {
     const ids = [...new Set(itemIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 400);
-    itemCache ??= await readJson('items.json', {});
+    itemRead ??= readJson('items.json', {});
+    itemCache ??= await itemRead;
     const out = {};
     const stale = [];
     const todo = ids.filter((id) => {

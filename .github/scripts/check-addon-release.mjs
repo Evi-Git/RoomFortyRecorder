@@ -64,7 +64,7 @@ for (const { name, kind, version: tagged, manifest: out } of released) {
         'Bump the addon version (every .toc and Init.lua) first.',
     );
   }
-  if (order < 0) fail(`${tag} is older than addon ${theirs} in ${name}. Toolkits only move up.`);
+  if (order < 0) fail(`${tag} is older than addon ${theirs} in ${name}. Addon versions only move up.`);
 }
 
 const changelog = fs.readFileSync('docs/ADDON_CHANGELOG.md', 'utf8');

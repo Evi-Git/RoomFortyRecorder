@@ -128,9 +128,8 @@ const wrapIife = (value: unknown): string =>
 
 /**
  * Generate the complete contents of `RoomForty_Data/Data.lua`.
- * Each top-level section — and each boss timeline, aura sound list and loot
- * character entry — is
- * wrapped in its own Lua function closure so every chunk gets its own Lua 5.1
+ * Each top-level section — and each plan, boss timeline, aura sound list and
+ * loot character — is wrapped in its own Lua function closure so every chunk gets its own Lua 5.1
  * constant table (262,143 limit per function prototype).
  */
 export const formatDataLua = (bundle: AddonBundle): string => {
@@ -176,6 +175,11 @@ export const formatDataLua = (bundle: AddonBundle): string => {
       for (const bk of bossKeys) {
         lines.push(`${target}${formatLuaAccess(bk)} = ${wrapIife(val[bk])}`);
       }
+    } else if (key === 'plans' && Array.isArray(val)) {
+      lines.push(`${target} = {}`);
+      val.forEach((plan, i) => {
+        lines.push(`${target}[${i + 1}] = ${wrapIife(plan)}`);
+      });
     } else if (key === 'personal' && isPlainRecord(val)) {
       const { buckets, ...personalBase } = val;
       lines.push(`${target} = ${wrapIife({ ...personalBase, buckets: {} })}`);

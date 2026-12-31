@@ -114,5 +114,12 @@ describe('plan look', () => {
     );
     expect(glowName({ name: 'Bob', realm: 'Area 52' })).toBe('Bob-Area52');
     expect(glowName({ name: 'Bob', realm: '' })).toBe('Bob');
+    // A name added by hand can hold what the server refuses.
+    expect(glowName({ name: 'Two; Words', realm: 'Area 52' })).toBe(
+      'TwoWords-Area52',
+    );
+    expect(glowName({ name: 'é'.repeat(24), realm: 'x'.repeat(40) })).toBe(
+      `${'é'.repeat(24)}-${'x'.repeat(39)}`,
+    );
   });
 });

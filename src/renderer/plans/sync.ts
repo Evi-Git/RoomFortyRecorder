@@ -197,6 +197,7 @@ export const dropGone = <T>(
   );
   const ops = batch.ops.filter((op) => {
     if (isHalfMade(doc, op, type)) return false;
+    if (op.op === 'del' && valueAt(doc, op.path) === undefined) return false;
     doc = applyOp(doc, op);
     return true;
   });

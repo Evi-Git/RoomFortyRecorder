@@ -27,7 +27,13 @@ import {
 import { newId, PLAN_LIMITS, removeCd, PlanCd } from '../model';
 import { CATEGORY_LABEL, planSpell } from '../spells';
 import { useItems } from '../itemInfo';
-import { cdName, itemAbbr, shownItem, shownSpell } from '../planItems';
+import {
+  cdName,
+  itemAbbr,
+  panelLine,
+  shownItem,
+  shownSpell,
+} from '../planItems';
 import {
   buildCells,
   buildColumns,
@@ -42,7 +48,7 @@ import {
 import { cdText, rowColor, rowSpecText, tint } from './rowLook';
 import { BossChip, ChipFace, SpellChip } from './chips';
 import Floating, { FloatPlace, placeBelow } from './Floating';
-import { pasteNotice } from '../timeline/geometry';
+import { pasteNotice, tenth } from '../timeline/geometry';
 import RosterButton from '../roster/RosterButton';
 import Palette, { paletteSpells } from './Palette';
 
@@ -117,6 +123,8 @@ const GridView = () => {
   const activeStamp =
     active && stamp && who && stamp.rowId === who.id ? stamp : null;
   const full = Object.keys(plan.cds).length >= PLAN_LIMITS.cds;
+  const settingsFor =
+    open?.kind === 'settings' ? panelLine(open.cdId, selection, plan) : null;
   const organise = organiseOps(plan);
 
   const stop = () => setStamp(null);
@@ -212,7 +220,7 @@ const GridView = () => {
               id,
               item.settings,
             );
-          const t = Math.min(PLAN_LIMITS.maxTime, column.t + item.dt);
+          const t = Math.min(PLAN_LIMITS.maxTime, tenth(column.t + item.dt));
           const cd: PlanCd = {
             ...item.settings,
             row: rowId,
@@ -883,7 +891,7 @@ const GridView = () => {
           </div>
         </Floating>
       )}
-      {open?.kind === 'settings' && Object.hasOwn(plan.cds, open.cdId) && (
+      {open?.kind === 'settings' && settingsFor && (
         <Floating
           place={open.place}
           label="Cooldown settings"
@@ -891,7 +899,7 @@ const GridView = () => {
           onClose={() => setOpen(null)}
         >
           <CastSettings
-            cdId={open.cdId}
+            cdId={settingsFor}
             variant="popover"
             onClose={() => setOpen(null)}
           />

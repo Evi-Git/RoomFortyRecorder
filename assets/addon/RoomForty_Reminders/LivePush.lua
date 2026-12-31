@@ -494,7 +494,8 @@ end
 local function instanceDifficulty()
   if type(GetInstanceInfo) == "function" then
     local ok, _, _, diff = pcall(GetInstanceInfo)
-    if ok and type(diff) == "number" and diff >= 14 and diff <= 17 then
+    diff = ok and RF.RaidDifficulty(diff)
+    if type(diff) == "number" and diff >= 14 and diff <= 17 then
       return diff
     end
   end

@@ -1334,10 +1334,11 @@ const resetActivityStatus = () => {
   send('updateActivityStatus', null);
 };
 
-const pushActivityStatus = (activity: Activity) => {
+const pushActivityStatus = (activity: Activity, test: boolean) => {
   const activityStatus: ActivityStatus = {
     category: activity.category,
     start: activity.startDate.getTime(),
+    test,
   };
 
   send('updateActivityStatus', activityStatus);

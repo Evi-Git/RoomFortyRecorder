@@ -175,6 +175,11 @@ export const cdSettingsOf = (cd: PlanCd): CdSettings =>
 
 /** A raider as `glowUnits` names them: the realm without spaces, apostrophes and hyphens (RF.AddonKey drops them too). */
 export const glowName = (who: Pick<PlanRow, 'name' | 'realm'>): string => {
-  const realm = who.realm.replace(/[\s'’`-]/g, '');
-  return realm ? `${who.name}-${realm}` : who.name;
+  // A hand-added name can hold what the server refuses, or be too long for it.
+  const name = who.name.replace(/[\s;:,|]/g, '');
+  const realm = who.realm.replace(/[\s'’`;:,|-]/g, '');
+  // Cut to characters (code points), as the server and the addon count them.
+  return Array.from(realm ? `${name}-${realm}` : name)
+    .slice(0, LOOK_LIMITS.glowName)
+    .join('');
 };

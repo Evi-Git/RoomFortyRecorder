@@ -33,6 +33,7 @@ const MyRaid = ({
   me,
   access,
   canSend,
+  signupsProblem,
   onRetry,
   onPost,
 }: {
@@ -40,11 +41,17 @@ const MyRaid = ({
   me: PersonRow | null;
   access: AnswerAccess;
   canSend: boolean;
+  signupsProblem: string;
   onRetry?: () => void;
   onPost: Props['onPost'];
 }) => {
   const enabled = access.ok && canSend && !!me;
-  const reason = !me ? access.reason : !canSend ? 'Signing in…' : access.reason;
+  // Without a roster card, a failed load is still said first, with Try again.
+  const reason = !me
+    ? signupsProblem || access.reason
+    : !canSend
+      ? 'Signing in…'
+      : access.reason;
   return (
     <section
       aria-label="My raid"
@@ -80,7 +87,8 @@ const MyRaid = ({
           role="note"
         >
           {reason}
-          {onRetry && (
+          {/* Only beside the load problem, not "This raid is over". */}
+          {onRetry && reason === signupsProblem && (
             <Button size="xs" variant="outline" onClick={onRetry}>
               Try again
             </Button>
@@ -192,6 +200,7 @@ const NightDetail = ({
         me={me}
         access={access}
         canSend={canSend}
+        signupsProblem={signupsProblem}
         onRetry={onRetry}
         onPost={onPost}
       />

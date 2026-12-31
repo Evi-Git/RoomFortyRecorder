@@ -16,7 +16,7 @@ import { cn } from '../components/utils';
 import { usePlanEditor } from './editor';
 import { useItem } from './itemInfo';
 import LinesSettings from './LinesSettings';
-import { cdName } from './planItems';
+import { cdName, shownSpell } from './planItems';
 import ReminderSettings, { FIELD, useDraft } from './ReminderSettings';
 import {
   castWindows,
@@ -151,7 +151,7 @@ const OneCast = ({ cdId, onClose, variant = 'panel' }: CastSettingsProps) => {
           spellId={cd.showSpellId ?? cd.spellId}
           itemId={cd.showSpellId ? undefined : cd.itemId}
           size={36}
-          mark={spell?.abbr}
+          mark={planSpell(shownSpell(cd))?.abbr}
           className="rounded-lg"
           style={{ background: color }}
         />
