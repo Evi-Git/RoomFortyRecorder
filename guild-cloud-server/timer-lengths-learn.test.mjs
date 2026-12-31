@@ -59,7 +59,7 @@ const row = (entry, duration, stage) => entry.lengths.find((r) => r[0] === durat
 
 test('phases are numbered as the addon clock counts them', () => {
   const stages = (list) => numberPhases(list.map(([label, intermission], i) => ({ n: i + 1, t: i * 10, label, intermission }))).map((p) => p.stage).join(' ');
-  // The same cases as tools/addon/test_lua.lua "A6-F1".
+  // The same cases as tools/addon/test_fight.lua "A6-F1".
   assert.equal(stages([['Stage One'], ['Stage Two'], ['Intermission: Coil'], ['Stage Three']]), '1 2 2.5 3');
   assert.equal(stages([['P1'], ['Intermission 1'], ['Intermission 2'], ['P2']]), '1 1.5 1.75 2');
   assert.equal(stages([['P1'], ['The Void', true], ['Intermission?', false]]), '1 1.5 2');

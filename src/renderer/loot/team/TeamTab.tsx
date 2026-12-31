@@ -22,6 +22,7 @@ import {
   CONTENT_LABEL,
   CONTENTS,
   COUNCIL_KINDS,
+  isOldSim,
   KIND_LABEL,
   RANK_LABEL,
   WishRank,
@@ -417,18 +418,25 @@ const TeamTab = () => {
                     {trackedContents.map((c) => {
                       const at = char.simAge[c];
                       const stale = at !== null && nowMs - at > 14 * 86400000;
+                      // The newest sim: if it's old, they all are.
+                      const old =
+                        at !== null && isOldSim(settings.data, at, nowMs);
                       return (
                         <td
                           key={c}
+                          title={
+                            old ? 'From last season, sim again' : undefined
+                          }
                           className={`whitespace-nowrap px-3 py-2 text-center tabular-nums ${
                             at === null
                               ? 'text-foreground'
-                              : stale
+                              : stale || old
                                 ? 'text-warning'
                                 : 'text-foreground-lighter'
                           }`}
                         >
                           {formatAgeShort(at, nowMs)}
+                          {old && ' · last season'}
                         </td>
                       );
                     })}
