@@ -59,11 +59,14 @@ sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
 
 At a ready check in a raid the raid leader's or an assistant's addon sends the
-loaded boss's plan if the raid hasn't had this revision, or again once when
-someone joined since. The leader's addon then sends this week's other plans of
-the instance's difficulty that are new or changed, one at a time. These carry
-`extra = true`: a receiver keeps its loaded boss and prints nothing unless it is
-that boss. A plan with no lines isn't sent this way.
+loaded boss's plan if it is newer than what was sent this raid week, or again
+when someone online missed it. The leader's addon then does the same for this
+week's other plans of the instance's difficulty, one at a time and behind every
+other message. These carry `extra = true`: a receiver keeps its loaded boss and
+prints nothing unless it is that boss. What was sent, and who was online then, is
+kept in `RoomFortyDB.sentPlans` for the week, so a /reload sends nothing again.
+A plan whose lines were all removed is sent to take them back; one of another
+boss that was never sent stays where it is.
 
 Cooldowns and notes may carry how they look and sound in game
 ([CooldownPlans.md](CooldownPlans.md), "How a line looks and sounds"). They

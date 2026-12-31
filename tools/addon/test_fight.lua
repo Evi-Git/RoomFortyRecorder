@@ -860,24 +860,154 @@ test("A6-F7: switching the setting off stops what is still to send", function()
   end)
 end)
 
-test("A6-F7: someone who joins gets the loaded boss's plan at the next ready check, once", function()
+test("A6-F7: someone who joins, or comes online, gets what they missed, once", function()
   fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
     local out = throttled(g)
-    local names = { "Tester", "Officer" }
+    local names, offline = { "Tester", "Officer", "Sleeper" }, { Sleeper = true }
     _G.GetNumGroupMembers = function() return #names end
-    _G.GetRaidRosterInfo = function(i) return names[i], 0, 1 end
+    _G.GetRaidRosterInfo = function(i) return names[i], 0, 1, 80, "Priest", "PRIEST", nil, not offline[names[i]] end
     g.Rem.Engine.LoadBoss(3429, 16)
     g.Rem.LivePush.OnReadyCheck()
     g.run(20)
     local before = #out
     names[2] = nil -- leaving is no reason
-    assertFalse(g.Rem.LivePush.OnReadyCheck())
-    names[2], names[3] = "Officer", "Benched"
+    names[2], names[3] = "Officer", "Sleeper"
+    assertFalse(g.Rem.LivePush.OnReadyCheck(), "still offline")
+    local function again(who)
+      before = #out
+      assertTrue(g.Rem.LivePush.OnReadyCheck(), who)
+      g.run(20)
+      assertFalse(g.Rem.LivePush.OnReadyCheck(), who)
+      g.run(20)
+      assertEqual(bosses(g, out, before + 1), "3429 3430", who)
+    end
+    offline.Sleeper = nil -- was in the raid, but offline when they went out
+    again("came online")
+    assertEqual(said(g, "Sending the plans of 1 more boss to the raid."), 2)
+    names[4] = "Benched"
+    again("joined")
+    -- Offline while it goes out again for another: they still have it.
+    offline.Officer, names[5] = true, "Late"
+    again("another joined")
+    offline.Officer = nil
+    before = #out
+    assertFalse(g.Rem.LivePush.OnReadyCheck(), "had it already")
+    g.run(20)
+    assertEqual(#out, before)
+  end)
+end)
+
+test("A6-F7: what was sent is remembered over a /reload, for the raid week", function()
+  local saved
+  local plans = { bossPlan(3429), bossPlan(3430), bossPlan(3431) }
+  fightGame({ plans = plans }, function(g)
+    throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    saved = _G.RoomFortyDB
+  end)
+  plans[3].planRev = plans[3].planRev + 1 -- the new Data.lua the /reload brings
+  fightGame({ plans = plans, db = saved }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
     assertTrue(g.Rem.LivePush.OnReadyCheck())
     g.run(20)
+    assertEqual(bosses(g, out), "3431")
+  end)
+  -- Next week the old records are gone.
+  local nextWeek = bossPlan(3429, 1, { week = "2026-12-29" })
+  fightGame({ plans = { nextWeek }, db = saved, week = "2026-12-29", epoch = 1798671600 }, function(g)
+    throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    local kept = _G.RoomFortyDB.sentPlans
+    assertEqual(kept.week, "2026-12-29")
+    assertEqual(kept.bosses["3430-16"], nil)
+    assertTrue(kept.bosses["3429-16"] ~= nil)
+  end)
+end)
+
+test("A6-F7: an emptied plan takes back what the raid was sent", function()
+  local plans = { bossPlan(3429), bossPlan(3430), bossPlan(3431, 0) }
+  fightGame({ plans = plans }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    assertEqual(bosses(g, out), "3429 3430")
+    local before = #out
+    for i = 1, 3 do plans[i].cds, plans[i].planRev = {}, plans[i].planRev + 1 end
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(20)
+    assertEqual(bosses(g, out, before + 1), "3429 3430")
+  end)
+  -- The loaded boss goes out empty even if this client never sent it, as before.
+  fightGame({ plans = { bossPlan(3429, 0) } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    assertTrue(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(bosses(g, out), "3429")
+  end)
+end)
+
+test("A6-F7: the other bosses stop when the lead is handed over", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(15) -- the second is going out
+    _G.UnitIsGroupLeader = function(u) return u == "raid2" end
+    _G.UnitIsGroupAssistant = function(u) return u == "player" end
+    g.run(200)
+    assertEqual(bosses(g, out), "3429 3430")
+  end)
+end)
+
+test("A6-F7: a plan too large to send is named once and not announced", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430, 600), bossPlan(3431) } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    assertEqual(said(g, "Sending the plans of 1 more boss to the raid."), 1)
     assertFalse(g.Rem.LivePush.OnReadyCheck())
     g.run(20)
-    assertEqual(bosses(g, out, before + 1), "3429")
+    assertEqual(said(g, "too large to send in game"), 1)
+    assertEqual(said(g, "The plan for Boss 3430 is"), 1)
+    assertEqual(said(g, "Sending the plans of"), 1)
+    assertEqual(bosses(g, out), "3429 3431")
+  end)
+end)
+
+test("A6-F7: only plans of the instance's difficulty and of this week are lined up", function()
+  -- 3430 is planned for Heroic only; a Mythic push of it is stored.
+  local heroic = bossPlan(3430, 1, { difficultyId = 15 })
+  local pushed = bossPlan(3430)
+  -- A plan that names no week, from the week before.
+  local old = bossPlan(3431, 1, { planRev = 1796000000000000 })
+  old.week = nil
+  fightGame({ plans = { bossPlan(3429), heroic, old }, db = { livePush = { ["3430-16"] = pushed } } }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    assertEqual(bosses(g, out), "3429")
+  end)
+end)
+
+test("A6-F7: `/tk push clear` drops the bosses still to send", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out = throttled(g)
+    g.Rem.Engine.LoadBoss(3429, 16)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(15)
+    g.Rem.LivePush.ClearLivePush()
+    g.run(200)
+    assertEqual(bosses(g, out), "3429 3430")
   end)
 end)
 

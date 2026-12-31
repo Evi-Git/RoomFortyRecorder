@@ -1,0 +1,122 @@
+-- A ready check's plans and everything else sharing the one queue (A6-F7): the
+-- real loot outbox, a QoL drop and receivers that forget half messages.
+local t = ...
+local assertEqual, assertTrue, test = t.assertEqual, t.assertTrue, t.test
+local W = assert(loadfile("tools/addon/loot_world.lua"))()
+
+local FILES = {
+  "RoomForty/EncounterBus.lua", "RoomForty_Reminders/TagMatcher.lua", "RoomForty_Reminders/NoteParser.lua",
+  "RoomForty_Reminders/PlanMerge.lua", "RoomForty_Reminders/TimelineModel.lua", "RoomForty_Reminders/Engine.lua",
+  "RoomForty_Reminders/Display.lua", "RoomForty_Reminders/LivePush.lua",
+}
+
+--- A raid with eight plans at its leader, the game's throttle on the leader's sends,
+--- and what the raider heard: `{ kind, at, data }`.
+local function raid()
+  local w, lead, _, raider = W.raid(function(env)
+    env.IsInInstance = function() return true, "raid" end
+    env.GetInstanceInfo = function() return "Raid", "raid", 16 end
+    env.GetRaidRosterInfo = function(i) return env.UnitName("raid" .. i), 0, 1, 80, "Mage", "MAGE", nil, true end
+  end, FILES)
+  local Rem = lead.RF.GetModule("Reminders")
+  local plans = {}
+  for i = 1, 8 do
+    local cds = {}
+    for k = 1, 40 do cds["c" .. k] = { row = "r1", spellId = 1000 + k, t = k * 5, timer = "pull", note = "Line " .. k } end
+    plans[i] = {
+      encounterId = 3428 + i, difficultyId = 16, week = Rem.PlanMerge.CurrentRaidWeek(w.time),
+      planRev = (w.time - 1000) * 1000000 + i, cds = cds, notes = {},
+      rows = { r1 = { name = "Raider", realm = W.REALM, key = "raider-testrealm", class = "PALADIN" } },
+    }
+  end
+  lead.env.RoomForty_Data.plans = plans
+  local left, last, send = 10, w.clock, lead.env.C_ChatInfo.SendAddonMessage
+  lead.env.C_ChatInfo.SendAddonMessage = function(prefix, wire)
+    left, last = math.min(10, left + w.clock - last), w.clock
+    if left < 1 then return 3 end
+    left = left - 1
+    return send(prefix, wire)
+  end
+  local heard = {}
+  for _, kind in ipairs({ "PLAN_PUSH", "L_OPEN", "L_ROLL", "QOL_DROP", "L_STATE" }) do
+    raider.RF.Comms.RegisterHandler(kind, "test", function(_, data)
+      heard[#heard + 1] = { kind = kind, at = w.clock, data = data }
+    end)
+  end
+  local function run(seconds)
+    for _ = 1, seconds * 10 do
+      w.clock = w.clock + 0.1
+      for _, c in ipairs(w.clients) do
+        local due, later = {}, {}
+        for _, timer in ipairs(c.timers) do
+          if timer.at <= w.clock + 1e-6 then due[#due + 1] = timer else later[#later + 1] = timer end
+        end
+        c.timers = later
+        for _, timer in ipairs(due) do timer.fn() end
+      end
+      W.deliver(w)
+    end
+  end
+  local function plansHeard()
+    local ids = {}
+    for _, h in ipairs(heard) do
+      if h.kind == "PLAN_PUSH" then ids[#ids + 1] = h.data.encounterId end
+    end
+    return table.concat(ids, " ")
+  end
+  local function after(kind, from)
+    for _, h in ipairs(heard) do
+      if h.kind == kind and h.at >= from then return h.at - from end
+    end
+    return math.huge
+  end
+  Rem.Engine.LoadBoss(3429, 16)
+  return w, lead, Rem, run, plansHeard, after
+end
+
+local EIGHT = "3429 3430 3431 3432 3433 3434 3435 3436"
+
+test("A6-F7: eight plans in the queue hold up neither loot nor a drop notice", function()
+  local w, lead, Rem, run, plansHeard, after = raid()
+  Rem.LivePush.OnReadyCheck()
+  run(15)
+  lead.RF.Comms.SetInEncounter(true)
+  run(180)
+  lead.RF.Comms.SetInEncounter(false)
+  local kill = w.clock
+  run(3)
+  lead.Loot.PostRoll(W.RING, 1)
+  lead.Loot.Open({ b = 3429, d = 16, items = { { l = W.RING }, { l = W.TOKEN } } })
+  run(10)
+  assertTrue(after("L_ROLL", kill) < 10, "roll after " .. after("L_ROLL", kill))
+  assertTrue(after("L_OPEN", kill) < 10, "loot window after " .. after("L_OPEN", kill))
+  local drop = w.clock
+  lead.RF.Comms.Send("QOL_DROP", { k = "feast", s = 1 })
+  run(3)
+  assertTrue(after("QOL_DROP", drop) <= 2, "drop notice after " .. after("QOL_DROP", drop))
+  run(200)
+  assertEqual(plansHeard(), EIGHT)
+  assertEqual(lead.RF.Comms.GetQueueLength(), 0)
+end)
+
+test("A6-F7: a plan held up past the receivers' memory starts over", function()
+  local _, lead, Rem, run, plansHeard = raid()
+  Rem.LivePush.OnReadyCheck()
+  run(17) -- the second boss is half out
+  -- Forty seconds of other messages, one a second.
+  for i = 1, 40 do lead.RF.Comms.Send("L_STATE", { n = i }) end
+  run(300)
+  assertEqual(plansHeard(), EIGHT)
+end)
+
+test("A6-F7: a full queue never drops or is filled by a waiting plan", function()
+  local _, lead, _, run = raid()
+  local Comms = lead.RF.Comms
+  local sent = false
+  local packets = Comms.Send("PLAN_PUSH", { blob = string.rep("x", 6000) }, nil, nil, function() sent = true end, true)
+  assertTrue(packets > 20)
+  for i = 1, Comms.MAX_OUTBOUND_QUEUE + 5 do Comms.Send("L_STATE", { n = i }) end
+  assertEqual(Comms.GetQueueLength(), Comms.MAX_OUTBOUND_QUEUE)
+  run(200)
+  assertTrue(sent, "every packet of the plan went out")
+end)

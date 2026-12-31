@@ -27,6 +27,9 @@ Comms.MAX_WIRE_BYTES = 255
 Comms.MAX_INBOUND_CHUNKS = 64
 Comms.ASSEMBLY_TTL = 30
 Comms.MAX_OUTBOUND_QUEUE = 128
+-- A background message held up this long starts over: receivers forget a half one
+-- after `ASSEMBLY_TTL`.
+local STALL = 20
 
 -- Restriction types from live 12.1.7 LFR probe (§7.4).
 -- Type 4 (Instance) stays 1 inside the entire raid and MUST NOT block sends.
@@ -478,8 +481,15 @@ function Comms.SetInEncounter(flag)
   end
 end
 
+--- Packets waiting to go out, background ones not counted.
 function Comms.GetQueueLength()
-  return #outboundQueue
+  local n = 0
+  for i = 1, #outboundQueue do
+    if not outboundQueue[i].msg.background then
+      n = n + 1
+    end
+  end
+  return n
 end
 
 --- Is any packet of `msg` (the fifth value `Send` returns) still to go out?
@@ -549,22 +559,27 @@ local function scheduleFlush(delay)
   end
 end
 
+-- Queue the message at `i` again from its first packet; receivers ignore repeats.
+local function restart(i, msg)
+  for k = #outboundQueue, i, -1 do
+    if outboundQueue[k].msg == msg then
+      table.remove(outboundQueue, k)
+    end
+  end
+  for k = 1, #msg.items do
+    msg.items[k].attempts = 0
+    table.insert(outboundQueue, i + k - 1, msg.items[k])
+  end
+  msg.sent = 0
+end
+
 -- A fight cut a message in two. Receivers may forget the first half before the rest
--- comes, so it goes out again from its first packet; they ignore repeats.
+-- comes, so it goes out again from its first packet.
 local function restartCutMessage()
   for i = 1, #outboundQueue do
     local msg = outboundQueue[i].msg
     if msg.sent > 0 then
-      for k = #outboundQueue, i, -1 do
-        if outboundQueue[k].msg == msg then
-          table.remove(outboundQueue, k)
-        end
-      end
-      for k = 1, #msg.items do
-        msg.items[k].attempts = 0
-        table.insert(outboundQueue, i + k - 1, msg.items[k])
-      end
-      msg.sent = 0
+      restart(i, msg)
       return
     end
   end
@@ -587,6 +602,10 @@ function Comms.FlushQueue()
       scheduleFlush(1.0)
       break
     end
+    local held = outboundQueue[i].msg
+    if held.background and held.sent > 0 and RF.Now() - held.lastSent > STALL then
+      restart(i, held)
+    end
     local item = outboundQueue[i]
     local expired = LIFETIME[item.kind] and RF.Now() - item.at > LIFETIME[item.kind]
     local res = expired or transmitWire(item.wire, item.channel, item.target)
@@ -596,6 +615,7 @@ function Comms.FlushQueue()
       table.remove(outboundQueue, i)
       sent = sent + 1
       item.msg.sent = item.msg.sent + 1
+      item.msg.lastSent = RF.Now()
       if item.msg.sent == #item.msg.items and item.msg.onSent then
         item.msg.onSent()
       end
@@ -623,8 +643,10 @@ end
 --- and queues during combat/encounter lockdown for post-pull flush.
 --- Refuses payloads exceeding `MAX_INBOUND_CHUNKS` so receivers never drop them.
 --- `onSent` is called once the last packet is out (maybe before this returns).
+--- A `background` message only goes out while nothing else waits, and never pushes
+--- another out of the queue.
 --- Returns packets, packets sent, bytes, an error or nil, the message for `IsWaiting`.
-function Comms.Send(kind, data, channel, target, onSent)
+function Comms.Send(kind, data, channel, target, onSent, background)
   local ch = channel
   local tgt = target
   if not ch then
@@ -642,10 +664,14 @@ function Comms.Send(kind, data, channel, target, onSent)
     while outboundQueue[at] and (URGENT[outboundQueue[at].kind] or 3) <= URGENT[kind] do
       at = at + 1
     end
+  elseif not background then
+    while at > 1 and outboundQueue[at - 1].msg.background do
+      at = at - 1
+    end
   end
-  local msg = { items = {}, sent = 0, onSent = onSent }
+  local msg = { items = {}, sent = 0, onSent = onSent, background = background == true }
   for i = 1, #chunks do
-    if #outboundQueue >= Comms.MAX_OUTBOUND_QUEUE then
+    if not msg.background and Comms.GetQueueLength() >= Comms.MAX_OUTBOUND_QUEUE then
       table.remove(outboundQueue, 1)
       at = math.max(1, at - 1)
     end
