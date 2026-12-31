@@ -15,7 +15,7 @@
 // worker thread (analysis-pool.mjs).
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { writeJsonSafe } from './safe-json.mjs';
+import { readJsonSafe, writeJsonSafe } from './safe-json.mjs';
 
 /** Pulls kept per boss and difficulty. */
 export const KEEP_PULLS = 60;
@@ -102,25 +102,8 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
   const dir = path.join(storage, 'pulldesk', 'debuffs');
   const fileOf = (key) => path.join(dir, `${key}.json`);
 
-  /**
-   * A boss's file; empty when there is none. Throws when it is there but can't
-   * be read, so it is never written over.
-   */
-  const load = async (key) => {
-    let text;
-    try {
-      text = await fsp.readFile(fileOf(key), 'utf8');
-    } catch (error) {
-      if (error.code === 'ENOENT') return { v: 1, pulls: {}, older: [] };
-      throw error;
-    }
-    const data = JSON.parse(text);
-    if (data?.v !== 1 || !isPlain(data.pulls)) throw new Error(`${key}.json is not a debuff file`);
-    return { v: 1, pulls: data.pulls, older: Array.isArray(data.older) ? data.older : [] };
-  };
-
-  // One writer per file.
-  const writing = new Map(); // key -> the last writer's promise
+  // One reader or writer per file (a read can put a backup back).
+  const writing = new Map(); // key -> the last one's promise
   const alone = async (key, work) => {
     const mine = (writing.get(key) ?? Promise.resolve()).then(work);
     const settled = mine.catch(() => {});
@@ -131,6 +114,36 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
       if (writing.get(key) === settled) writing.delete(key);
     }
   };
+
+  const usable = (data) =>
+    data?.v === 1 && isPlain(data.pulls) && Object.values(data.pulls).every((p) => isPlain(p) && Array.isArray(p.debuffs));
+
+  /**
+   * A boss's file, or its newest good backup; empty when there is neither. A
+   * damaged one is moved aside. Throws when the disk won't give or move it, so
+   * it is not written over. Call it through `alone`.
+   */
+  const loadNow = async (key) => {
+    const file = fileOf(key);
+    // Twice: with a file of the wrong shape moved away, a backup may still do.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      let value;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        ({ value } = await readJsonSafe(file, { log, backupOnRead: false }));
+        if (value === null) break;
+      } catch (error) {
+        if (error.code !== 'DAMAGED_JSON') throw error;
+      }
+      if (usable(value)) return { v: 1, pulls: value.pulls, older: Array.isArray(value.older) ? value.older : [] };
+      const aside = `${file}.damaged-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`;
+      // eslint-disable-next-line no-await-in-loop
+      await fsp.rename(file, aside);
+      log(`[pulldesk] Boss debuffs ${key}.json was damaged, kept as ${path.basename(aside)}`);
+    }
+    return { v: 1, pulls: {}, older: [] };
+  };
+  const load = (key) => alone(key, () => loadNow(key));
 
   const isRead = (file, id) => (Object.hasOwn(file.pulls, id) && !file.pulls[id].stale) || file.older.includes(id);
 
@@ -143,23 +156,23 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
   /** Adds a pull's entry (or only its id, with none) and drops what is over the cap. */
   const store = (key, id, entry) =>
     alone(key, async () => {
-      const file = await load(key);
+      const file = await loadNow(key);
       const older = new Set(file.older);
       older.delete(id);
       if (entry) file.pulls[id] = entry;
       else older.add(id);
       const newest = Object.entries(file.pulls).sort((a, b) => b[1].at - a[1].at);
       newest.slice(KEEP_PULLS).forEach(([dropped]) => older.add(dropped));
-      await writeJsonSafe(fileOf(key), { v: 1, pulls: Object.fromEntries(newest.slice(0, KEEP_PULLS)), older: [...older].slice(-MAX_OLDER) });
+      await writeJsonSafe(fileOf(key), { v: 1, pulls: Object.fromEntries(newest.slice(0, KEEP_PULLS)), older: [...older].slice(-MAX_OLDER) }, { backup: true, log });
     });
 
   /** A bigger log replaced the one this pull was read from: noted on disk, in case of a restart. */
   const markStale = (key, id) =>
     alone(key, async () => {
-      const file = await load(key);
+      const file = await loadNow(key);
       if (!isRead(file, id)) return;
       if (Object.hasOwn(file.pulls, id)) file.pulls[id].stale = true;
-      await writeJsonSafe(fileOf(key), { ...file, older: file.older.filter((other) => other !== id) });
+      await writeJsonSafe(fileOf(key), { ...file, older: file.older.filter((other) => other !== id) }, { backup: true, log });
     });
 
   // ---- Reading (one log at a time, behind uploads) -------------------------------
@@ -167,6 +180,7 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
   const failedRecently = (id) => Date.now() - (failedAt.get(id) ?? -Infinity) < RETRY_AFTER_MS;
   const queue = [];
   let running = null;
+  let reading = null; // the pull whose log is being read
   let readInRun = 0;
   let closed = false;
 
@@ -181,9 +195,19 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
       return;
     }
     const desk = pullDesk();
-    const debuffs = await desk.readDebuffs(() => desk.readFullLog(pull.id), { encounterId: pull.encounterId }, { priority: 'background' });
+    reading = pull;
+    pull.outdated = false;
+    let debuffs;
+    try {
+      debuffs = await desk.readDebuffs(() => desk.readFullLog(pull.id), { encounterId: pull.encounterId }, { priority: 'background' });
+    } finally {
+      reading = null;
+    }
     if (closed) return;
-    await store(key, pull.id, { at: pull.startedAt, seconds: pull.duration, kill: pull.result === 'kill', debuffs: debuffs.slice(0, MAX_SPELLS) });
+    // A bigger log may have arrived meanwhile: noted, in case of a restart before it is read.
+    const entry = { at: pull.startedAt, seconds: pull.duration, kill: pull.result === 'kill', debuffs: debuffs.slice(0, MAX_SPELLS) };
+    if (pull.outdated) entry.stale = true;
+    await store(key, pull.id, entry);
     readInRun += 1;
   };
 
@@ -210,7 +234,7 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
   };
 
   const enqueue = (pull) => {
-    if (closed || (failedRecently(pull.id) && !pull.replaced)) return;
+    if (closed || (failedRecently(pull.id) && !pull.replaced && !pull.retry)) return;
     const queued = queue.find((q) => q.id === pull.id);
     if (queued) {
       queued.replaced ||= pull.replaced;
@@ -233,7 +257,10 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
       result: pull.result,
       replaced,
     };
-    if (replaced) item.marked = markStale(keyOf(item), item.id).catch(() => {});
+    if (replaced) {
+      if (reading?.id === item.id) reading.outdated = true;
+      item.marked = markStale(keyOf(item), item.id).catch(() => {});
+    }
     enqueue(item);
   };
 
@@ -260,7 +287,8 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
         );
       }
       const file = files.get(key);
-      if (file && !isRead(file, pull.id)) enqueue({ ...pull });
+      // Also one that just failed: the clean-up may delete its log next.
+      if (file && !isRead(file, pull.id)) enqueue({ ...pull, retry: true });
     }
     await (running || pump());
     log(`[pulldesk] Read boss debuffs from ${readInRun} pulls`);

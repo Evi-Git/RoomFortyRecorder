@@ -15,7 +15,7 @@ import { extractBossDebuffs } from './boss-debuffs-extract.mjs';
 import { createBossDebuffs, KEEP_PULLS, MAX_SPELLS, mergeDebuffs } from './boss-debuffs.mjs';
 import { createAnalysisPool } from './analysis-pool.mjs';
 import { createPullDesk } from './pulldesk.mjs';
-import { freePort, stopChild } from './test-helpers.mjs';
+import { freePort, stopChild, until } from './test-helpers.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const LOGS = path.join(dir, '../tests/logs/retail');
@@ -142,6 +142,39 @@ test('times cut short by a death or the end of the pull, or started before it, d
 test('a source named like a raider (a copy of them) is not kept, and at most three are', () => {
   const lines = [on(1, COPY, AAA, 1), ...['One', 'Two', 'Three', 'Four'].map((n, i) => on(2 + i, unit(`Creature-0-1-1-1-6-00000${i}`, n, '0xa48'), BBB, 1))];
   assert.deepEqual(read(lines)[0].source, ['One', 'Two', 'Three']);
+});
+
+test('breaking a fear or root does not make it ours', () => {
+  const out = read([
+    on(1, BOSS, AAA, 1),
+    on(1, BOSS, BBB, 2),
+    // Broken by a raider, who is named as the source.
+    at(3, `SPELL_AURA_BROKEN,${CCC},${AAA},1,"Spell 1",0x1,DEBUFF`),
+    at(3, `SPELL_AURA_BROKEN_SPELL,${PET},${BBB},2,"Spell 2",0x1,99,"Bolt",32,DEBUFF`),
+    off(3, BOSS, AAA, 1),
+    off(3, BOSS, BBB, 2),
+  ]);
+  assert.deepEqual(out.map((d) => [d.id, d.seconds]), [[1, 2], [2, 2]]);
+});
+
+test("a player's spell logged with no unit is told by its flags", () => {
+  const unitless = (flags) => unit('0000000000000000', 'nil', flags);
+  const out = read([on(1, unitless('0x511'), AAA, 376105), on(1, unitless('0x512'), BBB, 376105), on(2, unitless('0xa48'), AAA, 2), on(2, unitless('0x10a48'), AAA, 3), on(2, unitless('0xa18'), AAA, 4)]);
+  assert.deepEqual(ids(out), [2, 3, 4]);
+});
+
+test('a log without years that runs over New Year keeps its times', () => {
+  const line = (when, text) => `${when}  ${text}`;
+  const out = extractBossDebuffs(
+    [
+      line('12/31 23:59:50.000', 'ENCOUNTER_START,3000,"x",16,20,1'),
+      line('12/31 23:59:55.000', `SPELL_AURA_APPLIED,${BOSS},${AAA},1,"Spell 1",0x1,DEBUFF`),
+      line('1/1 00:00:05.000', `SPELL_AURA_REMOVED,${BOSS},${AAA},1,"Spell 1",0x1,DEBUFF`),
+      line('1/1 00:00:06.000', `SPELL_AURA_APPLIED,${BOSS},${AAA},2,"Spell 2",0x1,DEBUFF`),
+      line('1/1 00:00:30.000', 'ENCOUNTER_END,3000,"x",16,20,0,40000'),
+    ].join('\n'),
+  );
+  assert.deepEqual(out.map((d) => [d.id, d.seconds, d.first]), [[1, 10, 5], [2, 0, 16]]);
 });
 
 test('the pool reads debuffs in its worker and inline, the same', async () => {
@@ -289,10 +322,10 @@ test('a replaced log that could not be read keeps the old data and is read by th
   await s.debuffs.idle();
   assert.equal(s.saved().pulls.p1.debuffs.length, 1);
   assert.equal(s.saved().pulls.p1.stale, true);
-  // Not at once again...
+  // The next pass tries once more, and a restart does too.
   await s.debuffs.backfill();
-  assert.equal(s.reads.length, 2);
-  // ...but after a restart.
+  assert.equal(s.reads.length, 3);
+  assert.equal(s.saved().pulls.p1.debuffs.length, 1);
   const again = await setup(s.desk.pulls, { storage: s.storage });
   assert.equal(await again.debuffs.backfill(), 1);
   assert.equal(again.saved().pulls.p1.stale, undefined);
@@ -318,29 +351,96 @@ test('the newest 60 pulls are kept, older ones are not read again, spells are ca
   assert.equal(s.reads.length, before);
 });
 
-test('a file that cannot be read is never written over, and its logs are not opened', async () => {
+const names = (s) => fs.readdirSync(path.dirname(s.file()));
+
+test('a damaged file is moved aside and built again from the logs', async () => {
+  for (const damage of ['{ half', '{"v":1,"pulls":{"p0":{"at":1}}}', '[]']) {
+    const s = await setup([pull('p1', 1)]);
+    await fsp.mkdir(path.dirname(s.file()), { recursive: true });
+    await fsp.writeFile(s.file(), damage);
+    assert.equal(await s.debuffs.backfill(), 1, damage);
+    assert.deepEqual(Object.keys(s.saved().pulls), ['p1']);
+    const aside = names(s).find((n) => n.startsWith('3000-16.json.damaged-'));
+    assert.equal(fs.readFileSync(path.join(path.dirname(s.file()), aside), 'utf8'), damage);
+    assert.equal(s.logs.filter((l) => l.includes('3000-16')).length, 1);
+  }
+});
+
+test('writes keep a backup, and a damaged file comes back from it', async () => {
+  for (const damage of ['{ half', '{}']) {
+    const s = await setup([pull('p1', 1)]);
+    await s.debuffs.backfill();
+    s.desk.pulls.push(pull('p2', 2));
+    await s.debuffs.backfill();
+    await fsp.writeFile(s.file(), damage);
+    // p1 is in the backup; only p2 is read again.
+    assert.equal(await s.debuffs.backfill(), 1, damage);
+    assert.deepEqual(s.reads, ['p1', 'p2', 'p2']);
+    assert.equal((await s.get()).body.pulls, 2);
+  }
+});
+
+test('a file the disk will not give is left alone, and its logs are not opened', async () => {
   const s = await setup([pull('p1', 1)]);
-  await fsp.mkdir(path.dirname(s.file()), { recursive: true });
-  await fsp.writeFile(s.file(), '{ half');
+  await fsp.mkdir(s.file(), { recursive: true }); // reading a folder fails with EISDIR
   assert.equal(await s.debuffs.backfill(), 0);
   s.debuffs.onFullLog(s.desk.pulls[0], { replaced: true });
   await s.debuffs.idle();
   assert.deepEqual(s.reads, []);
-  assert.equal(fs.readFileSync(s.file(), 'utf8'), '{ half');
+  assert.deepEqual(names(s), ['3000-16.json']);
   assert.equal((await s.get()).status, 500);
-  assert.ok(s.logs.some((l) => l.includes('3000-16')));
 });
 
-test('a failed read is not retried at once, and a log that is gone is no failure', async () => {
+test('a failed read is not retried at once, the next pass tries once more, and a gone log is no failure', async () => {
   const s = await setup([pull('p1', 1), pull('p2', 2)], {
     answer: (id) => {
       throw Object.assign(new Error('nope'), { code: id === 'p2' ? 'ENOENT' : undefined });
     },
   });
   await s.debuffs.backfill();
+  assert.deepEqual(s.reads, ['p1', 'p2']);
+  s.debuffs.onFullLog(s.desk.pulls[0]);
+  await s.debuffs.idle();
+  assert.deepEqual(s.reads, ['p1', 'p2']);
   await s.debuffs.backfill();
-  assert.deepEqual(s.reads, ['p1', 'p2', 'p2']);
-  assert.equal(s.logs.filter((l) => l.includes('failed')).length, 1);
+  assert.deepEqual(s.reads, ['p1', 'p2', 'p1', 'p2']);
+  assert.equal(s.logs.filter((l) => l.includes('failed')).length, 2);
+});
+
+test('a bigger log that arrives during the read is still read after a restart', async () => {
+  let s = null;
+  s = await setup([pull('p1', 1)], {
+    answer: () => {
+      if (s.reads.length > 1) throw new Error('the server went down');
+      s.debuffs.onFullLog(s.desk.pulls[0], { replaced: true });
+      return [debuff(1)];
+    },
+  });
+  await s.debuffs.backfill();
+  await s.debuffs.idle();
+  assert.equal(s.saved().pulls.p1.stale, true);
+  const again = await setup(s.desk.pulls, { storage: s.storage, answer: () => [debuff(2)] });
+  assert.equal(await again.debuffs.backfill(), 1);
+  assert.deepEqual(again.saved().pulls.p1.debuffs, [debuff(2)]);
+});
+
+test('two writers of one file take turns', async () => {
+  let s = null;
+  let replace = false;
+  s = await setup([pull('p2', 2)], {
+    answer: (id) => {
+      if (id === 'p1') s.debuffs.onFullLog(s.desk.pulls[0], { replaced: true }); // marks p2 while p1 is stored
+      else if (replace) throw new Error('broken');
+      return [debuff(1)];
+    },
+  });
+  await s.debuffs.backfill();
+  replace = true;
+  s.desk.pulls.push(pull('p1', 1));
+  await s.debuffs.backfill();
+  await s.debuffs.idle();
+  assert.deepEqual(Object.keys(s.saved().pulls).sort(), ['p1', 'p2']);
+  assert.equal(s.saved().pulls.p2.stale, true);
 });
 
 test('the merged answer: most seen first, people the most, roles summed, hits averaged', async () => {
@@ -427,14 +527,12 @@ test('the daily clean-up reads the debuffs from the full log before deleting it'
   }
 });
 
-test('the real server serves it to the owner, and not without a session', async () => {
-  const SECRET = 'debuffs-test-secret-value-long-enough';
-  const GUILD = 'Room Forty';
-  const OWNER = '100000000000000001';
-  const storage = await tempDir();
-  fs.mkdirSync(path.join(storage, 'pulldesk', 'debuffs'), { recursive: true });
-  fs.writeFileSync(path.join(storage, 'pulldesk', 'index.json'), JSON.stringify({ pulls: [{ ...pull('p1', 1), night: '2026-11-30', createdAt: NOW - HOUR, status: 'ready', hasFull: false }], bosses: {}, settings: {} }));
-  fs.writeFileSync(path.join(storage, 'pulldesk', 'debuffs', '3000-16.json'), JSON.stringify({ v: 1, pulls: { p1: { at: NOW - HOUR, seconds: 100, kill: false, debuffs: [debuff(7)] } }, older: [] }));
+const SECRET = 'debuffs-test-secret-value-long-enough';
+const GUILD = 'Room Forty';
+const OWNER = '100000000000000001';
+
+/** server.mjs on `storage`, and calls to it as the owner. */
+const startServer = async (storage, env = {}) => {
   const port = await freePort();
   const fixture = path.join(storage, 'discord.json');
   fs.writeFileSync(fixture, JSON.stringify({ roles: [], members: {} }));
@@ -453,33 +551,88 @@ test('the real server serves it to the owner, and not without a session', async 
       GUILD_CLOUD_ADMIN_SECRET: 'debuffs-test-admin-secret',
       GUILD_CLOUD_GUILD: GUILD,
       GUILD_CLOUD_OWNER_IDS: OWNER,
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  try {
-    const base = await new Promise((resolve, reject) => {
-      let out = '';
-      const timer = setTimeout(() => reject(new Error(`server did not start\n${out}`)), 20000);
-      const onData = (d) => {
-        out += d;
-        const m = /Listening on (http:\/\/\S+)/.exec(out);
-        if (!m) return;
-        clearTimeout(timer);
-        resolve(m[1]);
-      };
-      child.stdout.on('data', onData);
-      child.stderr.on('data', onData);
+  const base = await new Promise((resolve, reject) => {
+    let out = '';
+    const timer = setTimeout(() => reject(new Error(`server did not start\n${out}`)), 20000);
+    const onData = (d) => {
+      out += d;
+      const m = /Listening on (http:\/\/\S+)/.exec(out);
+      if (!m) return;
+      clearTimeout(timer);
+      resolve(m[1]);
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const body = Buffer.from(JSON.stringify({ action: 'session', guild: GUILD, discordId: OWNER, userName: 'Officer', iat: now, exp: now + 3600 })).toString('base64url');
+  const token = `${body}.${crypto.createHmac('sha256', SECRET).update(body).digest('base64url')}`;
+  const api = `${base}/api/guild/${encodeURIComponent(GUILD)}`;
+  const call = async (method, url, sent) => {
+    const res = await fetch(`${api}${url}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': Buffer.isBuffer(sent) ? 'application/gzip' : 'application/json' },
+      body: sent === undefined || Buffer.isBuffer(sent) ? sent : JSON.stringify(sent),
     });
-    const now = Math.floor(Date.now() / 1000);
-    const body = Buffer.from(JSON.stringify({ action: 'session', guild: GUILD, discordId: OWNER, userName: 'Officer', iat: now, exp: now + 3600 })).toString('base64url');
-    const token = `${body}.${crypto.createHmac('sha256', SECRET).update(body).digest('base64url')}`;
-    const url = `${base}/api/guild/${encodeURIComponent(GUILD)}/plans/debuffs?encounterId=3000&difficultyId=16`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    return { status: res.status, body: await res.json() };
+  };
+  const debuffs = () => call('GET', '/plans/debuffs?encounterId=3000&difficultyId=16');
+  return { api, call, debuffs, stop: () => stopChild(child) };
+};
+
+/** A storage folder with one pull in the index. */
+const seeded = async (extra) => {
+  const storage = await tempDir();
+  fs.mkdirSync(path.join(storage, 'pulldesk'), { recursive: true });
+  const entry = { ...pull('p1', 1), night: '2026-11-30', createdAt: NOW - HOUR, status: 'ready', hasFull: false, ...extra };
+  fs.writeFileSync(path.join(storage, 'pulldesk', 'index.json'), JSON.stringify({ pulls: [entry], bosses: {}, settings: {} }));
+  return storage;
+};
+
+test('the real server serves it to the owner, and not without a session', async () => {
+  const storage = await seeded();
+  fs.mkdirSync(path.join(storage, 'pulldesk', 'debuffs'), { recursive: true });
+  fs.writeFileSync(path.join(storage, 'pulldesk', 'debuffs', '3000-16.json'), JSON.stringify({ v: 1, pulls: { p1: { at: NOW - HOUR, seconds: 100, kill: false, debuffs: [debuff(7)] } }, older: [] }));
+  const server = await startServer(storage);
+  try {
+    const res = await server.debuffs();
     assert.equal(res.status, 200);
-    const answer = await res.json();
-    assert.deepEqual([answer.pulls, answer.debuffs[0].id, answer.debuffs[0].sources], [1, 7, ['Boss']]);
-    assert.equal((await fetch(url)).status, 401);
+    assert.deepEqual([res.body.pulls, res.body.debuffs[0].id, res.body.debuffs[0].sources], [1, 7, ['Boss']]);
+    assert.equal((await fetch(`${server.api}/plans/debuffs?encounterId=3000&difficultyId=16`)).status, 401);
   } finally {
-    await stopChild(child);
+    await server.stop();
+  }
+});
+
+test('the real server reads a full log as soon as it is uploaded', async () => {
+  const storage = await tempDir();
+  const server = await startServer(storage);
+  try {
+    const claim = await server.call('POST', '/pulldesk/backfill', { encounterId: 3000, encounterName: 'x', difficultyId: 16, startedAt: Date.now() - HOUR, duration: 100, result: false, bossPercent: 50 });
+    const id = claim.body.pullId;
+    await server.call('PUT', `/pulldesk/pulls/${id}/log`, LOG);
+    assert.equal((await server.call('PUT', `/pulldesk/pulls/${id}/full`, LOG)).body.status, 'stored');
+    // Well before the start-up pass.
+    await until(async () => (await server.debuffs()).body.pulls === 1, 'the debuffs of the upload');
+  } finally {
+    await server.stop();
+  }
+});
+
+test("the real server's daily clean-up reads an old log before deleting it", async () => {
+  const storage = await seeded({ hasFull: true, logAt: 1, createdAt: 1 });
+  const full = path.join(storage, 'pulldesk', 'full', 'p1.log.gz');
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, LOG);
+  const server = await startServer(storage, { GUILD_CLOUD_CLEANUP_DELAY_MS: '200' });
+  try {
+    await until(() => !fs.existsSync(full), 'the old log to be deleted');
+    assert.equal((await server.debuffs()).body.pulls, 1);
+  } finally {
+    await server.stop();
   }
 });

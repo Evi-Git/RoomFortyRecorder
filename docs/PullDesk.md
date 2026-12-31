@@ -379,8 +379,11 @@ yet.
   length.
 - **Where it lives.** `<storage>/pulldesk/debuffs/<encounterId>-<difficultyId>.json`,
   the newest 60 pulls (150 spells each) plus the ids of older ones already read.
-  No raider names or ids. A file that can't be read is left as it is (the route
-  answers 500); delete it to have it built again from the logs still there.
+  No raider names or ids. Each write keeps a backup in `debuffs/backups` (at most
+  one an hour). A damaged file is moved aside as `.damaged-<time>` and the newest
+  backup put back; with none it is built again from the logs still there. When
+  the disk won't give the file (locked, no access), it is left alone and the
+  route answers 500.
 
 ## Server setup (one time)
 

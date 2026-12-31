@@ -45,6 +45,11 @@ export const extractBossDebuffs = (source, { encounterId = 0 } = {}) => {
   let start = NaN;
   let inside = false;
   let endT = Infinity;
+  // Seconds into the pull. A log without years starts them again at 1/1.
+  const since = (line) => {
+    const t = lineSeconds(line) - start;
+    return t < -180 * 86400 ? t + 366 * 86400 : t;
+  };
 
   for (const line of typeof source === 'string' ? linesOf(source) : source) {
     const aura = line.includes('SPELL_AURA_');
@@ -58,7 +63,7 @@ export const extractBossDebuffs = (source, { encounterId = 0 } = {}) => {
         }
       } else if (!inside) continue;
       else if (line.includes('  ENCOUNTER_END,')) {
-        endT = lineSeconds(line) - start;
+        endT = since(line);
         inside = false;
       } else if (line.includes('  COMBATANT_INFO,')) {
         const args = splitArgs(line.slice(line.indexOf('  ') + 2).trim());
@@ -67,7 +72,7 @@ export const extractBossDebuffs = (source, { encounterId = 0 } = {}) => {
         const args = splitFields(line.slice(line.indexOf('  ') + 2).trim());
         // A last field of 1 is Feign Death and the like.
         if (!isPlayerGuid(args[5]) || args[9] === '1') continue;
-        const t = lineSeconds(line) - start;
+        const t = since(line);
         if (!deaths.has(args[5])) deaths.set(args[5], []);
         deaths.get(args[5]).push(t);
         open.delete(args[5]);
@@ -84,13 +89,16 @@ export const extractBossDebuffs = (source, { encounterId = 0 } = {}) => {
     if (!spellId || !src) continue;
     if (isPlayerGuid(src)) playerNames.add(shortName(srcName));
     if (isPlayerGuid(dst)) playerNames.add(shortName(dstName));
-    if (!noUnit(src) && playerSide(src, srcFlags)) {
+    // Broken auras name whoever broke them, not who put them on (and are removed on their own line).
+    if (event.startsWith('SPELL_AURA_BROKEN')) continue;
+    // By the flags, also with no unit: a player's spell is sometimes logged that way.
+    if (playerSide(src, srcFlags)) {
       if (cast || isPlayerGuid(dst) || !playerSide(dst ?? '', dstFlags)) playerSpells.add(spellId);
       continue;
     }
     if (!inside || cast || args[12] !== 'DEBUFF' || !isPlayerGuid(dst)) continue;
 
-    const t = lineSeconds(line) - start;
+    const t = since(line);
     let spell = spells.get(spellId);
     if (!spell) {
       spell = { id: spellId, name: args[10], hits: 0, people: new Set(), times: [], stacks: 0, refreshed: false, sources: new Set(), first: 0 };
