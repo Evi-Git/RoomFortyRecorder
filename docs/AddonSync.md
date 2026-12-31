@@ -308,7 +308,7 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 | `L_ITEMSTATE` | `s, i, o, q` | council with lead or assist |
 | `L_CLOSE` | `s, q` | council with lead or assist |
 | `L_LEAD` | `c, q` | the current loot leader |
-| `L_RUN` | `on` | council: their addon rolls for the raid, or stopped |
+| `L_RUN` | `on`, `f` | council: their addon rolls for the raid, or stopped; `f` = 1: in flex Mythic too |
 | `L_SYNC` | `s?` | anyone in the group (once per login or group join) |
 | `L_STATE` | see below | council |
 
@@ -367,7 +367,8 @@ a drop that everyone passes and nobody rolled for is gone.
 - **Passing at once** (Evi, 12-30): a leader whose addon rolls for the raid says so with
   `L_RUN` (`on`), on a change, at a ready check and when someone joins. Raiders then pass
   the same drops as soon as they show, unless the leader is offline or not surely near.
-  Without `L_RUN` (an older addon) they wait for the word of each roll, as below. A ready
+  In flex Mythic (the game's 233) they do so only for an `L_RUN` with `f`: 0.2.13 and older
+  don't roll there. Without `L_RUN` (an older addon) they wait for the word of each roll, as below. A ready
   check forgets what was said before: a leader who took the addon off the game's list and
   did a `/reload` never says so. `L_RUN` skips the outbox and goes ahead of a plan in `RF.Comms`.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it

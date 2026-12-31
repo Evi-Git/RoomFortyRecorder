@@ -50,7 +50,7 @@ local function place()
   local list = BY_DIFFICULTY[instance]
   if not list then return nil end
   local _, _, difficulty, _, _, _, _, map = GetInstanceInfo()
-  difficulty = RF.SafeNumber(difficulty)
+  difficulty = RF.RaidDifficulty(RF.SafeNumber(difficulty))
   if not difficulty or difficulty == 0 then return nil, nil, true end
   return list[difficulty] or (instance == "scenario" and "scenario") or nil, instance .. tostring(RF.SafeNumber(map))
 end

@@ -1112,3 +1112,58 @@ test("A6-F7: another boss's plan is taken without a line or a boss change", func
     assertFalse(plansSent(g, out)[1].extra)
   end)
 end)
+
+-- ---- Flex Mythic: the game says 233, the guild files it as 16 ----------------
+
+local function flex(g, ev, success)
+  g.inEncounter, g.pull = ev == "ENCOUNTER_START", g.now
+  g.fire(ev, 3429, "Boss", 233, 20, success)
+end
+
+test("flex Mythic: a pull plays the Mythic plan with your own changes", function()
+  fightGame({ plans = { fightPlan({ a = { 5 }, b = { 10 } }) } }, function(g)
+    _G.GetInstanceInfo = function() return "Raid", "raid", 233 end
+    g.Rem.PlanMerge.SetOverride("3429-16", "cd:a", { muted = true })
+    flex(g, "ENCOUNTER_START")
+    assertEqual(g.bus.difficultyId, 16)
+    assertEqual(g.rt.difficultyId, 16)
+    g.run(20)
+    assertEqual(g.said(), "b@10")
+    local ended
+    g.RF.RegisterCallback("ENCOUNTER_ENDED", {}, function(_, info) ended = info.difficultyId end)
+    flex(g, "ENCOUNTER_END", 0)
+    assertEqual(ended, 16)
+  end)
+end)
+
+test("flex Mythic: a ready check sends the Mythic plan, and /tk boss picks it", function()
+  local heroic = fightPlan({ h = { 5 } }, { difficultyId = 15, encounterId = 3429 })
+  fightGame({ plans = { heroic, fightPlan({ a = { 5 } }) } }, function(g)
+    _G.GetInstanceInfo = function() return "Raid", "raid", 233 end
+    local sent = {}
+    g.Rem.LivePush.PushPlan = function(plan)
+      sent[#sent + 1] = plan.difficultyId
+      return true
+    end
+    -- A Heroic plan loaded, then none at all.
+    for _, loaded in ipairs({ { 3429, 15 }, { 999, 16 } }) do
+      sent = {}
+      g.Rem.Engine.LoadBoss(loaded[1], loaded[2])
+      assertTrue(g.Rem.LivePush.OnReadyCheck())
+      assertEqual(table.concat(sent, " "), "16")
+    end
+    g.Rem.Engine.LoadDefaultPreview()
+    assertEqual(g.rt.difficultyId, 16)
+    g.Rem.Engine.LoadBoss(3429, 15)
+    assertTrue(g.Rem.Engine.SelectBoss("3429"))
+    assertEqual(g.rt.difficultyId, 16)
+  end)
+end)
+
+test("flex Mythic: a pull saved as 233 comes back as Mythic after a /reload", function()
+  local db = { activeEncounter = { encounterId = 3429, difficultyId = 233, startedEpoch = FIGHT_EPOCH - 3 } }
+  fightGame({ plans = { fightPlan({ a = { 5 } }) }, db = db, inEncounter = true }, function(g)
+    assertEqual(g.bus.difficultyId, 16)
+    assertTrue(g.rt.plan ~= nil)
+  end)
+end)
