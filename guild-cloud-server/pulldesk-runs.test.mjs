@@ -157,6 +157,18 @@ test('split groups count together, also when the second one comes in later', asy
   }
 });
 
+test('an old split night uploaded by hand: the first group comes back with the second', async () => {
+  const s = await setup();
+  try {
+    const one = await s.pull('2026-09-08T20:10:00', 15, 0, 6);
+    assert.deepEqual(await s.listed(), []);
+    const two = await s.pull('2026-09-08T20:12:00', 14, 6, 12);
+    assert.deepEqual(await s.listed(), [one, two]);
+  } finally {
+    await s.close();
+  }
+});
+
 test('a guild run stays one after raiders leave the roster and the server restarts', async () => {
   const s = await setup();
   const id = await s.pull('2026-10-20T20:10:00', 15, 0, 20);
@@ -297,6 +309,31 @@ test('importing the report from Warcraft Logs makes a hidden pull ours', async (
     await s.pull('2026-10-20T21:10:00', 15, 0, 3); // asked again: it stays
     assert.deepEqual(await s.listed(), [id]);
   } finally {
+    await s.close();
+  }
+});
+
+test('a pull imported before there was a roster stays ours', async () => {
+  const T0 = at('2026-10-20T20:00:00');
+  const report = {
+    code: 'aBcD1234EfGh5678',
+    startTime: T0,
+    title: 'Reclear',
+    fights: [{ id: 1, encounterID: 3182, name: BOSS.encounterName, difficulty: 4, startTime: 600000, endTime: 772000, kill: false, fightPercentage: 61, friendlyPlayers: [1] }],
+    masterData: { actors: [{ id: 1, name: 'Someone' }], abilities: [] },
+  };
+  const wcl = { configured: true, query: async () => ({ reportData: { report } }) };
+  const s = await setup({ cards: 0, wcl });
+  const now = Date.now;
+  try {
+    const id = await s.pull('2026-10-20T20:10:00', 15, 0, 3);
+    await s.call('POST', ['import'], { reports: [report.code] });
+    await s.roster(Array.from({ length: 20 }, (_, i) => card(i)).flat());
+    Date.now = () => now() + 2 * 60 * 1000;
+    await s.pull('2026-10-20T21:10:00', 15, 0, 20); // the runs are asked again
+    assert.equal((await s.listed())[0], id);
+  } finally {
+    Date.now = now;
     await s.close();
   }
 });

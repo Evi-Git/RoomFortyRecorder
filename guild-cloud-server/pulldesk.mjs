@@ -551,7 +551,10 @@ export const createPullDesk = (options) => {
       .then(async () => {
         const at = (pull) => pull.startedAt ?? pull.createdAt;
         const recent = Date.now() - RUN_RECHECK_MS;
-        const open = index.pulls.filter((pull) => pull.run !== 'guild' && (at(pull) > recent || pull === fresh));
+        // However old, a pull's log can change the runs of the rest of its night.
+        const open = index.pulls.filter(
+          (pull) => pull.run !== 'guild' && (at(pull) > recent || (fresh !== null && Math.abs(at(pull) - at(fresh)) <= 24 * 60 * 60 * 1000)),
+        );
         if (!open.length) return;
         // With the rest of their nights, which the split groups are in.
         const from = open.reduce((min, pull) => Math.min(min, at(pull)), Infinity) - 24 * 60 * 60 * 1000;
@@ -734,7 +737,7 @@ export const createPullDesk = (options) => {
         // Already here with a report (from the app, or imported before).
         if (same && same.status !== 'claimed') {
           // Somebody chose to import it, so it is ours after all.
-          if (isPersonal(same)) {
+          if (same.run !== 'guild') {
             same.run = 'guild';
             touched.add(`${same.encounterId}:${same.difficultyId}`);
           }
