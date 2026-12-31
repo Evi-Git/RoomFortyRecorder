@@ -2893,6 +2893,17 @@ describe('WowAddonSync orchestration (C1-C4, C8, C10, Nits)', () => {
       driftedFiles: 1,
     });
     expect(res.addonUpToDate).toBe(false);
+
+    // A sync says the same.
+    mockSignInState = 'connected';
+    mockAddonBundleRequest.mockResolvedValue({
+      status: 200,
+      data: makeBundle(),
+      etag: '"hash0001"',
+    });
+    const synced = await sync.syncNow(false);
+    expect(synced.state).toBe('synced');
+    expect(synced.addonUpToDate).toBe(false);
   });
 
   test('a build copied in by hand over a newer install is no damage', async () => {

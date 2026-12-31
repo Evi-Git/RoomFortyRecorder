@@ -59,6 +59,7 @@ import type {
   PersonalEditsView,
   SavedVariablesAward,
   LootImportAnswer,
+  ManagedAddonInfo,
 } from './addon/types';
 import {
   addonsDirOf,
@@ -246,6 +247,15 @@ const describeError = (error: unknown): string => {
   }
   return error instanceof Error ? error.message : String(error);
 };
+
+/** A newer addon was left alone, so only its files say whether it is whole. */
+const isUpToDate = (
+  install: { upToDate: boolean; keptNewer?: boolean },
+  addons: ManagedAddonInfo[],
+): boolean =>
+  install.keptNewer
+    ? addons.every((a) => a.kind !== 'bundled' || a.state === 'installed')
+    : install.upToDate;
 
 export default class WowAddonSync {
   private static instance: WowAddonSync | null = null;
@@ -1349,7 +1359,7 @@ export default class WowAddonSync {
           state: 'serverUnsupported',
           installedVersion: installRes.installedVersion,
           bundledVersion: installRes.bundledVersion,
-          addonUpToDate: installRes.upToDate,
+          addonUpToDate: isUpToDate(installRes, addons),
           addons,
           error: null,
         });
@@ -1382,7 +1392,7 @@ export default class WowAddonSync {
             state: 'synced',
             installedVersion: installRes.installedVersion,
             bundledVersion: installRes.bundledVersion,
-            addonUpToDate: installRes.upToDate,
+            addonUpToDate: isUpToDate(installRes, addons),
             addons,
             bundleHash: diskHash,
             lastSyncedAt: Date.now(),
@@ -1445,7 +1455,7 @@ export default class WowAddonSync {
         state: 'synced',
         installedVersion: installRes.installedVersion,
         bundledVersion: installRes.bundledVersion,
-        addonUpToDate: installRes.upToDate,
+        addonUpToDate: isUpToDate(installRes, addons),
         addons,
         bundleHash: writeRes.bundleHash,
         lastSyncedAt: Date.now(),
