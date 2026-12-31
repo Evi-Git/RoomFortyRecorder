@@ -55,6 +55,8 @@ calendar.mjs
 attendance.mjs
 boss-timeline.mjs
 boss-timeline-extract.mjs
+boss-debuffs.mjs
+boss-debuffs-extract.mjs
 loot.mjs
 loot-sims.mjs
 simc-items.mjs

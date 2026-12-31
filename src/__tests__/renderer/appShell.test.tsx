@@ -139,6 +139,49 @@ describe('the app shell', () => {
     expect(document.body.textContent).not.toContain('server notice');
   });
 
+  it('has a Home button beside a short search box, not a Home row', async () => {
+    const homes = () =>
+      sidebar().querySelectorAll('[aria-label="Home"], [data-active] span');
+    const home = () =>
+      sidebar().querySelector<HTMLButtonElement>('button[aria-label="Home"]')!;
+    const search = () =>
+      sidebar().querySelector('[aria-label="Search or jump to"]')!;
+    expect([...homes()].filter((e) => e.textContent === 'Home')).toEqual([]);
+    expect(home().getAttribute('aria-current')).toBe('page');
+    expect(search().textContent).toBe('SearchCtrl K');
+    // Home comes first by keyboard, also in the icon strip.
+    const before = () =>
+      home().compareDocumentPosition(search()) &
+      Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(before()).toBeTruthy();
+
+    fireEvent.click(sidebar().querySelector('button[aria-label="Scene"]')!);
+    await flush();
+    expect(home().hasAttribute('aria-current')).toBe(false);
+    fireEvent.click(home());
+    await flush();
+    expect(home().getAttribute('aria-current')).toBe('page');
+
+    fireEvent.click(
+      sidebar().querySelector('[aria-label="Fold the sidebar"]')!,
+    );
+    expect(before()).toBeTruthy();
+    fireEvent.click(
+      sidebar().querySelector('[aria-label="Show the sidebar"]')!,
+    );
+  });
+
+  it('opens Home in a new tab by middle-click', async () => {
+    const tabs = () => document.querySelectorAll('[role="tab"]').length;
+    const before = tabs();
+    fireEvent(
+      sidebar().querySelector('button[aria-label="Home"]')!,
+      new MouseEvent('auxclick', { bubbles: true, button: 1 }),
+    );
+    await flush();
+    expect(tabs()).toBe(before + 1);
+  });
+
   it('has the recorder chip on Scene', async () => {
     fireEvent.click(sidebar().querySelector('button[aria-label="Scene"]')!);
     await flush();

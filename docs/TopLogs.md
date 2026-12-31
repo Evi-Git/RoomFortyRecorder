@@ -4,7 +4,7 @@
 
 ## Setup (guild server)
 - Uses the same Warcraft Logs API client as the recruiting page (`GUILD_CLOUD_WCL_CLIENT_ID` / `_SECRET`), and spends at most 85% of its hourly points.
-- The raid comes from `GUILD_CLOUD_RAID_ZONE` (Warcraft Logs' name for it, default The Venomous Abyss). Change it each tier.
+- The raid comes from `GUILD_CLOUD_RAID_ZONE` (Warcraft Logs' name for it). Without it, the server takes the newest raid in `RAID_ZONES` (`season.mjs`) that has opened. New raid: see `docs/NewRaid.md`.
 - Optional: `GUILD_CLOUD_TOPLOGS_DIFFICULTIES` (mythic,heroic), `GUILD_CLOUD_TOPLOGS_REGIONS` (world; add US,EU for region tabs), `GUILD_CLOUD_TOPLOGS_HOUR` (5, server time), `GUILD_CLOUD_TOPLOGS=off`.
 - `GUILD_CLOUD_TOPLOGS_MEMBER_FETCHES` (150, or `off`): how many new Warcraft Logs fetches one non-officer may start per rolling hour (see below; `0` = no limit).
 - `GUILD_CLOUD_TOPLOGS_TRACK_DAYS` (30): old track files are deleted after this many days when today's rankings don't show them; `0` or `off` keeps them for good.

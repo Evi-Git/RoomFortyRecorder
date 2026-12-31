@@ -80,10 +80,13 @@ export type SharedDoc<T> = {
   /**
    * Make a change. `ops` is one list (cut into batches of 200 as needed) or
    * batches to send in order (`removeRow`). Undoable unless told otherwise.
+   * `replace` puts something else in the document's place: not undoable, and
+   * this tab's undo history is dropped, as those steps would change what took
+   * its place (someone else's history stays).
    */
   send: (
     ops: CollabOp[] | CollabOp[][],
-    options?: { undoable?: boolean; docId?: string },
+    options?: { undoable?: boolean; docId?: string; replace?: boolean },
   ) => void;
   undo: () => void;
   redo: () => void;
@@ -571,7 +574,9 @@ export const useSharedDoc = <T>(
       const batches = isBatchList(ops) ? ops : splitOps(ops);
       const flat = batches.flat();
       if (!flat.length) return;
-      if (options?.undoable !== false) {
+      if (options?.replace) {
+        setHistory({ undo: [], redo: [] });
+      } else if (options?.undoable !== false) {
         const entry = {
           undo: inverseOps(viewOf(state, type), flat),
           redo: flat,

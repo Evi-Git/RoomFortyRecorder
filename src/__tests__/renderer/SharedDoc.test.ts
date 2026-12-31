@@ -116,6 +116,26 @@ describe('useSharedDoc', () => {
     expect(mocked.docOpsSince).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps no older step that could change what replaced the document', async () => {
+    const { result } = renderHook(() => useSharedDoc('setup', 'x', EMPTY));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    act(() => result.current.send(SET));
+    act(() => result.current.undo());
+    act(() => result.current.send(SET));
+    act(() => result.current.undo());
+    expect(result.current.canRedo).toBe(true);
+    act(() => result.current.send(SET));
+    act(() =>
+      result.current.send([{ op: 'set', path: ['a'], value: 2 }], {
+        replace: true,
+      }),
+    );
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(false);
+    act(() => result.current.undo());
+    expect(result.current.data).toEqual({ a: 2 });
+  });
+
   it('does not load or subscribe without a document id', () => {
     renderHook(() => useSharedDoc('roster', null, EMPTY));
     expect(mocked.getDoc).not.toHaveBeenCalled();

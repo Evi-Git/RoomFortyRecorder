@@ -501,7 +501,7 @@ return function(env)
         assertEqual(#sent, 0, order)
         readyCheck(order)
         assertFalse(E.IsSimulating())
-        assertEqual(table.concat(sent, ","), "3421", order)
+        assertEqual(table.concat(sent, ","), "3421,3420", order) -- the loaded boss first
         MRF.Comms.Send = realSend
         _G.UnitIsGroupLeader, _G.IsInInstance = nil, nil
       end
@@ -692,7 +692,7 @@ return function(env)
       readyCheck("push first")
       assertFalse(E.IsTestRunning())
       assertEqual(cleared, 1)
-      assertEqual(table.concat(sent, ","), "3421", "pushed once, the loaded boss")
+      assertEqual(table.concat(sent, ","), "3421,3420", "each once, the loaded boss first")
       MRF.Comms.Send = realSend
       _G.UnitIsGroupLeader, _G.IsInInstance = nil, nil
 
