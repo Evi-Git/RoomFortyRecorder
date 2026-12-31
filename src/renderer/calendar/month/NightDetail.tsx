@@ -192,7 +192,10 @@ const NightDetail = ({
         me={me}
         access={access}
         canSend={canSend}
-        onRetry={onRetry}
+        // Only beside the load problem, not beside "This raid is over".
+        onRetry={
+          canSend && access.reason === signupsProblem ? onRetry : undefined
+        }
         onPost={onPost}
       />
       <section aria-label="Everyone" className="flex flex-col gap-y-2">
