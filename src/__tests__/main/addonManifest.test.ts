@@ -65,14 +65,20 @@ describe('Bundled WoW Addon Manifest & 12.1.7 Hygiene', () => {
 
   afterAll(() => fs.rmSync(copy, { recursive: true, force: true }));
 
-  it('build-manifest.mjs writes the version, Interface 120107 and every file hash', () => {
+  it('build-manifest.mjs writes the version, every Interface number and every file hash', () => {
     expect(run().status).toBe(0);
     const manifest = JSON.parse(
       fs.readFileSync(copyPath('assets/addon/manifest.json'), 'utf8'),
     ) as Manifest;
 
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(manifest.interfaceVersion).toBe('120107');
+    // The whole line: the Toolkit writes it into RoomForty_Data.toc.
+    const core = fs.readFileSync(
+      path.join(ADDON_ROOT, 'RoomForty', 'RoomForty.toc'),
+      'utf8',
+    );
+    expect(core).toContain(`## Interface: ${manifest.interfaceVersion}\n`);
+    expect(manifest.interfaceVersion).toContain('120200');
     expect(Object.keys(manifest.files).sort()).toEqual(diskFiles);
     for (const rel of diskFiles) {
       const actual = sha256Hex(fs.readFileSync(path.join(ADDON_ROOT, rel)));

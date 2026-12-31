@@ -223,6 +223,16 @@ describe('luaFormat serializer', () => {
     expect(maxConstants).toBeLessThan(LUA51_MAX_CONSTANTS / 10);
   });
 
+  test('formatDataToc names the same game versions as the addon by default', () => {
+    const line = (toc: string) => /^## Interface: .*$/m.exec(toc)?.[0];
+    const core = fs.readFileSync(
+      path.join(__dirname, '../../../assets/addon/RoomForty/RoomForty.toc'),
+      'utf8',
+    );
+    expect(line(formatDataToc())).toBe(line(core));
+    expect(line(core)).toContain('120200');
+  });
+
   test('formatDataToc strips newlines and emits a valid TOC', () => {
     const toc = formatDataToc('1.2.3\nEvil', '120107, 120105');
     expect(toc).toContain('## Interface: 120107, 120105');
