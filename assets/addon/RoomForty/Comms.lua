@@ -573,14 +573,14 @@ local function restart(i, msg)
   msg.sent = 0
 end
 
--- A fight cut a message in two. Receivers may forget the first half before the rest
--- comes, so it goes out again from its first packet.
-local function restartCutMessage()
+-- A fight cut a message in two, or a plan and the message that had overtaken it.
+-- Receivers may forget the first half before the rest comes, so each goes out again
+-- from its first packet.
+local function restartCutMessages()
   for i = 1, #outboundQueue do
     local msg = outboundQueue[i].msg
     if msg.sent > 0 then
       restart(i, msg)
-      return
     end
   end
 end
@@ -588,7 +588,7 @@ end
 --- Flush queued outbound wire frames when not locked down.
 function Comms.FlushQueue()
   if Comms.IsLockedDown() then
-    restartCutMessage()
+    restartCutMessages()
     if #outboundQueue > 0 then
       scheduleFlush(1.0)
     end
@@ -598,7 +598,7 @@ function Comms.FlushQueue()
   local i = 1
   while i <= #outboundQueue do
     if Comms.IsLockedDown() then
-      restartCutMessage() -- now: the fight may be over before the next try
+      restartCutMessages() -- now: the fight may be over before the next try
       scheduleFlush(1.0)
       break
     end

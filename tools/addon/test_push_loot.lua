@@ -120,3 +120,46 @@ test("A6-F7: a full queue never drops or is filled by a waiting plan", function(
   run(200)
   assertTrue(sent, "every packet of the plan went out")
 end)
+
+test("A6-F7: an older plan that ends after a newer one says nothing about who has the newer", function()
+  local _, lead, Rem, run = raid()
+  Rem.LivePush.OnReadyCheck()
+  run(17) -- the second boss is half out
+  local there = lead.env.GetRaidRosterInfo
+  lead.env.GetRaidRosterInfo = function(i)
+    if i > 1 then return lead.env.UnitName("raid" .. i), 0, 1, 80, "Mage", "MAGE", nil, false end
+    return there(i)
+  end
+  local plan = lead.env.RoomForty_Data.plans[2]
+  plan.planRev = plan.planRev + 1000
+  assertTrue(Rem.LivePush.PushPlan(plan, true))
+  run(120)
+  local sent = lead.RF.Profile.GetDB().sentPlans.bosses["3430-16"]
+  assertEqual(sent.rev, plan.planRev)
+  local names = 0
+  for _ in pairs(sent.who) do names = names + 1 end
+  assertEqual(names, 1)
+end)
+
+test("a pull that cuts a plan and the message over it starts both again", function()
+  local _, lead, _, run = raid()
+  local Comms = lead.RF.Comms
+  local heard = {}
+  Comms.Send("PLAN_PUSH", { blob = string.rep("x", 6000) }, nil, nil, nil, true)
+  run(12)
+  Comms.Send("L_STATE", { blob = string.rep("y", 6000) })
+  run(5)
+  local wire = lead.env.C_ChatInfo.SendAddonMessage
+  Comms.SetInEncounter(true)
+  run(2)
+  lead.env.C_ChatInfo.SendAddonMessage = function(prefix, msg)
+    local id, index = string.match(msg, "^RF1|([^|]+)|(%d+)/")
+    if id and not heard[id] then heard[id] = tonumber(index) end
+    return wire(prefix, msg)
+  end
+  Comms.SetInEncounter(false)
+  run(120)
+  local n = 0
+  for _, first in pairs(heard) do n = n + 1; assertEqual(first, 1) end
+  assertEqual(n, 2)
+end)

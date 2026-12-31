@@ -97,8 +97,9 @@ end
 local function markSent(bossKey, rev, names)
   local bosses = sentPlans()
   local old, at = bosses[bossKey], RF.ServerTime()
-  if old and old.rev >= rev then
-    rev = old.rev
+  -- An older plan that was still waiting while a newer one overtook it.
+  if old and old.rev > rev then return end
+  if old and old.rev == rev then
     local had = whoHad(old)
     if had then
       at = old.at
