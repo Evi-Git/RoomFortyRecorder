@@ -83,9 +83,8 @@ local function part(G, kind, button, parent)
       for _, have in ipairs(self.dispel) do assert(have[1] ~= texture, "dispel texture added twice") end
       assert(options.style >= 0 and options.style <= 4 and options.style % 1 == 0, "bad dispel style")
       assert(type(options.showWithoutDispelType) == "boolean", "showWithoutDispelType must be a boolean")
-      for _, color in pairs(options.customDispelColorMap) do
-        assert(type(color.r) == "number" and type(color.GetRGBA) == "function", "dispel colors need a ColorMixin")
-      end
+      -- The game may hand colors back without their methods, and Blizzard's code then throws.
+      assert(options.customDispelColorMap == nil and options.customDispelColorCurve == nil, "no colors of ours")
       texture.shown = false -- no aura on the button yet
       self.dispel[#self.dispel + 1] = { texture, options }
     end
@@ -335,12 +334,13 @@ test("auras: each display has its unit, filters and candidate filters", function
     assertEqual(#b.dispel, 4)
     local options = b.dispel[1][2]
     assertEqual(options.style, 3) -- PreserveAsset
-    assertEqual(options.showWithoutDispelType, true)
-    local edge = G.RF.Theme.GetColor("borderOuter")
-    assertEqual(options.customDispelColorMap.None.r, edge[1])
-    assertEqual(options.customDispelColorMap.None.b, edge[3])
+    assertEqual(options.showWithoutDispelType, false)
     local parts = G.parts("mine", b)
     assertTrue(parts.time.parent.level > b:GetFrameLevel(), "text and border above the swipe")
+    for i = 1, 4 do
+      assertTrue(b.dispel[i][1] == parts.dispel[i] and not parts.dispel[i].shown, "Blizzard shows and hides the colored edge")
+      assertTrue(parts.border[i].shown ~= false, "our dark edge always stands")
+    end
     assertEqual(parts.cooldown.bling, false)
     assertEqual(parts.cooldown.edge, false)
     assertEqual(#firstButton(def).dispel, 0)
@@ -431,11 +431,15 @@ test("auras: icons to bars and back leaves nothing of the other look", function(
     G.set("auras.swipe", false)
     assertEqual(b.wired.DurationCooldown, nil)
     local parts = G.parts("mine", b)
-    for _, line in ipairs(parts.border) do assertFalse(line.shown) end -- Blizzard shows them with an aura
+    for _, line in ipairs(parts.dispel) do
+      assertFalse(line.shown)
+      line.shown = true -- as Blizzard does for an aura that can be dispelled
+    end
     G.set("auras.mineStyle", "bars")
     local color = parts.bar.barColor
     G.set("auras.dispelColors", false)
     assertEqual(#b.dispel, 0)
+    for _, line in ipairs(parts.dispel) do assertFalse(line.shown, "colors off: none left behind") end
     for _, line in ipairs(parts.border) do assertTrue(line.shown) end
     assertEqual(parts.bar.barColor, color, "a debuff bar keeps its color")
     G.set("auras.defensivesStyle", "bars")

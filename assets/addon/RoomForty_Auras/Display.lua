@@ -74,7 +74,7 @@ end
 
 --- Every part both looks need, as children of `button`.
 function Display.MakeParts(button)
-  local parts = { border = {} }
+  local parts = { border = {}, dispel = {} }
   parts.icon = button:CreateTexture(nil, "ARTWORK")
   parts.cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
   parts.cooldown:SetAllPoints(parts.icon)
@@ -98,11 +98,14 @@ function Display.MakeParts(button)
   parts.count = top:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   for i, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
     { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-    local line = top:CreateTexture(nil, "BORDER")
-    line:SetPoint(side[1], top, side[1], 0, 0)
-    line:SetPoint(side[2], top, side[2], 0, 0)
-    if i <= 2 then line:SetHeight(1) else line:SetWidth(1) end
-    parts.border[i] = line
+    -- Our own dark edge, and over it the one Blizzard colors and hides.
+    for list, layer in pairs({ border = "BORDER", dispel = "ARTWORK" }) do
+      local line = top:CreateTexture(nil, layer)
+      line:SetPoint(side[1], top, side[1], 0, 0)
+      line:SetPoint(side[2], top, side[2], 0, 0)
+      if i <= 2 then line:SetHeight(1) else line:SetWidth(1) end
+      parts[list][i] = line
+    end
   end
   return parts
 end
@@ -159,6 +162,10 @@ function Display.Style(button, parts, look)
     line:SetVertexColor(edge[1], edge[2], edge[3], 1)
     line:Show()
   end
+  for _, line in ipairs(parts.dispel) do
+    line:SetTexture(WHITE)
+    line:Hide()
+  end
 end
 
 -- Style a live button and hand its parts to Blizzard.
@@ -181,11 +188,12 @@ local function dress(button, parts, look)
     button:SetSpellName(parts.name)
   end
   if look.dispel then
-    -- "None" keeps our own edge: only a debuff that can be dispelled stands out.
-    local edge = RF.Theme.GetColor("borderOuter")
-    local options = { style = PRESERVE_ASSET, showWithoutDispelType = true,
-      customDispelColorMap = { None = CreateColor(edge[1], edge[2], edge[3]) } }
-    for _, line in ipairs(parts.border) do button:AddDispelTypeTexture(line, options) end
+    -- Only a debuff that can be dispelled stands out: Blizzard hides these for the
+    -- others. No colors of ours in the options: if they came back without their
+    -- methods, Blizzard's code would throw before it shows the aura.
+    for _, line in ipairs(parts.dispel) do
+      button:AddDispelTypeTexture(line, { style = PRESERVE_ASSET, showWithoutDispelType = false })
+    end
   end
 end
 
