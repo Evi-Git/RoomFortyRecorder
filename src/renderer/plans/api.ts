@@ -1,6 +1,7 @@
 // [RoomFortyRecorder] The cooldown planner's calls to the guild server, through
 // the main process (PullDesk.ts actions). Every call answers
 // `{ ok: true, data }` or `{ ok: false, error, status? }` and never throws.
+import type { Debuff } from './auras/model';
 import type { CollabOp, PlanData, PlanListEntry, Timeline } from './model';
 import type { ServerBatch } from './sync';
 
@@ -55,6 +56,20 @@ export type PlanBoss = {
 /** `planLook`: this server knows the look fields (missing on an older one). */
 export const listBosses = () =>
   call<{ bosses: PlanBoss[]; planLook?: boolean }>({ action: 'planBosses' });
+
+/** The debuffs a boss put on our raiders lately (`GET /plans/debuffs`). */
+export const getDebuffs = (encounterId: number, difficultyId: number) =>
+  call<{ pulls: number; debuffs: Debuff[] }>({
+    action: 'planDebuffs',
+    encounterId,
+    difficultyId,
+  });
+
+/** The aura sound docs that exist; an older server answers 404. */
+export const listAuraDocs = () =>
+  call<{ docs: { id: string; rules?: number; broken?: boolean }[] }>({
+    action: 'auraList',
+  });
 
 /** An item from the server's cache (`POST /plans/items`). */
 export type PlanItemInfo = {

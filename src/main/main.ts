@@ -27,6 +27,7 @@ import {
   createDiagsBundle,
   readTimelineFile,
 } from './util';
+import toolkitSoundUrl from './toolkitSound';
 import {
   OurDisplayType,
   RendererVideo,
@@ -646,6 +647,10 @@ ipcMain.handle('signOutDiscord', async () => {
 // first image source; the rficon:// protocol stalled in Chromium's queue).
 ipcMain.handle('iconImage', async (_event, args) =>
   PullDesk.getInstance().iconDataUrl(String(args?.[0] ?? '')),
+);
+
+ipcMain.handle('toolkitSound', async (_event, args) =>
+  toolkitSoundUrl(getAssetPath('addon-sounds', 'RoomForty_Sounds'), args?.[0]),
 );
 
 ipcMain.handle('spellIcons', async (_event, args) => {

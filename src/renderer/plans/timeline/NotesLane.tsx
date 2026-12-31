@@ -39,16 +39,8 @@ type Adding = { t: number; at: Anchor };
 const FIELD =
   'h-8 w-full rounded-md border border-input bg-walnut px-2 text-[13px] text-foreground-lighter';
 
-export const WhoSelect = ({
-  value,
-  onChange,
-  id,
-}: {
-  value: string;
-  onChange: (v: NoteWho) => void;
-  id: string;
-}) => {
-  const { plan } = usePlanEditor();
+/** The roles, groups and classes a line can be for (also aura sounds). */
+export const GroupOptions = () => {
   const classes = React.useMemo(
     () =>
       [
@@ -58,23 +50,8 @@ export const WhoSelect = ({
       ].sort((a, b) => classLabel(a).localeCompare(classLabel(b))),
     [],
   );
-  const inPlan = new Set(Object.values(plan.rows).map((r) => rowClass(r)));
-  const specs = Object.entries(specializationById)
-    .filter(([, s]) => inPlan.has(s.class))
-    .map(([specId]) => Number(specId));
-  const raiders = Object.entries(plan.rows).sort(
-    (a, b) => a[1].order - b[1].order || a[1].name.localeCompare(b[1].name),
-  );
   return (
-    <select
-      id={id}
-      className={FIELD}
-      value={value}
-      onChange={(e) => {
-        if (isNoteWho(e.target.value)) onChange(e.target.value);
-      }}
-    >
-      <option value="all">Everyone</option>
+    <>
       <option value="tank">Tanks</option>
       <option value="healer">Healers</option>
       <option value="dps">DPS</option>
@@ -94,6 +71,38 @@ export const WhoSelect = ({
           </option>
         ))}
       </optgroup>
+    </>
+  );
+};
+
+export const WhoSelect = ({
+  value,
+  onChange,
+  id,
+}: {
+  value: string;
+  onChange: (v: NoteWho) => void;
+  id: string;
+}) => {
+  const { plan } = usePlanEditor();
+  const inPlan = new Set(Object.values(plan.rows).map((r) => rowClass(r)));
+  const specs = Object.entries(specializationById)
+    .filter(([, s]) => inPlan.has(s.class))
+    .map(([specId]) => Number(specId));
+  const raiders = Object.entries(plan.rows).sort(
+    (a, b) => a[1].order - b[1].order || a[1].name.localeCompare(b[1].name),
+  );
+  return (
+    <select
+      id={id}
+      className={FIELD}
+      value={value}
+      onChange={(e) => {
+        if (isNoteWho(e.target.value)) onChange(e.target.value);
+      }}
+    >
+      <option value="all">Everyone</option>
+      <GroupOptions />
       {specs.length > 0 && (
         <optgroup label="Specs">
           {specs.map((s) => (
