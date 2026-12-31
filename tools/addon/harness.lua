@@ -665,7 +665,7 @@ local function fightGame(opts, fn)
   _G.IsInRaid = function() return true end
   _G.IsInGroup = function() return true end
   _G.GetNumGroupMembers = function() return 2 end
-  _G.GetRaidRosterInfo = function(i) return i == 1 and "Tester" or "Officer", 2, 1 end
+  _G.GetRaidRosterInfo = function(i) return i == 1 and "Tester" or "Officer", 2, 1, 80, "Priest", "PRIEST", nil, true end
   _G.UnitIsGroupLeader = function(u) return u == "player" or u == "raid1" end
   _G.UnitIsGroupAssistant = function(u) return u == "raid2" end
   _G.InCombatLockdown = function() return g.inEncounter == true end

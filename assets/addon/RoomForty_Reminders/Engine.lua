@@ -1250,17 +1250,18 @@ if RF.IsWoW then
     Engine.SelectBoss(arg)
   end)
 
-  RF.RegisterCallback("PLAN_UPDATED", Engine, function(_, encId, diffId)
+  RF.RegisterCallback("PLAN_UPDATED", Engine, function(_, encId, diffId, extra)
     if not RF.IsModuleEnabled("Reminders") then
       return
     end
     if runtime.testMode then
       -- The test owns the runtime: the pushed boss is the one to put back.
-      if encId and encId > 0 then
+      if not extra and encId and encId > 0 then
         runtime.preTest = { encounterId = encId, difficultyId = diffId }
       end
-    elseif runtime.active then
+    elseif runtime.active or (extra and runtime.encounterId) then
       -- Mid-pull, only the plan of the boss and difficulty being fought may reload.
+      -- Nor does an officer's send of another boss's plan change what is loaded.
       if runtime.encounterId == encId and (runtime.difficultyId or 16) == (diffId or 16) then
         Engine.LoadBoss(encId, diffId)
       end
