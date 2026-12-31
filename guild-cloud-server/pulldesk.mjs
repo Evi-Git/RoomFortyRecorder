@@ -2638,6 +2638,9 @@ export const createPullDesk = (options) => {
   const readFullLog = (id) => fsp.readFile(fullFile(id));
   const buildTimeline = async (gz, buildOptions, { priority = 'background' } = {}) =>
     (await analysisPool.run('timeline', gz, buildOptions, { priority })).timeline;
+  // For boss-debuffs.mjs, on the same worker.
+  const readDebuffs = async (gz, readOptions, { priority = 'background' } = {}) =>
+    (await analysisPool.run('debuffs', gz, readOptions, { priority })).debuffs;
 
   // `idle` resolves once background work (re-analysis) is done; for tests.
   // `flush` writes what is held for later (the Top logs rankings); see handleFlush in server.mjs.
@@ -2658,6 +2661,7 @@ export const createPullDesk = (options) => {
     activeWork,
     readFullLog,
     buildTimeline,
+    readDebuffs,
     idle: () => backgroundQueue,
     close: () => {
       stopPlanChanges?.();
