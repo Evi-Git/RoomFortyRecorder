@@ -8,13 +8,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import { loadEnvFile } from './env-file.mjs';
 import { detectReportSource, fetchReportText, specIdFromName } from './loot-sims.mjs';
 import { buildSimcInput } from './simc-input.mjs';
 import { isTwoHander, simcSlot, specOf } from './simc-items.mjs';
-import { runSimc, runStages, threadsFor } from './simc-runner.mjs';
+import { runSimc, runStages, SimRunError, threadsFor } from './simc-runner.mjs';
 
 // Measured on one PC: the short test sim took 5 s on one thread, and one
 // character with about 50 drops 560 s of one thread's time.
@@ -25,11 +25,34 @@ const TEST_INPUT = [
   'max_time=300', 'threads=1', 'process_priority=low', 'optimal_raid=1', 'report_details=0', '',
 ].join('\n');
 
+const TEST_LIMIT_MS = 2 * 60000;
+
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const WEAPONS = { 15: 'RANGED', 17: 'TWOHWEAPON', 26: 'RANGEDRIGHT' };
 const FURY = 72;
 
 class CheckError extends Error {}
+
+const SET_PATH = 'Set it to the full path of simc.exe in .env, then run this again.';
+const AGAIN = 'Download SimulationCraft again (docs/GuildCloudServer.md), then run this again.';
+const OTHER_REPORT = 'Try another Raidbots Droptimizer: its link, or its saved data.json.';
+const OLD_SIMC = "SimulationCraft knows none or too few of the report's items: it is older than the items. Update it, then run this again.";
+/** What to do when SimC itself fails, by SimRunError code. */
+const NEXT = {
+  'no-simc': 'Check in Windows Security that simc.exe is not blocked, then run this again.',
+  timeout: 'Set GUILD_CLOUD_SIMC_PATH to simc.exe, not SimulationCraft.exe (the window program), then run this again.',
+};
+
+/** Why it failed, ending in the one thing to do next. */
+const explain = (error, comparing) => {
+  if (error instanceof SimRunError && error.code === 'item') return OLD_SIMC;
+  const text = String(error.message).replace(/\.$/, '');
+  if (error instanceof SimRunError) {
+    const code = error.exitCode === null || error.exitCode === undefined ? '' : ` (exit code ${error.exitCode})`;
+    return `${text}${code}. ${NEXT[error.code] ?? AGAIN}`;
+  }
+  return `${text}. ${comparing ? OTHER_REPORT : AGAIN}`;
+};
 
 const plain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 // What a report says goes to the console without control characters.
@@ -39,6 +62,7 @@ const shown = (v, max = 40) => String(v).replace(/[\u0000-\u001f\u007f-\u009f]/g
 const readReport = async (arg, fetchImpl) => {
   let text;
   if (fs.existsSync(arg)) {
+    if (fs.statSync(arg).isDirectory()) throw new CheckError('That is a folder, not a data.json file');
     if (fs.statSync(arg).size > MAX_FILE_BYTES) throw new CheckError('That file is too large');
     text = fs.readFileSync(arg, 'utf8');
   } else {
@@ -178,6 +202,7 @@ const compare = async (report, run, threads, out) => {
     const diff = b.gain - a.gain;
     lines.push({ label, a, b, diff, within: Math.abs(diff) <= a.error + b.error });
   }
+  if (!lines.length) throw new SimRunError('item', OLD_SIMC);
   lines.sort((x, y) => y.a.gain - x.a.gain);
 
   out('');
@@ -193,9 +218,10 @@ const compare = async (report, run, threads, out) => {
   out(`Summary: ${lines.filter((l) => l.within).length} of ${lines.length} rows agree within both errors; the largest difference is ${percent(worst.diff)} on ${worst.label}.`);
 };
 
-const check = async (run, threads, cores, out, now) => {
+const check = async (run, threads, cores, out, now, limitMs) => {
+  out('Starting SimulationCraft, this takes a few seconds.');
   const started = now();
-  const json = await run(TEST_INPUT);
+  const json = await run(TEST_INPUT, limitMs);
   const seconds = json.sim.statistics?.elapsed_time_seconds ?? (now() - started) / 1000;
   const dbc = json.sim.options?.dbc;
   const game = dbc?.[dbc?.version_used]?.wow_version;
@@ -207,31 +233,60 @@ const check = async (run, threads, cores, out, now) => {
 };
 
 /** Returns the exit code. */
-export const main = async (args, { env = process.env, command = null, out = console.log, fetchImpl = fetch, now = Date.now, cores = os.availableParallelism() } = {}) => {
+export const main = async (
+  args,
+  { env = process.env, command = null, out = console.log, fetchImpl = fetch, now = Date.now, cores = os.availableParallelism(), testLimitMs = TEST_LIMIT_MS } = {},
+) => {
   const exe = String(env.GUILD_CLOUD_SIMC_PATH ?? '').trim();
   if (!exe) {
-    out('GUILD_CLOUD_SIMC_PATH is not set in .env: our own sims are off.');
+    out(`GUILD_CLOUD_SIMC_PATH is not set, so our own sims are off. ${SET_PATH}`);
     return 1;
   }
-  if (!fs.statSync(exe, { throwIfNoEntry: false })?.isFile()) {
-    out(`GUILD_CLOUD_SIMC_PATH is not a file: ${exe}`);
+  let found = null;
+  try {
+    found = fs.statSync(exe);
+  } catch {
+    // Said below.
+  }
+  if (found?.isDirectory()) {
+    out(`GUILD_CLOUD_SIMC_PATH is a folder: ${exe}. Pick simc.exe inside it, set that path in .env and run this again.`);
+    return 1;
+  }
+  if (!found?.isFile()) {
+    out(`GUILD_CLOUD_SIMC_PATH is not a file: ${exe}. ${SET_PATH}`);
     return 1;
   }
   const minutes = Number.parseFloat(env.GUILD_CLOUD_SIMC_TIMEOUT_MINUTES);
   const deadline = now() + (minutes > 0 ? minutes : 30) * 60000;
-  const run = (input) => runSimc({ command: command ?? [exe], input, timeoutMs: deadline - now() });
+  const run = (input, limitMs = Infinity) =>
+    runSimc({ command: command ?? [exe], input, timeoutMs: Math.min(deadline - now(), limitMs) });
   const threads = threadsFor(env, cores);
   try {
     if (args.length) await compare(await readReport(args[0], fetchImpl), run, threads, out);
-    else await check(run, threads, cores, out, now);
+    else await check(run, threads, cores, out, now, testLimitMs);
     return 0;
   } catch (error) {
-    out(error.message);
+    out(explain(error, args.length > 0));
     return 1;
   }
 };
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  loadEnvFile(path.dirname(fileURLToPath(import.meta.url)));
-  process.exitCode = await main(process.argv.slice(2));
+/** `main` with the server's .env, which the updater's advice leaves to administrators. */
+export const cli = async (args, dir, { load = loadEnvFile, ...options } = {}) => {
+  const env = options.env ?? process.env;
+  const out = options.out ?? console.log;
+  try {
+    load(dir, env);
+  } catch (error) {
+    const admin = error.code === 'EACCES' || error.code === 'EPERM';
+    out(`.env can't be read (${error.code}). ${admin ? 'Open the command prompt as administrator' : 'Check the file'} and run this again.`);
+    return 1;
+  }
+  return main(args, options);
+};
+
+// Real paths: node names the module by its own, also when started through a linked folder.
+const here = fileURLToPath(import.meta.url);
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(here)) {
+  process.exitCode = await cli(process.argv.slice(2), path.dirname(here));
 }

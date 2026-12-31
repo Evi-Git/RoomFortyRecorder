@@ -701,26 +701,35 @@ used for the gear only while SimC's path is set.
 
 1. Open the official download page,
    <https://www.simulationcraft.org/download.html>, and get the newest Windows
-   **archive** (not the installer). Don't take SimC from anywhere else.
+   **win64 archive** (not the installer). Don't take SimC from anywhere else.
 2. Unpack it (7-Zip, or "Extract all" on Windows 11) into a folder of its own,
-   one per version: `C:\RoomForty\simc\<version>\`. Keep it outside the server
-   folder.
-3. In the server's `.env`, point to `simc.exe` (the command-line program, not
-   the window `SimulationCraft.exe`):
+   one per version, for example `C:\RoomForty\simc\1210-01\`. Keep it outside
+   the server folder. The server runs it with full rights, so let only
+   administrators and SYSTEM change it; in an administrator PowerShell, once:
 
    ```
-   GUILD_CLOUD_SIMC_PATH=C:\RoomForty\simc\<version>\simc.exe
+   icacls "C:\RoomForty\simc" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX'
+   ```
+
+3. In that folder, Shift + right-click `simc.exe` (the command-line program,
+   not the window `SimulationCraft.exe`), choose "Copy as path" and paste it
+   into the server's `.env`. The quotes are fine:
+
+   ```
+   GUILD_CLOUD_SIMC_PATH=C:\RoomForty\simc\1210-01\simc.exe
    ```
 
 4. Restart the server.
-5. In the server folder, run the check:
+5. Open the command prompt **as administrator** (`.env` may be readable only to
+   administrators), go to the server folder and run the check:
 
    ```
    node simc-check.mjs
    ```
 
    It says whether SimC starts, its version and game version, how many threads a
-   sim uses, and about how long a whole raid takes for one character.
+   sim uses, and about how long a whole raid takes for one character. If it
+   gives no result, run `vc_redist.x64.exe` from the SimC folder once.
 
 To see how close we are to Raidbots, give it a Droptimizer report (its link, or
 a saved `data.json`):

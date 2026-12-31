@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { loadEnvFile } from './env-file.mjs';
-import { main } from './simc-check.mjs';
+import { cli, main } from './simc-check.mjs';
 import { fakeSimc } from './simc-test-data.mjs';
 
 const ID = 'MadeUpReport0001';
@@ -131,4 +133,65 @@ test('.env lines: quotes off, the environment wins', () => {
   const env = { B: 'kept' };
   loadEnvFile(dir, env);
   assert.deepEqual(env, { B: 'kept', A: 'C:\\simc\\simc.exe' });
+});
+
+test('every failure says one next step, with the exit code of a crash', async () => {
+  const w = world();
+  const ends = async (args, more, expected) => {
+    w.lines.length = 0;
+    assert.equal(await main(args, { ...w.options, ...more }), 1);
+    assert.match(w.lines.at(-1), expected);
+  };
+  await ends([], { env: {} }, /is not set.*Set it to the full path of simc\.exe/);
+  await ends([], { env: { GUILD_CLOUD_SIMC_PATH: '/no/simc' } }, /not a file.*Set it to the full path/);
+  await ends([], { env: { GUILD_CLOUD_SIMC_PATH: path.dirname(w.fake.path) } }, /is a folder.*Pick simc\.exe inside it/);
+  await ends([], { command: ['/no/simc'] }, /could not start.*Windows Security/);
+  w.fake.mode({ crash: true });
+  await ends([], {}, /Something broke \(exit code 1\)\. Download SimulationCraft again/);
+  await ends([os.tmpdir()], {}, /That is a folder.*Try another Raidbots Droptimizer/);
+  await ends([saved({})], {}, /no gear\. Try another/);
+});
+
+test('the short test says it is starting and gives up, naming the program to use', async () => {
+  const w = world();
+  w.fake.mode({ hang: true });
+  assert.equal(await main([], { ...w.options, testLimitMs: 300 }), 1);
+  assert.match(w.lines[0], /^Starting SimulationCraft/);
+  assert.match(w.lines.at(-1), /took too long\. .*simc\.exe, not SimulationCraft\.exe/);
+});
+
+test('a SimC that knows none of the items says to update it', async () => {
+  for (const rows of [2, 20]) {
+    const w = world();
+    const ids = Array.from({ length: rows }, (_, i) => 300 + i);
+    const data = report();
+    data.sim.profilesets.results = ids.map((id) => row(id, 'neck', 2000));
+    w.fake.mode({ unknown: ids });
+    assert.equal(await main([saved(data)], w.options), 1);
+    assert.match(w.lines.at(-1), /older than the items\. Update it/, `${rows} rows`);
+  }
+});
+
+test('a .env only administrators may read asks for an administrator prompt', async () => {
+  for (const code of ['EACCES', 'EPERM']) {
+    const lines = [];
+    const load = () => {
+      throw Object.assign(new Error('denied'), { code });
+    };
+    assert.equal(await cli([], '/x', { load, out: (l) => lines.push(l) }), 1);
+    assert.match(lines[0], /Open the command prompt as administrator and run this again/);
+  }
+});
+
+test('started through a linked folder it still runs', () => {
+  const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rf-link-')), 'server');
+  fs.symlinkSync(path.dirname(fileURLToPath(import.meta.url)), link, 'junction');
+  const env = { ...process.env, GUILD_CLOUD_SIMC_PATH: '/no/simc' };
+  let said = '';
+  try {
+    said = execFileSync(process.execPath, [path.join(link, 'simc-check.mjs')], { env, encoding: 'utf8' });
+  } catch (error) {
+    said = error.stdout;
+  }
+  assert.match(said, /not a file/);
 });
