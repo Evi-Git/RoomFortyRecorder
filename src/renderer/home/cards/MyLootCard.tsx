@@ -12,6 +12,7 @@ import { getLootTable, getSims } from '../../loot/api';
 import {
   CONTENT_LABEL,
   CONTENTS,
+  isOldSim,
   LootTable,
   SimRecord,
 } from '../../loot/model';
@@ -117,8 +118,9 @@ const MyLootCard = ({
         simsByCid: sims ?? {},
         table,
         nextDifficultyId: nextNight?.difficultyId ?? null,
+        isOld: (at) => isOldSim(settings.data, at, nowMs),
       }),
-    [me.cids, team.data, sims, table, nextNight],
+    [me.cids, team.data, sims, table, nextNight, settings.data, nowMs],
   );
 
   const trackedContents = CONTENTS.filter(
@@ -160,9 +162,11 @@ const MyLootCard = ({
             {trackedContents.map((c) => {
               const at = summary.simAges[c];
               const stale = at !== null && nowMs - at > 14 * DAY;
+              const old = at !== null && isOldSim(settings.data, at, nowMs);
               return (
                 <div
                   key={c}
+                  title={old ? 'From last season, sim again' : undefined}
                   className="flex items-center gap-1.5 rounded-lg border border-panel-line/80 bg-panel-deep px-2.5 py-1"
                 >
                   <span className="text-foreground">{CONTENT_LABEL[c]}</span>
@@ -170,12 +174,13 @@ const MyLootCard = ({
                     className={
                       at === null
                         ? 'font-mono num text-foreground'
-                        : stale
+                        : stale || old
                           ? 'font-mono num font-medium text-warning'
                           : 'font-mono num font-medium text-foreground-lighter'
                     }
                   >
                     {ageLabel(at, nowMs)}
+                    {old && ' · last season'}
                   </span>
                 </div>
               );

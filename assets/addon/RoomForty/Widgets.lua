@@ -124,6 +124,26 @@ function Widgets.PushDialog(frame, nameOverride)
   syncSpecialFrameTop()
 end
 
+-- A window brought to the front is the next one Escape closes. What it had opened
+-- is its child, comes to the front with it, and stays above it. So does an open
+-- menu, which is above every window.
+local function raiseDialog(frame)
+  local below, raised, menus = {}, {}, {}
+  for _, entry in ipairs(dialogStack) do
+    local up = entry.frame
+    while up and up ~= frame do
+      up = type(up.GetParent) == "function" and up:GetParent() or nil
+    end
+    local list = entry.frame._isMenu and menus or up and raised or below
+    list[#list + 1] = entry
+  end
+  if #raised == 0 then return end
+  for _, entry in ipairs(raised) do below[#below + 1] = entry end
+  for _, entry in ipairs(menus) do below[#below + 1] = entry end
+  dialogStack = below
+  syncSpecialFrameTop()
+end
+
 function Widgets.PopDialog(frame, deferRestore)
   if not frame then
     return
@@ -175,6 +195,7 @@ local function stackWhileOpen(frame, name)
     hooksecurefunc(frame, "Hide", function(self)
       if not self:IsShown() then Widgets.PopDialog(self, true) end
     end)
+    hooksecurefunc(frame, "Raise", raiseDialog)
   end
 end
 
@@ -1143,6 +1164,7 @@ function Widgets.CreateDropdown(parent, opts)
   RF.Theme.ApplyGlassFrame(menu, "bgShell", { hairlineKey = "accentCyan", specular = false })
   menu:Hide()
   menu._rows = {}
+  menu._isMenu = true
   btn.menu = menu
 
   menu:HookScript("OnShow", function(self)

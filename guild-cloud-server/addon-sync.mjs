@@ -426,7 +426,8 @@ export const createAddonSync = ({
       // sims[specId][content][targets][itemId] = [gain, pct]
       const sims = {};
       for (const rec of Object.values(isPlain(simsByCid?.[cid]) ? simsByCid[cid] : {})) {
-        if (!isPlain(rec) || !RAID_CONTENTS.includes(rec.content) || !Number.isInteger(rec.specId)) continue;
+        // An earlier season's sim says nothing about this season's drops.
+        if (!isPlain(rec) || rec.old || !RAID_CONTENTS.includes(rec.content) || !Number.isInteger(rec.specId)) continue;
         const gains = {};
         for (const [itemId, item] of entries(rec.items)) {
           if (isPlain(item) && Number.isFinite(item.gain) && Number.isFinite(item.pct)) gains[itemId] = [item.gain, item.pct];

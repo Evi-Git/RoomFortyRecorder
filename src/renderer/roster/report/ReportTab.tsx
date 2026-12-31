@@ -19,7 +19,8 @@ import { local, PREF } from '../../prefs';
 import { subscribeLive } from '../../liveEvents';
 import { allows, usePermissions } from '../../usePermissions';
 import { getSims } from '../../loot/api';
-import type { SimRecord } from '../../loot/model';
+import { isOldSim, SimRecord } from '../../loot/model';
+import { useLootSettings } from '../../loot/useLoot';
 import { useRosterContext } from '../context';
 import { DIFFICULTY_NAME, ROLES, ROLE_LABEL } from '../model';
 import type { Role } from '../model';
@@ -160,6 +161,7 @@ const ReportTab = () => {
 
   const permissions = usePermissions();
   const lootEdit = allows(permissions, 'lootEdit');
+  const lootSettings = useLootSettings(lootEdit);
   const [simsByCid, setSimsByCid] = React.useState<
     Record<string, Record<string, SimRecord>>
   >({});
@@ -222,6 +224,7 @@ const ReportTab = () => {
     },
     showSimAge: lootEdit,
     simAgeByCid,
+    isOldSim: (at) => isOldSim(lootSettings.data, at, now),
   };
 
   // Players with a character to show, for the member focus.

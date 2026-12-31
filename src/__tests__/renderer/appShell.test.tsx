@@ -89,11 +89,12 @@ describe('the app shell', () => {
     } as unknown as typeof ResizeObserver;
   });
 
+  // The first run compiles the whole app, which can take over 5 s on a busy PC.
   beforeEach(async () => {
     const App = require('../../renderer/App').default;
     render(<App />);
     await flush();
-  });
+  }, 30_000);
 
   afterEach(() => {
     cleanup();
