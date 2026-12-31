@@ -10,6 +10,7 @@
 import {
   dungeonEncounters,
   dungeonsByMapId,
+  instanceNamesByZoneId,
   instanceDifficulty,
   instanceEncountersById,
   specializationById,
@@ -210,7 +211,7 @@ const getEncounterMarkers = (
     let markerText = '';
 
     if (segment.encounterId !== undefined) {
-      markerText = dungeonEncounters[segment.encounterId];
+      markerText = dungeonEncounters[segment.encounterId] ?? 'Boss';
     }
 
     videoMarkers.push({
@@ -268,16 +269,17 @@ const getEncounterNameById = (encounterId: number): string => {
 };
 
 /**
- * Get the dungeon name if possible, else "Unknown Map".
+ * Get the dungeon name if possible, by its keystone or else by the place, else
+ * "Unknown Map".
  */
 const getDungeonName = (video: RendererVideo): string => {
-  const { mapID } = video;
+  const { mapID, zoneID } = video;
 
-  if (mapID === undefined) {
-    return 'Unknown Map';
-  }
-
-  return dungeonsByMapId[mapID] ?? 'Unknown Map';
+  return (
+    (mapID !== undefined && dungeonsByMapId[mapID]) ||
+    (zoneID !== undefined && instanceNamesByZoneId[zoneID]) ||
+    'Unknown Map'
+  );
 };
 
 const isMythicPlusUtil = (video: RendererVideo) => {
