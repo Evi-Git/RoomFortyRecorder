@@ -10,7 +10,9 @@ import type {
   LedgerRow,
   LootTable,
   SimPreview,
+  SimQueueAnswer,
   SimsAnswer,
+  SimStartAnswer,
 } from './model';
 
 export type { Answer };
@@ -53,6 +55,22 @@ export const importSim = (text: string, cid: string) =>
 
 export const deleteSim = (cid: string, key: string) =>
   call<{ deleted: boolean }>('delete', `/sims/${cid}/${key}`);
+
+// ---- Our own sims (simc-queue.mjs), lootEdit only -------------------------------------
+
+export const getSimQueue = () => call<SimQueueAnswer>('get', '/simc');
+
+/** Queue our own Mythic sims; `replace` sims over pasted ones. */
+export const startSims = (cids: string[] | 'raid', replace: boolean) =>
+  call<SimStartAnswer>('post', '/simc', {
+    cids,
+    content: 'raid-myth',
+    ...(replace ? { replace: true } : {}),
+  });
+
+/** Take a sim out of the queue, or stop it. */
+export const cancelSim = (job: string) =>
+  call<{ deleted: boolean }>('delete', `/simc/${job}`);
 
 // ---- Ledger (loot-ledger.mjs) --------------------------------------------------------
 

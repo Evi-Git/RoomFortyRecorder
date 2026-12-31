@@ -364,7 +364,7 @@ export const SUMMARY: (c: ColumnContext) => Column[] = (c) => [
         {
           key: 'simAge',
           label: 'Sim age',
-          title: 'Age of the newest Droptimizer or QE Live sim',
+          title: 'Age of the newest sim',
           name: 'sim age',
           align: 'center' as const,
           sort: (r: ReportRow) => c.simAgeByCid?.get(r.cid) ?? null,

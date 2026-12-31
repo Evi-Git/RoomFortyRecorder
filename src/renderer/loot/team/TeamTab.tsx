@@ -6,6 +6,7 @@
 //   - Boss x Raider (N11): compact reclear matrix of un-obtained BiS/Major + best sim %
 import React from 'react';
 import { Check } from 'lucide-react';
+import { Button } from '../../components/Button/Button';
 import { Segmented } from '../../components/Segmented/Segmented';
 import {
   EmptyState,
@@ -18,6 +19,8 @@ import { getWoWClassColor } from '../../rendererutils';
 import { isClassToken, specLabel } from '../../roster/classData';
 import { getLootOverview } from '../api';
 import { useLootContext } from '../context';
+import SimPanel from '../sims/SimPanel';
+import { useSimRuns } from '../sims/useSimRuns';
 import {
   CONTENT_LABEL,
   CONTENTS,
@@ -62,7 +65,12 @@ const shortBoss = (name: string): string =>
   name.replace(/^(The|Lady|Lord|King|Queen)\s+/i, '');
 
 const TeamTab = () => {
-  const { settings } = useLootContext();
+  const { settings, team, me } = useLootContext();
+  const runs = useSimRuns(me.lootEdit);
+  const jobOf = (cid: string) =>
+    runs.queue?.running?.cid === cid
+      ? runs.queue.running
+      : runs.queue?.queue.find((j) => j.cid === cid);
   const [nowMs, setNowMs] = React.useState(() => Date.now());
   const [view, setView] = React.useState<TeamView>('boss');
   const [content, setContent] = React.useState<RaidContent>('raid-myth');
@@ -269,6 +277,8 @@ const TeamTab = () => {
         )}
       </div>
 
+      <SimPanel runs={runs} team={team.data} />
+
       {state.status === 'loading' && !state.data && (
         <LoadingState label="Loading Team loot overview…" shape="table" />
       )}
@@ -395,11 +405,15 @@ const TeamTab = () => {
                 ))}
                 <th className="px-3 py-2 text-center font-medium">Ranked</th>
                 <th className="px-3 py-2 font-medium">Loot this season</th>
+                {runs.queue && (
+                  <th className="px-3 py-2 font-medium">Our sim</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-panel-line">
               {filteredPlayers.map(({ playerName, char }) => {
                 const color = colorForClass(char.class);
+                const job = jobOf(char.cid);
                 return (
                   <tr key={char.cid} className="hover:bg-panel-raised">
                     <td className="whitespace-nowrap px-3 py-2 font-medium">
@@ -470,6 +484,34 @@ const TeamTab = () => {
                         )}
                       </div>
                     </td>
+                    {runs.queue && (
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {job ? (
+                          <span className="inline-flex items-center gap-1.5 text-foreground">
+                            {job === runs.queue.running ? 'Simming' : 'Waiting'}
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              aria-label={`Cancel the sim for ${char.name}`}
+                              disabled={runs.busy}
+                              onClick={() => runs.cancel([job.id])}
+                            >
+                              Cancel
+                            </Button>
+                          </span>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            aria-label={`Sim ${char.name}`}
+                            disabled={runs.busy}
+                            onClick={() => runs.sim([char.cid], [char])}
+                          >
+                            Sim
+                          </Button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
