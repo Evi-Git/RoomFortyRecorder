@@ -16,7 +16,7 @@ export type SimAsk = {
   /** 'raid', or one character. */
   cids: string[] | 'raid';
   /** Who that is, as asked. */
-  all: string[];
+  chars: { cid: string; spec: number }[];
   pasted: SimRecord[];
   /** When it was asked, for the sims' ages. */
   at: number;
@@ -56,16 +56,36 @@ export const useSimRuns = (enabled: boolean, active: boolean) => {
   const keep = (asked: SimAsk) => send([{ cids: asked.cids, replace: false }]);
 
   /**
-   * Only what the question listed is replaced: a sim pasted since then, for
-   * someone else, stays.
+   * Only what the question listed, as it listed it, is replaced: a sim pasted
+   * since then stays.
    */
-  const replace = (asked: SimAsk) => {
-    const listed = asked.pasted.map((s) => s.cid);
-    const rest = asked.all.filter((cid) => !listed.includes(cid));
-    return send([
-      { cids: listed, replace: true },
-      ...(rest.length ? [{ cids: rest, replace: false }] : []),
-    ]);
+  const replace = async (asked: SimAsk) => {
+    setAsk(null);
+    setBusy(true);
+    const r = await getSims();
+    if (!r.ok) {
+      setBusy(false);
+      setError(r.error);
+      return;
+    }
+    const now = pastedSims(r.data.sims ?? {}, asked.chars);
+    const listed = asked.pasted
+      .filter((s) =>
+        now.some(
+          (n) =>
+            n.cid === s.cid && n.key === s.key && n.importedAt === s.importedAt,
+        ),
+      )
+      .map((s) => s.cid);
+    const rest = asked.chars
+      .map((c) => c.cid)
+      .filter((cid) => !listed.includes(cid));
+    await send(
+      [
+        { cids: listed, replace: true },
+        { cids: rest, replace: false },
+      ].filter((part) => part.cids.length),
+    );
   };
 
   /** Ask first when a pasted sim would be replaced. */
@@ -81,8 +101,7 @@ export const useSimRuns = (enabled: boolean, active: boolean) => {
       return;
     }
     const pasted = pastedSims(r.data.sims ?? {}, chars);
-    const all = chars.map((c) => c.cid);
-    if (pasted.length) setAsk({ cids, all, pasted, at: Date.now() });
+    if (pasted.length) setAsk({ cids, chars, pasted, at: Date.now() });
     else await send([{ cids, replace: false }]);
   };
 

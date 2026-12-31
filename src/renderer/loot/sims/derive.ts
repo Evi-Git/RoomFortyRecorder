@@ -73,15 +73,11 @@ export const queueLine = (
   return parts.length ? parts.join(' · ') : null;
 };
 
-/**
- * The server's reason, with when sims go on. A server that names the `kind`
- * of block gets the time for raid nights only.
- */
+/** The server's reason; a time for raid nights only. */
 export const blockedLine = (blocked: SimQueue['blocked']) => {
   if (!blocked) return null;
-  const timed = blocked.until !== null && (blocked.kind ?? 'raid') === 'raid';
-  return timed
-    ? `${blocked.why} (from ${timeOfDay(blocked.until as number)})`
+  return blocked.kind === 'raid' && blocked.until !== null
+    ? `${blocked.why} (from ${timeOfDay(blocked.until)})`
     : blocked.why;
 };
 

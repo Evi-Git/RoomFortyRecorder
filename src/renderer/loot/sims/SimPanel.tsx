@@ -35,7 +35,8 @@ const SimPanel = ({ runs, team }: Props) => {
   }
   const nameOf = (cid: string) => team.chars?.[cid]?.name ?? 'Unknown';
   const line = queueLine(queue, nameOf);
-  const blocked = blockedLine(queue.blocked);
+  const waiting = Boolean(queue.running) || queue.queue.length > 0;
+  const blocked = waiting ? blockedLine(queue.blocked) : null;
   const skipped = notSimmed(
     [
       ...queue.failed,
@@ -66,7 +67,7 @@ const SimPanel = ({ runs, team }: Props) => {
           {line}
         </span>
         {blocked && <span className="text-warning">{blocked}</span>}
-        {(queue.running || queue.queue.length > 0) && (
+        {waiting && (
           <Button
             variant="ghost"
             size="xs"

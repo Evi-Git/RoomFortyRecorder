@@ -441,8 +441,8 @@ export type SimQueueAnswer =
       blocked: {
         why: string;
         until: number | null;
-        /** Not sent yet: what blocks ('raid', 'pull'...). */
-        kind?: string;
+        /** 'raid', 'pull', 'restart', 'busy' or 'calendar'. */
+        kind: string;
       } | null;
       failed: {
         id: string;

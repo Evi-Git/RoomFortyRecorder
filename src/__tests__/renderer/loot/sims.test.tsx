@@ -7,6 +7,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   within,
 } from '@testing-library/react';
 import {
@@ -127,6 +128,7 @@ import LootPage from '../../../renderer/loot/LootPage';
 import { local, PREF } from '../../../renderer/prefs';
 import { refreshPermissions } from '../../../renderer/usePermissions';
 import { TabContext } from '../../../renderer/tabs/tabs';
+import { useSimQueue } from '../../../renderer/loot/sims/useSimQueue';
 import { LOOT_PATH } from '../../../main/lootPath';
 
 const CID = 'haaaaaa1';
@@ -366,6 +368,41 @@ describe('Team tab', () => {
     ]);
   });
 
+  test('a listed sim that changed since the question is kept', async () => {
+    const at = (cid: string, importedAt: number) => ({
+      'raid-myth.63.st': record({ cid, importedAt }),
+    });
+    sims = { [CID]: at(CID, 1), [OTHER]: at(OTHER, 1) };
+    const view = await open('team');
+    await click(view.getByText('Sim the raid'));
+    sims = { [CID]: at(CID, 2), [OTHER]: at(OTHER, 1) };
+    await click(view.getByText('Replace'));
+    expect(posted()).toEqual([
+      `post /simc {"cids":["${OTHER}"],"content":"raid-myth","replace":true}`,
+      `post /simc {"cids":["${CID}"],"content":"raid-myth"}`,
+    ]);
+  });
+
+  test('no block line while nothing waits or runs', async () => {
+    simc = {
+      ...idle,
+      blocked: { kind: 'calendar', why: 'No calendar.', until: null },
+    };
+    const view = await open('team');
+    expect(view.getByText('Sim the raid')).toBeTruthy();
+    expect(view.container.textContent).not.toContain('No calendar.');
+  });
+
+  test('the queue hook answers nothing once it is switched off', async () => {
+    const view = renderHook(({ on }) => useSimQueue(on, true), {
+      initialProps: { on: true },
+    });
+    await settle();
+    expect(view.result.current.answer).toEqual(idle);
+    view.rerender({ on: false });
+    expect(view.result.current.answer).toBeNull();
+  });
+
   test('Cancel all cancels what runs after the waiting ones are gone', async () => {
     simc = { ...idle, running: { ...job('jrunning1', CID), stage: 1 } };
     const view = await open('team');
@@ -545,7 +582,7 @@ describe('Team tab', () => {
     simc = {
       ...idle,
       queue: [job('jwaiting1', CID)],
-      blocked: { why: 'Sims wait until raid is over', until },
+      blocked: { kind: 'raid', why: 'Sims wait until raid is over', until },
     };
     act(() => live('lootSimQueue', { cid: CID }));
     await settle();
@@ -554,6 +591,7 @@ describe('Team tab', () => {
     );
     simc = {
       ...idle,
+      queue: [job('jwaiting1', CID)],
       blocked: {
         why: 'A pull is running (Fixture Boss)',
         until,
@@ -569,7 +607,7 @@ describe('Team tab', () => {
     simc = {
       ...idle,
       queue: [job('jwaiting1', CID)],
-      blocked: { why: 'Sims wait until raid is over', until },
+      blocked: { kind: 'raid', why: 'Sims wait until raid is over', until },
     };
     act(() => live('lootSimQueue', { cid: CID }));
     await settle();
