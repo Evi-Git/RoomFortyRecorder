@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCharacterProfiles, realmSlug, parseEquipment, parseRaiderio, vaultOf, gearFromLog, missingOf } from './character-profiles.mjs';
+import { createCharacterProfiles, realmSlug, parseEquipment, parseRaiderio, vaultOf, gearFromLog, missingOf, parseSimCharacter } from './character-profiles.mjs';
 import { rawPrep } from './consumables.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rf-prof-'));
@@ -804,5 +804,106 @@ test('key counts from before the Tuesday reset do not count for this week', asyn
   assert.deepEqual(evi.mplus.weekBest, []);
   assert.equal(evi.vault.dungeons, 0);
   assert.equal(evi.mplus.rating, 2000);
+  await p.close();
+});
+
+test('parseSimCharacter keeps what the report drops', () => {
+  const sim = parseSimCharacter(
+    { level: 90, race: { name: "Mag'har Orc" }, character_class: { name: 'Paladin' }, active_spec: { id: 66 } },
+    {
+      equipped_items: [
+        ITEM('HEAD', {
+          bonus_list: [1, 2],
+          enchantments: [{ enchantment_id: 9, enchantment_slot: { id: 6, type: 'BONUS_SOCKETS' } }, { enchantment_id: 3, enchantment_slot: { id: 0, type: 'PERMANENT' } }],
+          sockets: [{ item: { id: 4 }, bonus_list: [8] }, {}],
+          modified_crafting_stat: [{ id: 32 }, { id: 36 }],
+          stats: [{ type: { type: 'STRENGTH' }, value: 100 }, { type: { type: 'INTELLECT' }, value: 100, is_negated: true }, { type: { type: 'CRIT_RATING' }, value: 50 }],
+        }),
+      ],
+    },
+    {
+      specializations: [
+        { specialization: { id: 70 }, loadouts: [{ is_active: true, talent_loadout_code: 'OTHERSPEC' }] },
+        { specialization: { id: 66 }, loadouts: [{ is_active: false, talent_loadout_code: 'OLD' }, { is_active: true, talent_loadout_code: 'CODE' }] },
+      ],
+    },
+  );
+  assert.deepEqual(sim, {
+    class: 'PALADIN',
+    specId: 66,
+    race: 'maghar_orc',
+    level: 90,
+    talents: 'CODE',
+    gear: [{
+      slot: 'HEAD', itemId: 100, ilvl: 700, inv: 'X', bonusIds: [1, 2], enchantId: 3, gemIds: [4], gemBonusIds: [[8]],
+      craftedStats: [32, 36], dropLevel: null, stats: { str: 100, crit: 50 },
+    }],
+  });
+  assert.equal(parseSimCharacter(null, null, null).talents, null);
+});
+
+test('sim gear and talents are asked for and saved only with SimC set up', async () => {
+  const stored = (storage) => Object.values(JSON.parse(fs.readFileSync(path.join(storage, 'roster', 'profiles.json'), 'utf8')).chars)[0].armory.data;
+  for (const [env, simsOn] of [[KEYS, false], [{ ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, true]]) {
+    const net = fakeNet();
+    const storage = tmp();
+    const { p } = make(net, { env, storage });
+    const list = chars('Evi');
+    await p.refreshNow(list);
+    assert.equal(net.log.some((l) => l.endsWith('/specializations')), simsOn);
+    assert.equal(Boolean(stored(storage).sim), simsOn);
+    // The report stays as it was.
+    assert.equal('sim' in (await p.report(list)).characters[0], false);
+    await p.close();
+  }
+});
+
+test('a failed talent answer keeps the last talents of the same spec', async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let answer = () => reply({ specializations: [{ specialization: { id: 65 }, loadouts: [{ is_active: true, talent_loadout_code: 'CODE' }] }] });
+  const fetchImpl = async (url) => (String(url).includes('/specializations') ? answer() : net.fetchImpl(url));
+  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => (time += 3600000) });
+  let time = Date.now();
+  const list = chars('Evi');
+  const talents = async () => {
+    await p.refreshNow(list);
+    return Object.values(JSON.parse(fs.readFileSync(path.join(storage, 'roster', 'profiles.json'), 'utf8')).chars)[0].armory.data.sim.talents;
+  };
+  assert.equal(await talents(), 'CODE');
+  answer = () => reply({}, 500);
+  assert.equal(await talents(), 'CODE');
+  // Blizzard saying there are none is an answer.
+  answer = () => reply({}, 404);
+  assert.equal(await talents(), null);
+  await p.close();
+});
+
+test("a failed talent answer doesn't keep another spec's talents", async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let specId = 65;
+  let down = false;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('/specializations')) {
+      return down ? reply({}, 500) : reply({ specializations: [{ specialization: { id: 65 }, loadouts: [{ is_active: true, talent_loadout_code: 'CODE' }] }] });
+    }
+    const res = await net.fetchImpl(url);
+    const body = await res.json();
+    if (body.active_spec) body.active_spec.id = specId;
+    return reply(body, res.status);
+  };
+  let time = Date.now();
+  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => (time += 3600000) });
+  const list = chars('Evi');
+  const sim = async () => {
+    await p.refreshNow(list);
+    return Object.values(JSON.parse(fs.readFileSync(path.join(storage, 'roster', 'profiles.json'), 'utf8')).chars)[0].armory.data.sim;
+  };
+  assert.equal((await sim()).talents, 'CODE');
+  specId = 66;
+  down = true;
+  const after = await sim();
+  assert.deepEqual([after.specId, after.talents], [66, null]);
   await p.close();
 });
