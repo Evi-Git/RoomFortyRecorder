@@ -896,7 +896,7 @@ export const createTopLogs = ({
     if (status.running || !enabled || !wcl.configured) return;
     const list = await bosses();
     if (!list.length) {
-      log('No raid bosses yet (set GUILD_CLOUD_RAID_ZONE); skipping.');
+      log('No raid bosses from Warcraft Logs yet; skipping.');
       return;
     }
     status.running = true;

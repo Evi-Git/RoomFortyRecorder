@@ -9,7 +9,6 @@ _G.RoomForty = RF
 
 RF.ADDON_NAME = ADDON_NAME or "RoomForty"
 RF.VERSION = "0.2.13"
-RF.INTERFACE = 120107
 RF.SCHEMA_VERSION = 1
 RF.IsWoW = (type(CreateFrame) == "function")
 
