@@ -1,3 +1,4 @@
+import type ChallengeModeDungeon from '../../activitys/ChallengeModeDungeon';
 import LogHandler from '../../parsing/LogHandler';
 import RetailLogHandler from '../../parsing/RetailLogHandler';
 import { VideoCategory } from '../../types/VideoCategory';
@@ -168,5 +169,17 @@ describe('recording test', () => {
     );
     await seconds(60);
     expect(LogHandler.activity?.category).toBe(VideoCategory.MythicPlus);
+  });
+
+  test("a key in a dungeon we don't know yet is recorded, without chests", async () => {
+    handler.combatLogWatcher.handleLogLine(
+      `${stamp()}  CHALLENGE_MODE_START,"Thraegar's Stand",3062,99999,22,[10,11,124]`,
+    );
+    await seconds(1);
+    const key = LogHandler.activity as ChallengeModeDungeon;
+    expect(key?.category).toBe(VideoCategory.MythicPlus);
+    expect(key.dungeonName).toBe("Thraegar's Stand");
+    key.CMDuration = 1500;
+    expect(key.upgradeLevel).toBeUndefined();
   });
 });

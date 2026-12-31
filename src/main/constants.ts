@@ -345,6 +345,11 @@ const dungeonsByZoneId: NumberKeyToStringValueMapType = {
   2993: 'Altar of Fangs',
   1877: 'Temple of Sethraliss',
   1762: "Kings' Rest",
+
+  // Midnight S3.
+  // Taken from https://github.com/BigWigsMods/BigWigs/blob/master/Loader.lua.
+  725: 'The Stonecore',
+  3062: "Thraegar's Stand",
 };
 
 /**
@@ -437,6 +442,10 @@ const dungeonsByMapId: NumberKeyToStringValueMapType = {
   588: 'Altar of Fangs',
   250: 'Temple of Sethraliss',
   249: "Kings' Rest",
+
+  // Midnight Season 3. Thraegar's Stand has no public ID yet: its keys are
+  // recorded all the same, without the number of chests.
+  541: 'The Stonecore',
 };
 
 /**
@@ -455,7 +464,7 @@ const dungeonTimersByMapId: { [id: number]: number[] } = {
   378: [32 * 60, 32 * 60 * 0.8, 32 * 60 * 0.6], // Halls of Atonement
   375: [30 * 60, 24 * 60, 18 * 60], // Mists of Tirna Scithe
   379: [38 * 60, 30 * 60 + 24, 22 * 60 + 38],
-  380: [41 * 60, 32 * 60 + 48, 24 * 60 + 36],
+  380: [33 * 60, 26 * 60 + 24, 19 * 60 + 48],
   381: [39 * 60, 31 * 60 + 12, 23 * 60 + 24],
   376: [32 * 60 + 30, 26 * 60 + 18, 20 * 60 + 6], // The Necrotic Wake
   382: [34 * 60, 27 * 60 + 12, 20 * 60 + 24], // Theater of Pain
@@ -465,7 +474,7 @@ const dungeonTimersByMapId: { [id: number]: number[] } = {
   370: [32 * 60, 25 * 60 + 36, 19 * 60 + 12], // Operation: Mechagon - Workshop
   391: [35 * 60, 35 * 60 * 0.8, 35 * 60 * 0.6], // Tazavesh: Streets of Wonder
   392: [30 * 60, 24 * 60, 18 * 60], // Tazavesh: So'leah's Gambit
-  169: [30 * 60, 24 * 60, 18 * 60],
+  169: [32 * 60, 25 * 60 + 36, 19 * 60 + 12],
   166: [30 * 60, 24 * 60, 18 * 60],
 
   // Dragonflight S1
@@ -479,10 +488,10 @@ const dungeonTimersByMapId: { [id: number]: number[] } = {
   // Dragonflight S2
   405: [35 * 60, 28 * 60, 21 * 60],
   406: [35 * 60, 28 * 60, 21 * 60],
-  403: [35 * 60, 28 * 60, 21 * 60],
+  403: [33 * 60, 26 * 60 + 24, 19 * 60 + 48],
   404: [33 * 60, 26 * 60 + 24, 19 * 60 + 48],
   245: [30 * 60, 24 * 60, 18 * 60],
-  251: [30 * 60, 24 * 60, 18 * 60],
+  251: [31 * 60, 24 * 60 + 48, 18 * 60 + 36],
   206: [33 * 60, 26 * 60 + 24, 19 * 60 + 48],
   438: [30 * 60, 24 * 60, 18 * 60],
 
@@ -542,6 +551,11 @@ const dungeonTimersByMapId: { [id: number]: number[] } = {
   588: [30 * 60, 30 * 60 * 0.8, 30 * 60 * 0.6], // Altar of Fangs
   250: [32 * 60, 32 * 60 * 0.8, 32 * 60 * 0.6], // Temple of Sethraliss
   249: [33 * 60, 33 * 60 * 0.8, 33 * 60 * 0.6], // Kings' Rest
+
+  // Midnight S3
+  // Test realm values, build 12.2.0.71509: check them when the season starts.
+  // The older dungeons of this season (169, 251, 380, 403, 558, 560) are above.
+  541: [33 * 60, 26 * 60 + 24, 19 * 60 + 48], // The Stonecore
 };
 
 // Useful database for grabbing this stuff:

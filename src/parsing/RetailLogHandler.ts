@@ -119,9 +119,9 @@ export default class RetailLogHandler extends LogHandler {
       mapID,
     );
 
+    // A new season's dungeon is recorded too, only without its timers.
     if (unknownMap) {
-      console.error('[RetailLogHandler] Unknown map', mapID);
-      return;
+      console.warn('[RetailLogHandler] Unknown map', mapID);
     }
 
     const unknownTimer = !Object.prototype.hasOwnProperty.call(
@@ -130,8 +130,7 @@ export default class RetailLogHandler extends LogHandler {
     );
 
     if (unknownTimer) {
-      console.error('[RetailLogHandler] Unknown timer', mapID);
-      return;
+      console.warn('[RetailLogHandler] Unknown timer', mapID);
     }
 
     const startTime = line.date();
