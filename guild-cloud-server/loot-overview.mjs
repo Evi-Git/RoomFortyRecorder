@@ -121,9 +121,13 @@ export const createLootOverview = (context) => {
             const gotObj = isPlain(wChar?.got) ? wChar.got : {};
             const wantObj = isPlain(wChar?.want) ? wChar.want : {};
             // Left over from before this season (the app's rule, mine/derive.ts oldWishIds).
-            const sims = Object.values(simsByCid[c.cid] ?? {}).filter((sim) => !sim?.old);
+            const allSims = Object.values(simsByCid[c.cid] ?? {});
+            const sims = allSims.filter((sim) => !sim?.old);
+            // Any sim placing it in one of this season's raids keeps it current (tier pieces).
+            const inRaids = (id) =>
+              allSims.some((sim) => (tableData?.raids ?? []).some((r) => r.id === own(sim?.items, id)?.instanceId));
             const isOld = (id) => {
-              if (!season || !inTable || inTable.has(id) || sims.some((sim) => own(sim.items, id))) return false;
+              if (!season || !inTable || inTable.has(id) || sims.some((sim) => own(sim.items, id)) || inRaids(id)) return false;
               const times = [own(itemsObj, id)?.at, own(gotObj, id)].filter(Number.isFinite);
               return times.length > 0 && Math.max(...times) < season.startAt;
             };

@@ -285,6 +285,8 @@ const MyWishlistTab = () => {
           tableIds,
           Object.values(currentSims),
           season.startAt,
+          Object.values(charSims ?? {}),
+          table.table?.raids.map((raid) => raid.id) ?? [],
         )
       : [];
   // Old entries are part of the 80 that a refused rank ran into.
@@ -343,17 +345,21 @@ const MyWishlistTab = () => {
     ],
   );
 
-  const handleNote = (itemId: number, note: string) => {
-    if (!activeCid || !wishlistReady) return;
-    const prev = wishChar.items[String(itemId)];
-    if (!prev) return;
-    send(
-      rankItem(wishlist.data, activeCid, itemId, {
-        ...prev,
-        note,
-      }),
-    );
-  };
+  const handleNote = React.useCallback(
+    (itemId: number, note: string) => {
+      if (!activeCid || !wishlistReady) return;
+      const prev = wishChar.items[String(itemId)];
+      if (!prev) return;
+      send(
+        rankItem(wishlist.data, activeCid, itemId, {
+          ...prev,
+          note,
+          at: Date.now(),
+        }),
+      );
+    },
+    [activeCid, wishChar.items, wishlist, send, wishlistReady],
+  );
 
   const handleToggleGot = React.useCallback(
     (itemId: number) => {

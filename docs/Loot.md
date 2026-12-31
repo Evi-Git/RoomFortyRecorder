@@ -63,7 +63,7 @@ off-spec piece.
 ```
 
 - `rank` 1-5: Best in Slot, Major Upgrade, Sidegrade, Catalyst Only, Do not want.
-- `note` ≤ 120 characters; `spec` optional; `at` when ranked.
+- `note` ≤ 120 characters; `spec` optional; `at` when ranked or the note last changed.
 - Limits: 8 characters, 80 items, 80 `got`, 40 `want` per character.
 - A set under `chars/<cid>` needs that character on this card; `del` is always
   allowed. Add the character (`chars/<cid>` = empty sections) before its
@@ -136,8 +136,8 @@ swapTag?, ilvl, track?, gain, pct, meanError?, levels?, catalyst?`.
 
 - **Old ranks:** a ranked or crossed-off item is old when a current season is
   configured, its time (the later of `items[id].at` and `got[id]`) is before
-  that season's `startAt`, and it is in neither the loot table nor a current
-  sim. My wishlist lists them under "Not in this season", with "Clear old
+  that season's `startAt`, it is in neither the loot table nor a current sim,
+  and no sim gives it an `instanceId` of one of the table's raids. My wishlist lists them under "Not in this season", with "Clear old
   ranks"; not while the table or sims aren't loaded, or the table failed, is
   `pending > 0` or misses a raid. `rankedCount` and `gotCount` in the overview
   leave them out (nothing while the table isn't complete).

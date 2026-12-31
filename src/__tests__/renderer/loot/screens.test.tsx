@@ -654,6 +654,44 @@ describe('a new raid season', () => {
     }
   });
 
+  test('a tier piece of the new raid simmed before the start is not old', async () => {
+    // Ranked 3 days before the season began, from a sim that is now old.
+    const doc = wishDoc([777, 778]);
+    const chars = (
+      doc.data as {
+        chars: Record<string, Record<string, Record<string, { at: number }>>>;
+      }
+    ).chars[CID];
+    const at = seasons.smid3.startAt - 3 * DAY;
+    chars.items['777'] = { ...wishItem, at };
+    chars.items['778'] = { ...wishItem, at };
+    server.docs['wishlist/p1'] = doc;
+    mine = sims(
+      sim('raid-myth', 13, {
+        '777': { ...simItem(1), instanceId: 1 }, // the new raid
+        '778': { ...simItem(1), instanceId: 99 }, // last season's
+      }),
+    );
+    const view = await open('mine');
+    expect(group(view)?.textContent).toContain('Item #778');
+    expect(group(view)?.textContent).not.toContain('Item #777');
+  });
+
+  test('editing a note counts as touching the rank', async () => {
+    server.docs['wishlist/p1'] = wishDoc([900]);
+    const view = await open('mine');
+    fireEvent.click(view.getByText('+ Add note'));
+    const box = view.container.querySelector(
+      'input[maxlength="120"]',
+    ) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: 'still want' } });
+    fireEvent.blur(box);
+    await settle();
+    const [op] = sentOps() as { value: { note: string; at: number } }[];
+    expect(op.value.note).toBe('still want');
+    expect(op.value.at).toBeGreaterThanOrEqual(now);
+  });
+
   test('with no season configured nothing is old', async () => {
     server.docs['wishlist/p1'] = wishDoc([501]);
     server.docs['loot/settings'] = {

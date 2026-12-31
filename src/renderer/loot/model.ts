@@ -200,7 +200,7 @@ export type WishItem = {
   note: string;
   /** An off-spec tag (spec id); none = the character's main spec. */
   spec?: number;
-  /** When it was ranked (epoch ms). */
+  /** When it was ranked or its note last changed (epoch ms). */
   at: number;
 };
 
