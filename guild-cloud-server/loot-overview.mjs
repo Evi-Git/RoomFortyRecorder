@@ -42,6 +42,14 @@ const pickRaidSim = (charSims, content, specId) => {
   return isPlain(exact) ? exact : null;
 };
 
+/** Every item of the loot table, or null while it isn't complete (then nothing is left out). */
+const tableItemIds = (table) => {
+  const raids = table?.raids ?? [];
+  if (table?.pending !== 0 || raids.some((r) => r.missing)) return null;
+  const ids = new Set(raids.flatMap((r) => (r.bosses ?? []).flatMap((b) => (b.items ?? []).map((it) => String(it.id)))));
+  return ids.size ? ids : null;
+};
+
 export const createLootOverview = (context) => {
   const now = context.now ?? Date.now;
 
@@ -70,6 +78,7 @@ export const createLootOverview = (context) => {
     ]);
 
     const wishByPid = new Map(wishDocs);
+    const inTable = tableItemIds(tableData);
 
     // Index ledger counts per character for the current season.
     const ledgerByCid = new Map(); // cid -> { lootCount, lootByKind, bonusCount, personalCount }
@@ -111,6 +120,17 @@ export const createLootOverview = (context) => {
             const itemsObj = isPlain(wChar?.items) ? wChar.items : {};
             const gotObj = isPlain(wChar?.got) ? wChar.got : {};
             const wantObj = isPlain(wChar?.want) ? wChar.want : {};
+            // Left over from before this season (the app's rule, mine/derive.ts oldWishIds).
+            const allSims = Object.values(simsByCid[c.cid] ?? {});
+            const sims = allSims.filter((sim) => !sim?.old);
+            // Any sim placing it in one of this season's raids keeps it current (tier pieces).
+            const inRaids = (id) =>
+              allSims.some((sim) => (tableData?.raids ?? []).some((r) => r.id === own(sim?.items, id)?.instanceId));
+            const isOld = (id) => {
+              if (!season || !inTable || inTable.has(id) || sims.some((sim) => own(sim.items, id)) || inRaids(id)) return false;
+              const times = [own(itemsObj, id)?.at, own(gotObj, id)].filter(Number.isFinite);
+              return times.length > 0 && Math.max(...times) < season.startAt;
+            };
             const led = ledgerByCid.get(c.cid) ?? {
               lootCount: 0,
               lootByKind: {},
@@ -125,8 +145,8 @@ export const createLootOverview = (context) => {
               spec: Number(c.spec || 0),
               status: String(c.status || 'main'),
               simAge: simAgesFor(simsByCid[c.cid]),
-              rankedCount: Object.keys(itemsObj).length,
-              gotCount: Object.keys(gotObj).length,
+              rankedCount: Object.keys(itemsObj).filter((id) => !isOld(id)).length,
+              gotCount: Object.keys(gotObj).filter((id) => !isOld(id)).length,
               lootCount: led.lootCount,
               lootByKind: led.lootByKind,
               bonusCount: led.bonusCount,
@@ -154,7 +174,8 @@ export const createLootOverview = (context) => {
         const wChar = own(wishData?.chars, ch.cid);
         const itemsObj = isPlain(wChar?.items) ? wChar.items : {};
         const gotObj = isPlain(wChar?.got) ? wChar.got : {};
-        const charSims = simsByCid[ch.cid];
+        // Gains come from this season's sims only; `simAge` shows the old ones too.
+        const charSims = Object.fromEntries(Object.entries(simsByCid[ch.cid] ?? {}).filter(([, sim]) => !sim?.old));
         const raidSims = {};
         for (const content of RAID_CONTENTS) {
           raidSims[content] = pickRaidSim(charSims, content, ch.spec);

@@ -5416,6 +5416,7 @@ export async function openLoot(t, tab = 'mine') {
 scenes.push(
   {
     name: 'loot-shell',
+    init: OWNER_AS_ODONKEY,
     shows: 'Loot page shell (foundation): the tabs an officer sees and the placeholder tabs',
     steps: async (t) => {
       await seedRoster(t);
@@ -5425,6 +5426,7 @@ scenes.push(
   },
   {
     name: 'loot-wishlist',
+    init: OWNER_AS_ODONKEY,
     shows: 'My wishlist tab: character/spec picker, sim import box, ranked drops and want-in boss toggles',
     steps: async (t) => {
       await seedRoster(t);
@@ -5444,6 +5446,70 @@ scenes.push(
     },
   },
 );
+
+// A new season: a second, running season, ranks from the last one, and a sim
+// from before it. The loot table and sims are fixtures (no Blizzard keys here).
+scenes.push({
+  name: 'loot-new-season',
+  shows: 'My wishlist in a new season: a sim from last season and the "Not in this season" group',
+  init: OWNER_AS_ODONKEY,
+  steps: async (t) => {
+    const day = 86400000;
+    const season = (label, days) => ({ label, startAt: Date.now() - days * day, raids: [1320] });
+    await seedRoster(t);
+    await seedLootSettings(t, [
+      { op: 'set', path: ['seasons', 'sharness0'], value: season('Last season', 120) },
+      { op: 'set', path: ['seasons', 'sharness1'], value: season('Harness season', 7) },
+    ]);
+    const pid = rosterPid(5);
+    const cid = rosterCid(5);
+    const ranked = { rank: 2, note: '', at: Date.now() - 60 * day };
+    await seedDoc(t, 'wishlist', pid, [
+      { op: 'set', path: ['chars', cid], value: { items: {}, got: {}, want: {} } },
+      ...[900001, 500001, 500002, 500003, 500004, 500005, 500006].map((id) => ({
+        op: 'set',
+        path: ['chars', cid, 'items', String(id)],
+        value: ranked,
+      })),
+      { op: 'set', path: ['chars', cid, 'got', '500007'], value: Date.now() - 60 * day },
+    ]);
+    const team = await t.ipc({ action: 'docGet', type: 'roster', id: 'team' });
+    const specId = team.data.data.chars[cid].spec;
+    await openLoot(t, 'mine');
+    await t.page.evaluate(
+      ({ cid, specId, simmedAt }) => {
+        const drop = (id, name) => ({ id, name, quality: 'EPIC', slot: 'TRINKET', icon: null, itemClass: 4, subclass: 0, mainStats: [] });
+        const table = {
+          season: { id: 'sharness1', raids: [1320] },
+          raids: [{ id: 1320, name: 'Fixture Raid', bosses: [{ journalId: 1, encounterId: 1, name: 'Fixture Boss', items: [drop(900001, 'Fixture Trinket')] }] }],
+          pending: 0,
+          builtAt: Date.now(),
+        };
+        const sim = {
+          cid, key: `raid-myth.${specId}.st`, content: 'raid-myth', specId, targets: 'st', source: 'raidbots',
+          season: 'sharness0', simmedAt, charIlvl: 700, stage: null, items: {},
+        };
+        window.__harness.answer('pullDesk:loot', (args) => {
+          const path = args[0].path;
+          if (path.startsWith('/table')) return { ok: true, data: table };
+          if (path === '/sims') return { ok: true, data: { sims: { [cid]: { [sim.key]: sim } } } };
+          return { ok: true, data: { season: 'sharness1', rows: [] } };
+        });
+      },
+      { cid, specId, simmedAt: Date.now() - 60 * day },
+    );
+    // A season edit asks for the table again; reopening the tab asks for the sims.
+    await seedDoc(t, 'loot', 'settings', [
+      { op: 'set', path: ['seasons', 'sharness1'], value: season('Harness season 2', 7) },
+    ]);
+    await t.settle(1500);
+    const tab = (name) => t.page.getByRole('button', { name, exact: true }).or(t.page.getByRole('tab', { name, exact: true })).first();
+    await tab('Ledger').click();
+    await tab('My wishlist').click();
+    await t.page.getByRole('region', { name: 'Not in this season' }).scrollIntoViewIfNeeded({ timeout: 10000 });
+    await t.settle(800);
+  },
+});
 
 // --- wave 7.3: shell & sidebar upload widget ---
 scenes.push(
