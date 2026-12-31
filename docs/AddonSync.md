@@ -827,6 +827,24 @@ by default (`modules.Auras.enabled`). It shows debuffs on me, debuffs on my co-t
 auras; the addon reads none. Their buttons are locked while auras are secret, so a
 changed look is applied when the lock lifts.
 
+**Guild sounds** (`Sounds.lua`, `auras.guildSounds`, on by default, only with the module
+on) come from `RoomForty_Data.auraRules`: one exact spell on me, my co-tank, anyone in
+the raid or a boss. The addon registers them with `C_UnitAuras.AddAuraSound` and the
+game plays them; the addon never reads the aura. Every boss's rules are registered at
+once. A rule with `diffs` needs that raid difficulty (flex Mythic, 233, counts as
+Mythic); one without also plays outside a raid. Nothing is added or removed during an
+encounter or while auras are secret; it waits for the restriction to end, looking again
+every 3 s for a minute, then at the next event. At most 200 registrations: `always`
+first, then this week's planned bosses, then the other bosses, highest encounter id
+first; within each on me, co-tank, boss, raid. Raiders
+mute single rules on the `/tk` Auras page (`auras.mutedSounds`).
+
+**Playable sound names** (the game takes a file, not a SOUNDKIT id), so a rule's `sound`
+should be one of: `Raid Warning`, `Ready Check`, or one of our sounds (`... -Toolkit`,
+`... -Toolkit voice`). The Toolkit page offers only these. `Alarm Clock`, `PvP Queue
+Ready` and unknown names play the raider's warning sound instead (the page says so).
+A SharedMedia name plays for raiders who have that pack.
+
 ## Timer lengths
 
 Shapes: `tools/addon/timer-lengths.contract.{sv.lua,json}`.

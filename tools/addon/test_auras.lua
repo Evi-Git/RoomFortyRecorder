@@ -680,7 +680,11 @@ test("auras: the module never reads an aura and draws no backdrop", function()
       local f = assert(io.open("assets/addon/RoomForty_Auras/" .. file))
       local code = f:read("*a")
       f:close()
-      for _, word in ipairs({ "UNIT_AURA", "C_UnitAuras", "GetAuraData", "BackdropTemplate", "ApplyBackdrop" }) do
+      -- Sounds.lua registers sounds with the game: those two calls only.
+      for call in string.gmatch(code, "C_UnitAuras[.:]([%w_]+)") do
+        assertTrue(file == "Sounds.lua" and (call == "AddAuraSound" or call == "RemoveAuraSound"), file .. " calls " .. call)
+      end
+      for _, word in ipairs({ "UNIT_AURA", "GetAuraData", "BackdropTemplate", "ApplyBackdrop" }) do
         assertFalse(string.find(code, word, 1, true) ~= nil, file .. " has " .. word)
       end
     end
