@@ -59,9 +59,10 @@ jobs:
       working-directory: guild-cloud-server
       run: node --test
 
-    - name: WoW addon manifest, Lua 5.1 syntax & unit tests
+    - name: WoW addon versions, Lua 5.1 syntax & unit tests
       run: |
-        node tools/addon/build-manifest.mjs --check
+        # manifest.json is only written by release PRs (see check-pr.mjs).
+        node tools/addon/build-manifest.mjs --check-versions
         node tools/addon/build-sounds.mjs --check
         node tools/addon/build-ring.mjs --check
         node tools/addon/build-icons.mjs --check

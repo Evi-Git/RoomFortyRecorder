@@ -48,7 +48,8 @@ Run targeted tests while iterating and the full suite once before pushing:
 - App tests (Linux-safe; other suites require Windows native modules): `npx jest src/__tests__/parsing src/__tests__/renderer src/__tests__/main src/__tests__/cloud`
 - Types (0 errors; never `-p .` — `tsconfig.ci.json` resolves package `exports` and Windows native typings `noobs`/`uiohook-napi`): `node node_modules/typescript/bin/tsc --noEmit -p tsconfig.ci.json`
 - Lint (0 errors, 0 warnings; `npx eslint --fix <files>`; disable comments need `-- why` on the same line): `npx eslint src --ext .ts,.tsx --max-warnings 0`
-- Addon (if `assets/addon/` or `tools/addon/` changed; needs `lua5.1`): `node tools/addon/build-manifest.mjs --check`, `node --experimental-strip-types tools/addon/build-fixture.mjs --check`, `for f in assets/addon/*/*.lua; do luac5.1 -p "$f"; done`, `lua5.1 tools/addon/test_lua.lua`
+- Addon (if `assets/addon/` or `tools/addon/` changed; needs `lua5.1`): `node tools/addon/build-manifest.mjs --check-versions` (only release PRs commit `assets/addon/manifest.json`), `node --experimental-strip-types tools/addon/build-fixture.mjs --check`, `for f in assets/addon/*/*.lua; do luac5.1 -p "$f"; done`, `lua5.1 tools/addon/test_lua.lua`
+- Addon tests: add them to the `tools/addon/test_<area>.lua` of the module you change. A new area gets its own file, which `test_lua.lua` picks up on its own; `t` (its `...`) comes from `tools/addon/harness.lua`.
 - Never run Prettier on `guild-cloud-server/*.mjs`.
 - CI: `.github/workflows/tests.yml` (Linux) and `node.js.yml` (Windows) must both pass before merge.
 

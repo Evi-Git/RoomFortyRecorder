@@ -54,6 +54,23 @@ test('wave hygiene: version files, CHANGELOG and addon version only in release P
   assert.deepEqual(release.errors, []);
 });
 
+test('manifest.json: refused in a normal PR, must be fresh in a release PR', () => {
+  const files = [{ filename: 'assets/addon/manifest.json', additions: 2, deletions: 2, patch: '+x' }];
+  assert.match(checkPr(pr({ files })).errors[0], /manifest\.json changed outside a release PR.*git checkout origin\/main/);
+
+  const release = { newVersion: '1.9.195', serverChangedIn: '1.9.192', lastTag: 'v1.9.194', changedSinceLastRelease: [] };
+  const stale = 'assets/addon/manifest.json is out of date. Run: node tools/addon/build-manifest.mjs';
+  for (const title of ['Release 1.9.195', 'Addon release 0.2.2']) {
+    assert.deepEqual(checkPr(pr({ title, files, release })).errors, [], title);
+    // Stale even when the release PR itself touches no addon file.
+    for (const touched of [files, []]) {
+      const errors = checkPr(pr({ title, files: touched, release, manifestError: stale })).errors;
+      assert.equal(errors.length, 1, title);
+      assert.match(errors[0], /out of date/);
+    }
+  }
+});
+
 test('server files: notice on feature PRs, SERVER_CHANGED_IN enforced on release PRs', () => {
   const files = [{ filename: 'guild-cloud-server/routes.mjs', additions: 10, deletions: 2, patch: '+x' }];
   const feature = checkPr(pr({ files }));
@@ -214,7 +231,8 @@ test('size: soft cap warns only, and skips lockfiles, generated files, fixtures 
     { filename: 'src/__tests__/fixtures/pull.json', additions: 3000, deletions: 0 },
     { filename: 'docs/PersonalLayer.md', additions: 300, deletions: 0 },
   ];
-  const r = checkPr(pr({ files }));
+  // A release title, since only those may change the addon manifest.
+  const r = checkPr(pr({ title: 'Addon release 0.2.2', files }));
   assert.equal(r.size, 1100);
   assert.deepEqual(r.errors, []);
   assert.match(r.warnings[0], /1100 added code lines/);
