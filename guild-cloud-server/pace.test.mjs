@@ -583,6 +583,33 @@ test('a pull being analyzed gets its line from that, never from its older log', 
   }
 });
 
+test('reading an older pull does not stop our own sims, but what waits behind it does', async () => {
+  const first = await setup();
+  const [id] = await sendContract(first);
+  await first.close(true);
+  asOldServer(first.dir);
+  const s = await setup({ storage: first.dir });
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  try {
+    const reading = s.desk.addPace(id);
+    assert.equal(s.desk.busy(), null);
+    const log = fs.readFileSync(path.join(first.dir, 'pulldesk', 'logs', `${id}.log.gz`));
+    const timeline = s.desk.buildTimeline(() => gate.then(() => log), { encounterId: 3540 });
+    assert.equal(s.desk.busy(), 'A pull is being analyzed');
+    await reading;
+    assert.equal(s.desk.busy(), 'A pull is being analyzed', 'its turn came');
+    release();
+    await timeline;
+    assert.equal(s.desk.busy(), null);
+  } finally {
+    release();
+    await s.close();
+  }
+});
+
 test('of each boss the last kill and the best wipe are read first, and the addon is told right after', async () => {
   const read = [];
   const is = (id, encounterId, result, more) => pull({ id, encounterId, result, pace: null, ...more });

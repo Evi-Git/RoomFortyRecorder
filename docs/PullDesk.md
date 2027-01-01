@@ -295,9 +295,9 @@ a percent every 3 s, `left` what it had at the end, `healed` says it got health 
 - **Older reports** get it from their logs, once. After an update the server reads the
   kept logs (30 days) again: a minute after the start with the clean-up, one pull at a
   time, first the last kill and the best wipe of each boss, and only while nothing else
-  is being analyzed or uploaded. It adds `pace` and leaves the rest of the report as it
-  is. A restart goes on where it stopped (`[pace] Reading the boss's health in N older
-  pulls`). Pulls whose log is gone stay without.
+  is being analyzed or uploaded. Our own sims don't stop for it. It adds `pace` and
+  leaves the rest of the report as it is. A restart goes on where it stopped (`[pace]
+  Reading the boss's health in N older pulls`). Pulls whose log is gone stay without.
 - **Going back to an older server** is safe. It ignores `pace`; a report it makes
   anew has none, and is read again after the next update (`prepVersion` on the pull).
 

@@ -1079,6 +1079,7 @@ export const createPullDesk = (options) => {
     pull.status === 'ready' && pull.hasLog && pull.source !== 'wcl' && pull.prepVersion === PACE_SINCE - 1 && !paceFailed.has(pull.id);
 
   const patching = new Map(); // pull id -> addPace writing its report
+  let readingPace = false; // a moment's work: no reason for our own sims to stop (busy)
   let paceUnsaved = 0;
   /**
    * Reads the line out of one older pull's log into its report; the rest of the
@@ -1089,7 +1090,12 @@ export const createPullDesk = (options) => {
     const pull = index.pulls.find((p) => p.id === id);
     if (!pull || !lacksPace(pull)) return;
     try {
-      const { pace } = await analysisPool.run('pace', () => fsp.readFile(logFile(id)));
+      readingPace = true;
+      const { pace } = await analysisPool
+        .run('pace', () => fsp.readFile(logFile(id)))
+        .finally(() => {
+          readingPace = false;
+        });
       // That analysis brings the line of the newest log.
       if (!lacksPace(pull) || analysing.has(id) || pullLocks.has(id)) return;
       const write = (async () => {
@@ -2739,7 +2745,7 @@ export const createPullDesk = (options) => {
   // Why our own sims should wait (simc-queue.mjs), or null.
   const busy = () => {
     const pool = analysisPool.stats();
-    if (pool.running || pool.queued || analysing.size) return 'A pull is being analyzed';
+    if ((pool.running && !readingPace) || pool.queued || analysing.size) return 'A pull is being analyzed';
     if (receiving.size) return 'A pull log is being uploaded';
     const now = Date.now();
     if (index.pulls.some((p) => p.status === 'claimed' && now - p.createdAt < STALE_CLAIM_MS)) return 'Waiting for a pull log';
