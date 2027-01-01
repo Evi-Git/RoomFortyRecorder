@@ -555,6 +555,12 @@ test("Pace: every case of 'it shows nothing'", function()
     g.units.boss1 = boss
     g.run(0.5)
     assertTrue(g.shown())
+    -- No name is no reason to drop the number.
+    local named = _G.UnitName
+    _G.UnitName = function(unit) return unit == "boss1" and error("refused") or named(unit) end
+    g.run(0.5)
+    assertTrue(g.shown(), "the bar stays without a name")
+    _G.UnitName = named
     -- A hidden answer is no answer.
     _G.UnitExists = function() return hide(true) end
     g.run(0.5)
