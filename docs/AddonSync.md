@@ -83,8 +83,9 @@ pulling it. Not for the one that loads by itself at login, nor for one just kill
 is an assistant's when they didn't pick its boss.
 
 The leader's pick stays. For a minute after their `PLAN_BOSS` every plan counts as
-`extra`, and at a leader who picked a boss it always does. So an assistant's ready
-check, `/tk push` or pushed note for another boss is only kept for later; one for the
+`extra`, unless it comes from whoever leads now. At a leader who picked the boss with
+`/tk boss` or a pushed note it always does; one who only pulled it follows an
+assistant, and the next ready check says that boss. So an assistant's ready check, `/tk push` or pushed note for another boss is only kept for later; one for the
 loaded boss shows at once. Without such a word, or after the minute, it loads its
 boss. A `PLAN_BOSS` of someone who no longer leads is followed, but holds nothing off.
 

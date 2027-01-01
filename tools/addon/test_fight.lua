@@ -1310,6 +1310,41 @@ test("next boss: no officer's plan changes the boss a leader picked, so the raid
   end)
 end)
 
+test("next boss: a leader who picked none follows an assistant, and the raid is told that boss", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    local out = throttled(g)
+    threeOfUs("Tester")
+    local push = newerPlans(g)
+    -- The assistant picks, then changes their mind.
+    assertEqual(push(3430), 3430)
+    assertEqual(push(3431), 3431)
+    -- Also after a wipe: a pull is no pick.
+    for _, ev in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END" }) do g.fire(ev, 3430, "Boss", 16, 20, 0) end
+    assertEqual(g.rt.encounterId, 3430)
+    assertEqual(push(3431), 3431)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(5)
+    assertEqual(string.sub(told(g, out), 1, 9), "BOSS 3431")
+    -- Their own pick stays, a wipe later too.
+    g.RF.FireCallback("SELECT_BOSS", "3430")
+    assertEqual(push(3431), 3430)
+    for _, ev in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END" }) do g.fire(ev, 3430, "Boss", 16, 20, 0) end
+    assertEqual(push(3431), 3430)
+  end)
+end)
+
+test("next boss: a new leader's plan is not held off by the last leader's word", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    threeOfUs("Officer")
+    local push = newerPlans(g)
+    assertEqual(reaches(g, "PLAN_BOSS", { e = 3430, d = 16 }, "Officer"), 3430)
+    g.run(10)
+    assertEqual(push(3431), 3430)
+    threeOfUs("Second")
+    assertEqual(push(3431), 3431)
+  end)
+end)
+
 test("next boss: a note the leader pushes says its boss too", function()
   fightGame({ plans = { bossPlan(3429) } }, function(g)
     local out = throttled(g)
@@ -1320,6 +1355,8 @@ test("next boss: a note the leader pushes says its boss too", function()
     g.Rem.LivePush.ApplyPastedNote(note, true)
     g.run(5)
     assertEqual(told(g, out), "PUSH 3430, BOSS 3430")
+    threeOfUs("Tester")
+    assertEqual(newerPlans(g)(3431), 3430, "the note is their pick")
   end)
 end)
 
