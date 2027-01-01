@@ -36,7 +36,7 @@ local function listen(events, want)
   if want and not frame then
     if type(CreateFrame) ~= "function" then return end
     frame = CreateFrame("Frame")
-    frame:SetScript("OnEvent", function(_, event) Auras.OnEvent(event) end)
+    frame:SetScript("OnEvent", function(_, event, unit) Auras.OnEvent(event, unit) end)
   end
   if not frame then return end
   for _, event in ipairs(events) do
@@ -56,6 +56,12 @@ local function healers(what, ...)
 end
 local function pictures(what, ...)
   return Auras.Pictures and Auras.Pictures[what](...)
+end
+
+-- Names change all the time on nameplates, bosses and pets.
+local function isGroupUnit(unit)
+  if RF.IsSecret(unit) or type(unit) ~= "string" then return false end
+  return unit == "player" or string.match(unit, "^raid%d+$") ~= nil or string.match(unit, "^party%d+$") ~= nil
 end
 
 --- Hear about the end of a fight only while something waits for it.
@@ -90,7 +96,7 @@ function Auras.Refresh()
   Auras.WatchPending()
 end
 
-function Auras.OnEvent(event)
+function Auras.OnEvent(event, unit)
   if event == "PLAYER_REGEN_ENABLED" or event == "ADDON_RESTRICTION_STATE_CHANGED" then
     Auras.Display.Retry()
     pictures("Retry")
@@ -103,7 +109,7 @@ function Auras.OnEvent(event)
     pictures("Update", Auras.IsOn() and inPlace())
     healers("Later", true)
   elseif event == NAME_EVENT then
-    healers("Later")
+    if isGroupUnit(unit) then healers("Later") end
   else
     local active = Auras.IsOn() and inPlace()
     Auras.Display.UpdateCoTank(active)

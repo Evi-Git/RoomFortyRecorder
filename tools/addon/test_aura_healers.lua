@@ -35,6 +35,15 @@ local function healer(n, fn)
       G.secret = false
       G.fire("PLAYER_REGEN_ENABLED")
     end
+    function G.settle() -- run every timer, and say how many rounds that took
+      local rounds = 0
+      while #G.clock > 0 do
+        rounds = rounds + 1
+        assertTrue(rounds < 10, "looks for ever")
+        G.tick()
+      end
+      return rounds
+    end
     fn(G, env)
   end)
 end
@@ -342,11 +351,49 @@ test("aura healers: with no seat to spare in a fight, the glow comes at once and
   end)
 end)
 
+test("aura healers: who comes back in a fight gets their own seat and place again", function()
+  healer(27, function(G)
+    G.both()
+    local own, other = seat(G, "raid26"), seat(G, "raid27")
+    local was, gap = place(own), place(other)
+    G.fight()
+    local back = G.roster[26]
+    table.remove(G.roster, 27)
+    table.remove(G.roster, 26)
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertFalse(own.enabled or other.enabled)
+    -- With someone new, who comes before them by name, and no seat to spare.
+    G.roster[26] = { "Newman", "DAMAGER", class = "MAGE", group = 6 }
+    G.roster[27] = back
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(seat(G, "raid27"), own)
+    assertEqual(nameOn(own), "P26")
+    assertTrue(own.slots.row.enabled)
+    assertEqual(place(own), was)
+    assertEqual(seat(G, "raid26"), other)
+    assertFalse(other.slots.row.enabled, "P27's name is on it")
+    assertTrue(place(other) ~= was and place(other) ~= gap, "at the end")
+  end)
+  healer(20, function(G) -- with seats to spare: no new one for someone who has one
+    G.both()
+    local own = seat(G, "raid10")
+    local was = place(own)
+    G.fight()
+    local back = table.remove(G.roster, 10)
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.roster[20] = back
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(#G.containers, 20)
+    assertEqual(seat(G, "raid20"), own)
+    assertEqual(place(own), was)
+  end)
+end)
+
 test("aura healers: a glow follows raid frames that are sorted, hidden or made in a fight", function()
   healer(4, function(G)
     G.clock = {}
     G.both()
-    G.clock = {}
+    G.settle()
     local two, three = seat(G, "raid2"), seat(G, "raid3")
     G.fight()
     G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
@@ -376,17 +423,69 @@ test("aura healers: a glow follows raid frames that are sorted, hidden or made i
     -- Never found: three looks, then only at the next event.
     G.frameState[4].hidden = true
     G.fire("GROUP_ROSTER_UPDATE")
-    local looks = 0
-    while #G.clock > 0 do
-      looks = looks + 1
-      assertTrue(looks < 10)
-      G.tick()
-    end
-    assertEqual(looks, 4)
+    assertEqual(G.settle(), 4)
     G.frameState[4].hidden = nil
     G.peace()
     assertEqual(glowsOn(four), G.frames[4], "the end of the fight is such an event")
     assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: one more look, two seconds later, catches raid frames that are late", function()
+  healer(6, function(G)
+    G.clock = {}
+    G.both()
+    G.settle()
+    local state = G.frameState
+    local function swap() state[4].unit, state[5].unit = state[5].unit, state[4].unit end
+    local function right(when)
+      for _, unit in ipairs({ "raid4", "raid5" }) do
+        assertEqual(glowsOn(seat(G, unit)), G.frames[state[4].unit == unit and 4 or 5], when .. ", " .. unit)
+      end
+    end
+    for _, when in ipairs({ "out of a fight", "in a fight" }) do
+      if when == "in a fight" then G.fight() end
+      G.fire("GROUP_ROSTER_UPDATE")
+      G.tick() -- our look on the next frame
+      swap() -- and the raid-frame addon after it
+      assertEqual(#G.clock, 1, when)
+      assertEqual(G.clock[1][1], 2, when)
+      G.settle()
+      right(when)
+    end
+
+    -- At the end of a fight: one that waited with sorting, then one with a newcomer's frame.
+    G.peace()
+    swap()
+    G.settle()
+    right("sorted after a fight")
+    G.fight()
+    G.addFrames(7)
+    state[7].hidden = true
+    G.roster[7] = { "Newman", "DAMAGER", class = "MAGE", group = 2 }
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.settle()
+    G.peace()
+    swap()
+    state[7].hidden = nil
+    G.settle()
+    right("made after a fight")
+    assertEqual(glowsOn(seat(G, "raid7")), G.frames[7])
+
+    -- A change while a look is still to come gets one of its own, two seconds after it.
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick()
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick()
+    swap()
+    assertEqual(#G.clock, 1)
+    G.settle()
+    right("after two changes")
+
+    G.set("auras.glow", false)
+    G.settle()
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(G.settle(), 1, "the list alone needs no second look")
   end)
 end)
 
@@ -436,6 +535,35 @@ test("aura healers: all raid frames are searched only for who lost theirs", func
     assertEqual(table.concat(asked, " "), "raid7 raid8")
     assertEqual(glowsOn(seat(G, "raid7")), G.frames[8])
     G.RF.Glow.FindFrame = find
+  end)
+end)
+
+test("aura healers: ElvUI's frames by LibGetFrame are health bars, and kept as well", function()
+  healer(20, function(G)
+    local real, asked, bars = _G.LibStub, 0, {}
+    for i = 1, 20 do bars[i] = world.raidFrame({ parent = G.frames[i] }) end -- the parent has the unit
+    _G.LibStub = function()
+      return { GetUnitFrame = function(unit)
+        asked = asked + 1
+        for i, state in ipairs(G.frameState) do
+          if state.unit == unit then return bars[i] end
+        end
+      end }
+    end
+    local ok, err = pcall(function()
+      G.both()
+      assertEqual(asked, 20)
+      assertEqual(glowsOn(seat(G, "raid7")), bars[7])
+      G.fight()
+      for _ = 1, 5 do G.fire("GROUP_ROSTER_UPDATE") end
+      assertEqual(asked, 20, "not searched again")
+      G.frameState[7].unit, G.frameState[8].unit = "raid8", "raid7"
+      G.fire("GROUP_ROSTER_UPDATE")
+      assertEqual(asked, 22)
+      assertEqual(glowsOn(seat(G, "raid7")), bars[8])
+    end)
+    _G.LibStub = real
+    if not ok then error(err, 0) end
   end)
 end)
 
@@ -516,6 +644,16 @@ test("aura healers: one seat that fails is said once, and the others live", func
     assertEqual(failed.touched, touched, "left alone")
     assertEqual(#G.chat, 1)
     assertTrue(string.find(G.chat[1], "Raid frame glows failed", 1, true) ~= nil)
+    -- Whoever comes instead of P03 gets a seat that works, not the failed one.
+    G.failSlot = nil
+    G.addFrames(6)
+    G.roster[3] = { "Newman", "HEALER", class = "DRUID", group = 1 }
+    G.fire("GROUP_ROSTER_UPDATE")
+    local new = seat(G, "raid3")
+    assertTrue(new ~= nil and new ~= failed)
+    assertEqual(glowsOn(new), G.frames[3])
+    assertEqual(nameOn(new), "Newman")
+    assertFalse(failed.enabled)
   end)
 end)
 
@@ -662,7 +800,7 @@ test("aura healers: someone whose name isn't known yet gets a seat when it is", 
     G.roster[3][1] = "Early"
     G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
     G.clock = {}
-    G.fire("UNIT_NAME_UPDATE")
+    G.fire("UNIT_NAME_UPDATE", "raid3")
     G.tick()
     assertEqual(nameOn(seat(G, "raid3")), "Early")
     assertEqual(glowsOn(seat(G, "raid2")), G.frames[3])
@@ -673,6 +811,28 @@ test("aura healers: someone whose name isn't known yet gets a seat when it is", 
     G.tick()
     assertEqual(nameOn(seat(G, "raid2")), "Early")
     assertEqual(nameOn(seat(G, "raid3")), "Early")
+  end)
+end)
+
+test("aura healers: a new name only counts for someone in the group", function()
+  healer(5, function(G)
+    G.clock = {}
+    G.both()
+    G.settle()
+    for _, unit in ipairs({ "nameplate3", "boss1", "raidpet4", "raid4target", "partypet1", "target", "" }) do
+      G.fire("UNIT_NAME_UPDATE", unit)
+      assertEqual(#G.clock, 0, unit)
+    end
+    G.fire("UNIT_NAME_UPDATE")
+    _G.issecretvalue = function(v) return v == "raid4" end -- a hidden one can't be compared
+    G.fire("UNIT_NAME_UPDATE", "raid4")
+    _G.issecretvalue = nil
+    assertEqual(#G.clock, 0)
+    for _, unit in ipairs({ "player", "raid4", "raid12", "party2" }) do
+      G.fire("UNIT_NAME_UPDATE", unit)
+      assertEqual(#G.clock, 1, unit)
+      G.settle()
+    end
   end)
 end)
 
@@ -748,6 +908,8 @@ end)
 
 test("aura healers: Move on screen puts a sample glow on my own raid frame", function()
   healer(3, function(G)
+    local desc = G.RF.Profile.GetItem("auras.glow").desc
+    assertTrue(string.find(desc, "Move on screen shows it only while your own raid frame is visible.", 1, true) ~= nil)
     local function sample()
       for _, f in ipairs(G.made) do
         if f._allPointsTarget == G.frames[1] and f._parent == _G.UIParent and f:IsShown() then return f end
@@ -765,6 +927,10 @@ test("aura healers: Move on screen puts a sample glow on my own raid frame", fun
     assertEqual(f.edges[1]._h, 5)
     G.RF.Preview.Exit()
     assertEqual(sample(), nil)
+    G.frameState[1].hidden = true -- alone in town, for example
+    G.RF.Preview.Enter()
+    assertEqual(sample(), nil)
+    G.RF.Preview.Exit()
   end)
 end)
 

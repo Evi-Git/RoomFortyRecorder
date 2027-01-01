@@ -363,7 +363,7 @@ Profile.PAGES = {
         { key = "auras.defensivesTextSize", label = "Defensives: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
       } },
       { "For healers", {
-        { key = "auras.glow", label = "Glow on raid frames", kind = "toggle", desc = "Of everyone with a debuff you can dispel, in the color of its type. Room for 27 people, or 25 with guild pictures on you and your co-tank: in a bigger raid, the last raid groups get none." },
+        { key = "auras.glow", label = "Glow on raid frames", kind = "toggle", desc = "Of everyone with a debuff you can dispel, in the color of its type. Room for 27 people, or 25 with guild pictures on you and your co-tank: in a bigger raid, the last raid groups get none. Move on screen shows it only while your own raid frame is visible." },
         { key = "auras.overview", label = "Show debuffs of the raid", kind = "toggle", desc = "A row for each raider, with their debuff as a bar. In a fight nobody changes place. Room for 27 people, as above." },
         { key = "auras.healWho", label = "Who sees these two", kind = "select", options = { { "healers", "Healers" }, { "everyone", "Everyone" } }, desc = "Healers: only while you are in a healer spec." },
         { key = "auras.glowWidth", label = "Glow: thickness", kind = "slider", min = 1, max = 8, step = 1, desc = "" },

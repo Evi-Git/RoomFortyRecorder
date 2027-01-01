@@ -325,9 +325,9 @@ local function game(fn)
     end
     function G.on() G.RF.SetModuleEnabled("Auras", true) end
     function G.set(key, value) G.RF.Profile.SetOverride(key, value) end
-    function G.fire(event)
+    function G.fire(event, ...)
       for _, f in ipairs(G.made) do
-        if f._events and f._events[event] and f._scripts.OnEvent then f._scripts.OnEvent(f, event) end
+        if f._events and f._events[event] and f._scripts.OnEvent then f._scripts.OnEvent(f, event, ...) end
       end
     end
     function G.display(id)
@@ -404,4 +404,4 @@ local function readContract()
   return contract
 end
 
-return { game = game, firstButton = firstButton, hidden = hidden, readContract = readContract }
+return { game = game, firstButton = firstButton, hidden = hidden, readContract = readContract, raidFrame = raidFrame }

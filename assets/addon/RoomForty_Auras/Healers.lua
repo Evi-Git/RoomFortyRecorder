@@ -38,6 +38,7 @@ local wanted, glowOn, listOn = false, false, false
 local pictures = {} -- the glows of the guild's pictures, each with a button on every seat
 local previewing, pending, soon = false, false, false
 local tries, waiting, respec = 0, false, false
+local owed = false -- one more look: some raid-frame addons sort a moment after the event
 
 -- A game call's answers, or nil when it fails or they are hidden.
 local function ask(fn, ...)
@@ -309,9 +310,13 @@ local function buildGlow(seat, key, picture, i)
   end)
 end
 
+local function labelOf(person)
+  return person.short .. "|" .. tostring(person.class)
+end
+
 -- The name on a locked button can't change, so a row stays off until it is right.
 local function nameBar(seat, locked)
-  local label = seat.person.short .. "|" .. tostring(seat.person.class)
+  local label = labelOf(seat.person)
   if seat.label ~= label and not locked then
     Healers.PaintName(seat.parts.name, seat.person)
     seat.label = label
@@ -353,14 +358,15 @@ local function newSeat()
 end
 
 local function leave(seat)
-  seat.person, seat.at, seat.target = nil, nil, nil
+  seat.person, seat.target = nil, nil
   if seat.row then seat.row:Hide() end
   if seat.holder then seat.holder:ClearAllPoints() end
   pcall(seat.container.SetEnabled, seat.container, false)
 end
 
 -- Everyone in `people` a seat of their own, which stays theirs when `raidN` moves on.
--- In a fight a new seat comes first: on a used one the old name can't change.
+-- On a used seat the name can't change in a fight. So who comes back gets the one with
+-- their name again, and their place, and anyone else a new one while there are any.
 local function sit(people, locked)
   local here, free = {}, {}
   for _, person in ipairs(people) do here[person.name] = person end
@@ -375,11 +381,23 @@ local function sit(people, locked)
       if not seat.broken then free[#free + 1] = seat end
     end
   end
+  local function give(seat, person)
+    here[person.name], seat.person, seat.moved = nil, person, true
+  end
+  for _, person in ipairs(people) do
+    for i, seat in ipairs(free) do
+      if here[person.name] and seat.label == labelOf(person) then
+        give(table.remove(free, i), person)
+        break
+      end
+    end
+  end
   for _, person in ipairs(people) do
     if here[person.name] then
       local seat = locked and newSeat() or table.remove(free, 1) or newSeat()
       if not seat then return end
-      seat.person, seat.moved = person, true
+      seat.at = nil
+      give(seat, person)
     end
   end
 end
@@ -576,9 +594,9 @@ end
 local function update()
   local ok, again = pcall(apply)
   if not ok then return Display.Report(BOTH, again) end
-  local after = again and not waiting and LOOK_AGAIN[tries + 1]
+  local after = (again or owed and (glowOn or pictures[1] ~= nil)) and not waiting and LOOK_AGAIN[tries + 1]
   if not after then return end
-  tries, waiting = tries + 1, true
+  tries, waiting, owed = tries + 1, true, false
   C_Timer.After(after, function()
     waiting = false
     update()
@@ -591,7 +609,7 @@ end
 function Healers.Update(active)
   wanted = active == true and (RF.Profile.Get("auras.glow") == true or RF.Profile.Get("auras.overview") == true
     or Auras.Pictures ~= nil and Auras.Pictures.AnyOnRaid())
-  tries = 0
+  tries, owed = 0, true
   update()
 end
 
@@ -599,7 +617,7 @@ end
 --- events.
 function Healers.Later(newSpec)
   respec = respec or newSpec == true -- what I can dispel is another set now
-  tries = 0
+  tries, owed = 0, true
   if soon or not wanted then return end
   soon = true
   C_Timer.After(0, function()
@@ -626,7 +644,9 @@ function Healers.IsPending()
 end
 
 function Healers.Retry()
-  if pending and not isLocked() then update() end
+  if not pending or isLocked() then return end
+  tries, owed = 0, true
+  update()
 end
 
 -- Move on screen: the glow on my own raid frame, when I have one.
