@@ -449,6 +449,10 @@ test("aura healers: someone in a vehicle keeps the glow, a pet gets none", funct
     G.fire("GROUP_ROSTER_UPDATE")
     assertEqual(glowsOn(c), G.frames[2])
     assertEqual(c.unit, "raid2", "their own debuffs, not the vehicle's")
+    -- Blizzard's do it the other way around.
+    G.frameState[2].unit, G.frameState[2].attr = "raid2", "raidpet2"
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(glowsOn(c), G.frames[2])
     -- The frame is someone else's now: no glow beats one on the wrong raider.
     G.frameState[2].unit, G.frameState[2].attr = "raidpet3", "raidpet3"
     G.fire("GROUP_ROSTER_UPDATE")
