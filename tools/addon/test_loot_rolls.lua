@@ -514,6 +514,31 @@ test("6.2 check: the loot leader hears before the pull which bosses they already
   assertEqual(warned(old), 4)
 end)
 
+test("6.2 check: a raid the journal doesn't know says nothing of other raids' bosses (#407 A1)", function()
+  local _, old = savedRaid()
+  old.killed["3421-15"] = true
+  assertEqual(#old.Loot.SavedBosses(), 1)
+  local index = old.env.EJ_GetEncounterInfoByIndex
+  old.env.C_EncounterJournal.GetInstanceForGameMap = function() return 0 end
+  old.env.EJ_GetEncounterInfoByIndex = function(i) return index(i, 1300) end -- the one last looked at
+  assertEqual(old.Loot.SavedBosses(), nil)
+end)
+
+test("6.2 rolls: after a /reload the last kill we know of may not be whose drop it is (#407 A2)", function()
+  local w, _, _, raider, _, all = raid(true)
+  kill(all, 3420)
+  local back = reload(w, raider, true)
+  local asked = {}
+  back.Loot.LeaderRuns = function(boss) asked[#asked + 1] = boss or "unknown" return false end
+  drop({ back }, 1, RING) -- of a boss that died meanwhile
+  W.advance(w, 2)
+  kill({ back }, 3421)
+  drop({ back }, 2, HELM)
+  W.advance(w, 2)
+  assertEqual(asked[1], "unknown")
+  assertEqual(asked[#asked], 3421)
+end)
+
 test("6.2 rolls: the same raid again after a reset: the leader is warned, and nobody passes (#407 C3)", function()
   local w, old, new, raider, officer, all = savedRaid()
   local function zone(where)

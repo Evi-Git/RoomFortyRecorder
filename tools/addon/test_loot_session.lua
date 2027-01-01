@@ -1291,6 +1291,30 @@ local lootWorld = t.world
     end
   end)
 
+  test("6.2a loot: out of the raid while offline, then quickly into a party: the answer waits (#407 A6)", function()
+    local w, old, new, raider, officer = raid()
+    local sid = openBoss(w, old)
+    advance(w, 3)
+    raider.RF.Comms.SetInEncounter(true)
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+    w.clients = { old, new, officer }
+    local group, party = w.group, true
+    w.group = { "Oldlead", "Newlead", "Officer" }
+    local back = client(w, "Raider", raider.env.RoomFortyDB)
+    local inRaid = back.env.IsInRaid
+    back.env.IsInRaid = function() return not party and inRaid() end
+    advance(w, 2)
+    w.group = group
+    back.Loot.OnRosterUpdate()
+    advance(w, 30)
+    assertEqual(saved(back), 1, "not told to the party")
+    party = false
+    back.Loot.OnRosterUpdate()
+    advance(w, 30)
+    assertEqual(saved(back), 0)
+    assertEqual(old.Loot.Session.Answer(old.Loot.Get(sid), 1, key("Raider")).a, "tmog")
+  end)
+
   test("6.2a loot: what waits for our raid goes out once the guild has loaded, without an event (#407 C5)", function()
     local w, old, _, raider = raid()
     local sid = openBoss(w, old)

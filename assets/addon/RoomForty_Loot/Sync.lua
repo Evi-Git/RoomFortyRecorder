@@ -437,11 +437,13 @@ end
 
 --- What a pull held back until after we left its raid (an answer, an award) waits for
 --- that raid, or the next of ours: a party, LFR or a pug would swallow it, and sent is
---- gone. What we do after the raid is for the group we do it in.
+--- gone. What we do after the raid is for the group we do it in. After a relog a party
+--- can be there before we know that we left: so what was done in a raid never goes to one.
 local function waitsForRaid(entry)
   local s = entry.data.s and db().lootSessions[entry.data.s]
   if not s or not s.raid then return false end
-  return entry.left == true and not (inRaid() and Loot.IsGuildRaid())
+  if not inRaid() then return entry.left == true or entry.raid == true end
+  return entry.left == true and not Loot.IsGuildRaid()
 end
 
 --- The place in line of the first message that may go out in this group, or nil.
@@ -608,7 +610,7 @@ post = function(key, kind, data, prev)
   outN = outN + 1
   local entry = {
     kind = kind, data = data, prev = prev, by = me, at = RF.ServerTime(),
-    n = outbox[key] and outbox[key].n or outN,
+    n = outbox[key] and outbox[key].n or outN, raid = inRaid() or nil,
   }
   outbox[key] = entry
   if SAVED[kind] then
