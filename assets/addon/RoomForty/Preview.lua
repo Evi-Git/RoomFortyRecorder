@@ -1049,8 +1049,8 @@ function Preview.Enter()
     end
     grid:Show()
     tickFrame:Show()
+    bar:Show() -- first: hidden words have no width, and the buttons are placed by it
     Preview.Select(firstPick().id)
-    bar:Show()
   end
   RF.FireCallback("PREVIEW_ENTERED")
   return true

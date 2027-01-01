@@ -425,6 +425,13 @@ local BUTTON_VARIANTS = {
   },
 }
 
+local fits = setmetatable({}, { __mode = "k" }) -- how each button finds its width
+
+--- Another font for our windows: buttons on the screen get the width for it.
+function Widgets.RefitButtons()
+  for _, fit in pairs(fits) do fit() end
+end
+
 function Widgets.CreateButton(parent, opts)
   opts = opts or {}
   local variantName = opts.variant or "secondary"
@@ -486,9 +493,9 @@ function Widgets.CreateButton(parent, opts)
   end
 
   local function fit()
-    if opts.fixed or opts.arrow or opts.glyph then return end
+    if opts.fixed then return end
     local wide = math.ceil(text:GetStringWidth() or 0)
-    if wide == 0 and (text:GetText() or "") ~= "" then return end -- hidden, so not measured yet: OnShow
+    if wide == 0 then return end -- only an icon: its size is given; or hidden and not measured yet: OnShow
     local beside = opts.icon and (opts.iconSize or 14) + 5 or 0
     btn:SetWidth(math.max(leastWidth, wide + beside + 2 * padding))
   end
@@ -562,6 +569,7 @@ function Widgets.CreateButton(parent, opts)
     refreshVisual()
   end)
   btn:SetScript("OnShow", fit)
+  fits[btn] = fit
   if type(opts.onClick) == "function" then
     btn:SetScript("OnClick", function(self, button)
       if not self._enabled then

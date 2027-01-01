@@ -334,7 +334,7 @@ function t.mocked(fn)
         if up._shown == false then return 0 end
         up = up._parent
       end
-      return #self._text * 6
+      return #self._text * (_G.LETTER_WIDTH or 6) -- a wider font
     end
     function r:GetStringHeight() return self._fontSize + 4 end
     function r:SetTexture(tex) self._tex = tex end

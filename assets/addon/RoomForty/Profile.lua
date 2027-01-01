@@ -304,7 +304,7 @@ Profile.PAGES = {
       } },
     } },
 
-  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen, and the guild's debuff sounds.",
+  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs, defensives and the guild's debuff sounds. While this is off, BigWigs or NSRT can do it.",
     master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, defensives on you, and the guild's sounds." },
     groups = {
       { "Where and how", {

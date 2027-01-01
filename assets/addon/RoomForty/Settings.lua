@@ -98,18 +98,23 @@ end
 
 -- ---- Header ----------------------------------------------------------------
 
+-- How many of your own settings the guild changed since. None without its data: what they
+-- would be compared with is then only the addon's defaults.
+local function guildChanges()
+  local data = RF.GetData()
+  if not RF.GetDataSummary().loaded or (data and data.status == "serverUnsupported") then return 0 end
+  return RF.Profile.CountGuildUpdated()
+end
+
 local function refreshSyncPill()
   local s = RF.GetDataSummary()
   local data = RF.GetData()
   if data and data.status == "serverUnsupported" then
     ui.frame.syncPill:SetStatus("Server update needed", "amber")
+  elseif guildChanges() > 0 then
+    ui.frame.syncPill:SetStatus(string.format("Guild changed %d", guildChanges()), "amber")
   elseif s.loaded then
-    local updated = RF.Profile.CountGuildUpdated()
-    if updated > 0 then
-      ui.frame.syncPill:SetStatus(string.format("Guild changed %d", updated), "amber")
-    else
-      ui.frame.syncPill:SetStatus("Plan synced", "green")
-    end
+    ui.frame.syncPill:SetStatus("Plan synced", "green")
   else
     ui.frame.syncPill:SetStatus("Not synced", "muted")
   end
@@ -1045,7 +1050,7 @@ local function ensureWindow()
     height = 28, minWidth = 100, maxWidth = 190, fontSize = 13.5,
     tooltip = "What the guild changed, or how fresh the plan is.",
     onClick = function()
-      if RF.Profile.CountGuildUpdated() == 0 then return printSyncStatus() end
+      if guildChanges() == 0 then return printSyncStatus() end
       local on = not ui.updatedOnly
       clearFilter()
       ui.updatedOnly = on

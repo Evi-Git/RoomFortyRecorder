@@ -580,6 +580,7 @@ function Theme.CheckWindowFont()
   for fs, size in pairs(windowTexts) do
     setFont(fs, size, "", false)
   end
+  RF.Widgets.RefitButtons()
 end
 
 --- GQ-10 §3 Typography split:

@@ -54,6 +54,53 @@ t.mocked(function(env)
     Theme.CheckWindowFont()
   end)
 
+  test("font: picking one on the page reaches the titles and the buttons on screen", function()
+    RF.Settings.Open("fonts")
+    local window = _G.RoomFortySettingsFrame
+    local b = W.CreateButton(window, { label = "Remove what was sent", width = 80 })
+    b:SetWidth(1)
+    local got
+    window.titleText.SetFont = function(_, path) got = path return true end
+    P.SetOverride("core.font", "Urbanist")
+    assertTrue(got ~= nil and string.find(got, "Urbanist", 1, true) ~= nil, tostring(got))
+    assertEqual(b:GetWidth(), 20 * 6 + 24)
+    P.ResetToGuildDefault("core.font")
+    window:Hide()
+  end)
+
+  test("button: one with only an icon keeps the size it was given", function()
+    local b = W.CreateButton(CreateFrame("Frame", nil, UIParent), { icon = "x", width = 32 })
+    b:SetSize(28, 28)
+    for _, event in ipairs({ "OnEnter", "OnLeave", "OnHide", "OnShow" }) do b:Fire(event) end
+    assertEqual(b:GetWidth(), 28)
+  end)
+
+  test("windows: nothing behind them shows through, and arrows point the right way", function()
+    for _, key in ipairs({ "bgShell", "bgSidebar", "bgHeaderTop", "bgHeaderBot" }) do
+      assertEqual(Theme.GetColor(key)[4], 1, key)
+    end
+    local cut
+    local tex = { SetTexture = function() end, SetTexCoord = function(_, ...) cut = { ... } end }
+    Theme.SetIcon(tex, "down")
+    assertTrue(cut[3] < cut[4])
+    Theme.SetIcon(tex, "down", true)
+    assertTrue(cut[3] > cut[4] and cut[1] < cut[2], "up")
+    Theme.SetIcon(tex, "right", true)
+    assertTrue(cut[1] > cut[2] and cut[3] < cut[4], "left")
+  end)
+
+  test("Move on screen: the bar is laid out for words that are already on screen", function()
+    _G.HIDDEN_TEXT_HAS_NO_SIZE, _G.LETTER_WIDTH = true, 9
+    RF.Preview.Enter()
+    local bar = _G.RoomFortyMoveBar
+    local opened = bar:GetWidth()
+    RF.Preview.Select("icons")
+    _G.HIDDEN_TEXT_HAS_NO_SIZE, _G.LETTER_WIDTH = nil, nil
+    local later = bar:GetWidth()
+    RF.Preview.Exit()
+    assertEqual(opened, later)
+  end)
+
   test("line: a whole number of pixels at any UI scale", function()
     local size = _G.GetPhysicalScreenSize
     local function pixels(height, scale)
@@ -93,6 +140,8 @@ t.mocked(function(env)
     RF.Settings.Open("sound")
     local window = _G.RoomFortySettingsFrame
     local count, query = P.CountGuildUpdated, P.GetProvenance
+    local summary = RF.GetDataSummary
+    RF.GetDataSummary = function() return { loaded = true, planCount = 0 } end
     P.CountGuildUpdated = function() return 1 end
     P.GetProvenance = function(key) return key == "core.font" and "updated" or "override" end
     window.syncPill:Fire("OnClick")
@@ -104,7 +153,22 @@ t.mocked(function(env)
     assertEqual(table.concat(rows, ","), "In windows")
     window.syncPill:Fire("OnClick")
     assertEqual(window.pageHead.title:GetText(), "Sound and voice")
+    -- Typing in the search box takes its place.
+    window.syncPill:Fire("OnClick")
+    window.searchBox:SetText("sound")
+    window.searchBox:Fire("OnTextChanged", true)
+    assertEqual(window.pageHead.title:GetText(), "Search")
+    window.pageHead.clearBtn:Fire("OnClick")
+    -- Without the guild's data nothing was changed by it: the click says what is wrong.
+    local data, said, print_ = RF.GetData, nil, RF.Print
+    RF.GetData = function() return { status = "serverUnsupported" } end
+    RF.Print = function(text) said = text end
+    window.syncPill:Fire("OnClick")
+    RF.GetData, RF.Print = data, print_
+    assertEqual(window.pageHead.title:GetText(), "Sound and voice")
+    assertTrue(said ~= nil and string.find(said, "officer", 1, true) ~= nil, tostring(said))
     P.CountGuildUpdated, P.GetProvenance = count, query
+    RF.GetDataSummary = summary
     window:Hide()
     assertFalse(window:IsShown())
   end)
