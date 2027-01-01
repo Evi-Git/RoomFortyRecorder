@@ -1037,7 +1037,7 @@ test('each trait narrows it, and the last one stays', async () => {
   ]);
   expect(mixUpLine()).toBe('No debuff our pulls saw fits these.');
   expect(card().getByRole('status').textContent).toBe(
-    'That is longer than 2.5 s, so the picture may never show for Synthetic Brand.',
+    'Synthetic Brand lasted longer than 2.5 s in our pulls, so its picture may never show.',
   );
   // Not a length: it goes back to what it was.
   sent.length = 0;

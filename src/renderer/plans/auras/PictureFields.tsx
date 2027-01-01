@@ -170,8 +170,8 @@ const PictureFields = ({
       )}
       {seen && ['no', 'partly'].includes(mixUps(rule, seen).own) && (
         <p role="status" className="m-0 text-xs text-warning num">
-          That is longer than {look.maxDur} s, so the picture may never show for{' '}
-          {rule.name}.
+          {rule.name} lasted longer than {look.maxDur} s in our pulls, so its
+          picture may never show.
         </p>
       )}
       <p
