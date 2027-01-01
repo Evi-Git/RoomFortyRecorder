@@ -455,6 +455,15 @@ test("aura sounds: data without auraRules, and rules we can't use, do nothing", 
     G.on()
     assertEqual(G.adds, 0)
   end)
+  -- One we can't read never silences the others, nor does it count as "everyone".
+  local unread = {}
+  for i, who in ipairs({ { 5 }, { "healer", {} }, { true, "all" }, { [2] = 5 } }) do unread[i] = rule("uwho00" .. i, 1 + i, "me", { who = who }) end
+  unread[#unread + 1] = rule("ufine00", 1, "me", { who = { "all" } })
+  game({ always = unread }, function(G)
+    G.on()
+    assertEqual(G.list(), "0 player 1")
+    assertEqual(#G.RF.Auras.Rules.All(), 1)
+  end)
 end)
 
 -- Just enough JSON for the fixture: no unicode escapes are used in its sample.

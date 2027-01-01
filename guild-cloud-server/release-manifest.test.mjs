@@ -79,10 +79,13 @@ test('update-server.ps1 and release.yml agree on the list', () => {
   // Same file-name rule on both sides.
   assert.ok(updater.includes("$file -notmatch '^[A-Za-z0-9._-]+$'"));
   assert.ok(workflow.includes(`node .github/scripts/server-manifest.mjs release/build/${MANIFEST_NAME}`));
-  // Uploaded on both paths (new draft and updated draft), and the updated
-  // draft is re-pointed at the commit being built.
-  assert.equal(workflow.match(/gh release (create|upload) [^\n]*latest\.yml "\$sums"/g)?.length, 2);
-  assert.ok(workflow.includes('gh release edit "$tag" --target "${{ github.sha }}"'));
+  // One release, never changed afterwards: a test version (pre-release, not
+  // latest) with the list attached, tagged at the commit being built.
+  assert.equal(workflow.match(/gh release \w+/g)?.join(), 'gh release create');
+  const create = workflow.match(/gh release create (?:[^\n]*\\\n)*[^\n]*/)?.[0] ?? '';
+  for (const part of ['latest.yml "$sums"', '--target "${{ github.sha }}"', '--prerelease', '--latest=false']) {
+    assert.ok(create.includes(part), `gh release create is missing ${part}`);
+  }
   // Windows PowerShell 5.1 reads a BOM-less script as the ANSI code page.
   assert.ok(!/[^\x00-\x7f]/.test(updater), 'update-server.ps1 must stay plain ASCII');
 });

@@ -314,7 +314,8 @@ test('onFullLog reads at once, files flex Mythic as Mythic, and re-reads a repla
   assert.deepEqual(s.saved().pulls.p1.debuffs.map((d) => d.id), [2]);
 });
 
-test('a replaced log that could not be read keeps the old data and is read by the next pass', async () => {
+test('a replaced log that could not be read keeps the old data and is read by a later pass', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
   let fail = false;
   const s = await setup([pull('p1', 1)], {
     answer: () => {
@@ -328,7 +329,8 @@ test('a replaced log that could not be read keeps the old data and is read by th
   await s.debuffs.idle();
   assert.equal(s.saved().pulls.p1.debuffs.length, 1);
   assert.equal(s.saved().pulls.p1.stale, true);
-  // The next pass tries once more, and a restart does too.
+  // A pass 12 hours later tries once more, and a restart does too.
+  t.mock.timers.tick(12 * HOUR);
   await s.debuffs.backfill();
   assert.equal(s.reads.length, 3);
   assert.equal(s.saved().pulls.p1.debuffs.length, 1);
@@ -421,22 +423,79 @@ test('a file the disk will not give is left alone, and its logs are not opened',
   assert.deepEqual(s.reads, []);
   assert.deepEqual(names(s), ['3000-16.json']);
   assert.equal((await s.get()).status, 500);
+  // The log was fine: the next pass after the disk gives the file reads it.
+  await fsp.rmdir(s.file());
+  assert.equal(await s.debuffs.backfill(), 1);
 });
 
-test('a failed read is not retried at once, the next pass tries once more, and a gone log is no failure', async () => {
+test('a log that cannot be read is left alone for 12 hours by every pass, and a gone log is no failure', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const s = await setup([pull('p1', 1), pull('p2', 2)], {
     answer: (id) => {
       throw Object.assign(new Error('nope'), { code: id === 'p2' ? 'ENOENT' : undefined });
     },
   });
+  const readsOf = (id) => s.reads.filter((r) => r === id).length;
   await s.debuffs.backfill();
-  assert.deepEqual(s.reads, ['p1', 'p2']);
+  assert.deepEqual([readsOf('p1'), readsOf('p2')], [1, 1]);
+  // The clean-up asks for a pass after every upload of the night.
+  for (let pass = 0; pass < 3; pass += 1) {
+    t.mock.timers.tick(HOUR);
+    await s.debuffs.backfill();
+  }
+  assert.deepEqual([readsOf('p1'), readsOf('p2')], [1, 4]);
+  assert.equal(s.logs.filter((l) => l.includes('failed')).length, 1);
+  t.mock.timers.tick(9 * HOUR);
+  await s.debuffs.backfill();
+  assert.equal(readsOf('p1'), 2);
+});
+
+test('a log that arrives after a damaged one is read at once, also when that one was gone already', async () => {
+  for (const replaced of [true, false]) {
+    let damaged = true;
+    const s = await setup([pull('p1', 1)], {
+      answer: () => {
+        if (damaged) throw Object.assign(new Error('incorrect data check'), { code: 'Z_DATA_ERROR' });
+        return [debuff(1)];
+      },
+    });
+    await s.debuffs.backfill();
+    damaged = false;
+    s.debuffs.onFullLog(s.desk.pulls[0], { replaced });
+    await s.debuffs.idle();
+    assert.equal((await s.get()).body.pulls, 1, `replaced: ${replaced}`);
+  }
+});
+
+test('a pass asked for while a damaged log is being read does not read it again', async () => {
+  let fail = null;
+  const s = await setup([pull('p1', 1)], {
+    answer: () => {
+      if (fail) throw new Error('read again');
+      return new Promise((_, reject) => (fail = reject));
+    },
+  });
+  s.debuffs.onFullLog(s.desk.pulls[0]);
+  await until(() => fail, 'the log to be opened');
+  const pass = s.debuffs.backfill();
+  await new Promise(setImmediate);
+  await s.get(); // takes its turn at the file after the pass, so the pass has queued the pull
+  fail(new Error('incorrect data check'));
+  assert.equal(await pass, 0);
+  assert.deepEqual(s.reads, ['p1']);
+});
+
+test('a log that was locked for a moment is read by the next pass', async () => {
+  const s = await setup([pull('p1', 1)]);
+  const { readFullLog } = s.desk;
+  s.desk.readFullLog = async () => {
+    throw Object.assign(new Error('EBUSY: resource busy or locked, open'), { code: 'EBUSY', syscall: 'open' });
+  };
   s.debuffs.onFullLog(s.desk.pulls[0]);
   await s.debuffs.idle();
-  assert.deepEqual(s.reads, ['p1', 'p2']);
-  await s.debuffs.backfill();
-  assert.deepEqual(s.reads, ['p1', 'p2', 'p1', 'p2']);
-  assert.equal(s.logs.filter((l) => l.includes('failed')).length, 2);
+  assert.equal(s.logs.filter((l) => l.includes('EBUSY')).length, 1);
+  s.desk.readFullLog = readFullLog;
+  assert.equal(await s.debuffs.backfill(), 1);
 });
 
 test('a bigger log that arrives during the read is still read after a restart', async () => {
@@ -563,13 +622,13 @@ const SECRET = 'debuffs-test-secret-value-long-enough';
 const GUILD = 'Room Forty';
 const OWNER = '100000000000000001';
 
-/** server.mjs on `storage`, and calls to it as the owner. */
-const startServer = async (storage, env = {}) => {
+/** server.mjs on `storage`, and calls to it as the owner. `preload`: a module that runs before it. */
+const startServer = async (storage, env = {}, preload = 'data:text/javascript,') => {
   const port = await freePort();
   const fixture = path.join(storage, 'discord.json');
   fs.writeFileSync(fixture, JSON.stringify({ roles: [], members: {} }));
   const harness = path.join(dir, '../tools/harness');
-  const child = spawn(process.execPath, ['--import', path.join(harness, 'aws-stub.mjs'), '--import', path.join(harness, 'discord-stub.mjs'), path.join(dir, 'server.mjs')], {
+  const child = spawn(process.execPath, ['--import', path.join(harness, 'aws-stub.mjs'), '--import', path.join(harness, 'discord-stub.mjs'), '--import', preload, path.join(dir, 'server.mjs')], {
     env: {
       PATH: process.env.PATH,
       RF_HARNESS_AWS_STUB: '1',
@@ -587,8 +646,8 @@ const startServer = async (storage, env = {}) => {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let out = '';
   const base = await new Promise((resolve, reject) => {
-    let out = '';
     const timer = setTimeout(() => reject(new Error(`server did not start\n${out}`)), 20000);
     const onData = (d) => {
       out += d;
@@ -613,7 +672,7 @@ const startServer = async (storage, env = {}) => {
     return { status: res.status, body: await res.json() };
   };
   const debuffs = () => call('GET', '/plans/debuffs?encounterId=3000&difficultyId=16');
-  return { api, call, debuffs, stop: () => stopChild(child) };
+  return { api, call, debuffs, log: () => out, stop: () => stopChild(child) };
 };
 
 /** A storage folder with one pull in the index. */
@@ -649,6 +708,45 @@ test('the real server reads a full log as soon as it is uploaded', async () => {
     await server.call('PUT', `/pulldesk/pulls/${id}/log`, LOG);
     assert.equal((await server.call('PUT', `/pulldesk/pulls/${id}/full`, LOG)).body.status, 'stored');
     // Well before the start-up pass.
+    await until(async () => (await server.debuffs()).body.pulls === 1, 'the debuffs of the upload');
+  } finally {
+    await server.stop();
+  }
+});
+
+// server.mjs gets a timeline reader that fails on every full log.
+const BROKEN_TIMELINES = (() => {
+  const real = JSON.stringify(new URL('./boss-timeline.mjs', import.meta.url).href);
+  const broken = `
+    import { createBossTimelines as create } from ${real};
+    export * from ${real};
+    export const createBossTimelines = (options) => ({ ...create(options), onFullLog: () => { throw new Error('broken on purpose'); } });
+  `;
+  const hooks = `
+    export const resolve = async (specifier, context, next) => {
+      const found = await next(specifier, context);
+      if (found.url !== ${real} || !context.parentURL.endsWith('/server.mjs')) return found;
+      return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(broken)}), shortCircuit: true };
+    };
+  `;
+  const preload = `
+    import { register } from 'node:module';
+    register('data:text/javascript,' + encodeURIComponent(${JSON.stringify(hooks)}));
+  `;
+  return `data:text/javascript,${encodeURIComponent(preload)}`;
+})();
+
+test('the debuffs are read from a full log that the timeline reader fails on', async () => {
+  const storage = await tempDir();
+  const server = await startServer(storage, {}, BROKEN_TIMELINES);
+  try {
+    const claim = await server.call('POST', '/pulldesk/backfill', { encounterId: 3000, encounterName: 'x', difficultyId: 16, startedAt: Date.now() - HOUR, duration: 100, result: true, bossPercent: 0 });
+    const id = claim.body.pullId;
+    await server.call('PUT', `/pulldesk/pulls/${id}/log`, LOG);
+    // The pass after that upload would read the full log too: it is over first.
+    await until(() => server.log().includes('Read boss debuffs from 0 pulls'), 'the pass after the upload');
+    assert.equal((await server.call('PUT', `/pulldesk/pulls/${id}/full`, LOG)).body.status, 'stored');
+    assert.match(server.log(), new RegExp(`Full log hook for ${id} failed: broken on purpose`));
     await until(async () => (await server.debuffs()).body.pulls === 1, 'the debuffs of the upload');
   } finally {
     await server.stop();

@@ -597,6 +597,8 @@ export const createSimQueue = ({
       pulls.delete(key);
       return io.json(res, 200, {});
     }
+    // No sims on this server: nothing to hold back.
+    if (!running && !available()) return io.json(res, 200, {});
     const starts = (unclaimed.get(member) ?? 0) + 1;
     unclaimed.set(member, starts);
     while (unclaimed.size > 500) unclaimed.delete(unclaimed.keys().next().value);

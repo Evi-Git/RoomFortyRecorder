@@ -60,7 +60,7 @@ Watching a video: app -> Cloudflare Worker -> R2 (served from Cloudflare's edge)
 ## For maintainers
 
 - **Releasing a new version:** [docs/RELEASING.md](docs/RELEASING.md). In short:
-  bump the version, run **Actions → Release**, test the draft, publish.
+  bump the version, run **Actions → Release**, try the test version, make it live.
 - **Upstream fixes:** the **Upstream sync** workflow checks the original Warcraft
   Recorder every Thursday and opens a pull request when there's something
   new. See [docs/RELEASING.md](docs/RELEASING.md).
