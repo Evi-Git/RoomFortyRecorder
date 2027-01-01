@@ -291,6 +291,15 @@ test('pictures: one that an older server let go wrong is not sent, and can be pu
   await collab.close();
 });
 
+test('pictures: the same id in both sections: the one with the sound wins', () => {
+  const pictures = { uabc1234: { ...ICON, name: 'Only a picture' }, udef1234: ICON };
+  assert.deepEqual(auraBundle([['3009', { rules: { uabc1234: RULE }, pictures }]]), {
+    3009: [{ id: 'uabc1234', ...RULE }, { id: 'udef1234', ...ICON }],
+  });
+  // Also when it is switched off: the picture doesn't come back in its place.
+  assert.deepEqual(auraBundle([['3009', { rules: { uabc1234: { ...RULE, off: true } }, pictures }]]), { 3009: [{ id: 'udef1234', ...ICON }] });
+});
+
 test('pictures: what servers and Toolkits up to 1.9.202 read always has a sound', () => {
   for (const { rules } of Object.values(PICS.sample.docs)) {
     for (const rule of Object.values(rules)) assert.equal(typeof rule.sound, 'string');

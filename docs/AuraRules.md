@@ -19,6 +19,12 @@ rule without a sound; a server of that version leaves `pictures` alone and still
 sends every sound. Taking a sound off or putting one on moves the rule in one batch
 (`del` in one section, `set` in the other) and keeps its id.
 
+**After a rollback to server 1.9.202** every sound still plays and the pictures wait in
+the file for the next update. Two things to know there: a rule with a picture that is
+deleted does not come back with Ctrl+Z, sound included (that server refuses it), and
+`unit` can change under a picture. Should an id end up in both sections, the rule with
+the sound wins, in the bundle and on the page.
+
 | Field | Value |
 | --- | --- |
 | `spellId` | 1 to 9999999 |

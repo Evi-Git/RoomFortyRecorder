@@ -1418,6 +1418,13 @@ test("another officer's picture shows up", async () => {
 
 test('a picture-only rule takes no sound place and leaves room for a sound', () => {
   const alone = { ...WITHOUT_SOUND, ...PICTURE };
+  // One id in both sections (after a rollback): the one with the sound.
+  expect(
+    model.allRules({
+      pictures: { uaaa000001: alone, uaaa000002: alone },
+      rules: { uaaa000001: RULE },
+    }),
+  ).toEqual({ uaaa000001: RULE, uaaa000002: alone });
   expect(model.placesNeeded([alone, RULE])).toBe(1);
   expect(model.nextOn({ uaaa000001: alone }, 900101)).toBe('gain');
   expect(model.nextOn({ uaaa000001: RULE }, 900101)).toBe('fade');
