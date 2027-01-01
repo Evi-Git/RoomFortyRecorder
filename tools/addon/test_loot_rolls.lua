@@ -881,7 +881,7 @@ test("6.2 rolls: an officer who hasn't loaded the raid leader's name yet doesn't
     if unit == "raid1" and not loaded then return nil end
     return names(unit)
   end
-  assertFalse(old.Loot.Running())
+  assertTrue(old.Loot.Running(), "they know that they lead")
   drop({ old, raider }, 1, RING)
   loaded = true
   W.advance(w, 15)
@@ -1042,6 +1042,17 @@ test("6.2 rolls: our own name missing for a moment doesn't make us the leader wi
   W.sendRaw(w, new, "L_RUN", { on = 1, f = 1, x = {} }, new) -- we hear ourselves, too
   assertTrue(new.Loot.LootLeader() ~= key("Newlead"))
   assertFalse(new.Loot.AmLead())
+
+  -- But the leader whose own place in the raid has no name yet leads, and rolls.
+  local old, raider, all
+  w, old, _, raider, _, all = raid()
+  namelessLeader(old)
+  assertEqual(old.Loot.LootLeader(), key("Oldlead"))
+  assertTrue(old.Loot.AmLead())
+  drop(all, 1, RING)
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
 end)
 
 test("6.2 rolls: while we look at the group, a new drop under the same id and a change of lead are safe (#375 C5)", function()

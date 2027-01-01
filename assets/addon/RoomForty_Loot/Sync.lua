@@ -192,17 +192,19 @@ end
 local function roster()
   local members, nameless, leadNameless = {}, 0, false
   local raid = type(IsInRaid) == "function" and IsInRaid()
+  local function noName(name) return not name or RF.IsSecret(name) or name == UNKNOWNOBJECT end
   local function add(unit)
     local name, realm = UnitName(unit)
-    if not name or RF.IsSecret(name) or name == UNKNOWNOBJECT then
-      nameless = nameless + 1
-      leadNameless = UnitIsGroupLeader and UnitIsGroupLeader(unit) and true or false
+    local leader = UnitIsGroupLeader and UnitIsGroupLeader(unit) and true or false
+    -- The leader's place while we lead: that is us.
+    if noName(name) and leader and UnitIsGroupLeader("player") then name, realm = UnitName("player") end
+    if noName(name) then
+      nameless, leadNameless = nameless + 1, leader
       return
     end
     if not realm or RF.IsSecret(realm) or realm == "" then
       realm = GetNormalizedRealmName and GetNormalizedRealmName() or ""
     end
-    local leader = UnitIsGroupLeader and UnitIsGroupLeader(unit) and true or false
     local _, class = nil, nil
     if type(UnitClass) == "function" then _, class = UnitClass(unit) end
     members[RF.AddonKey(name, realm)] = {
