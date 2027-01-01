@@ -1,5 +1,6 @@
 // [RoomFortyRecorder] For the person at the server PC (docs/GuildCloudServer.md):
-//   node simc-check.mjs              does SimC work here, and how long a raid takes
+//   node simc-check.mjs              does SimC work here, how long a raid takes, and
+//                                    which tier pieces are missing
 //   node simc-check.mjs <report>     compare our numbers with a Raidbots Droptimizer
 //                                    (a link, or a saved data.json)
 // Text from a report is never given to SimC: only checked numbers are read out
@@ -11,10 +12,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadEnvFile } from './env-file.mjs';
+import { createJournal } from './journal.mjs';
 import { detectReportSource, fetchReportText, specIdFromName } from './loot-sims.mjs';
+import { raidZoneAt } from './season.mjs';
 import { buildSimcInput } from './simc-input.mjs';
 import { isTwoHander, simcSlot, specOf } from './simc-items.mjs';
 import { runSimc, runStages, SimRunError, threadsFor } from './simc-runner.mjs';
+import { createTierSets, missingPieces, TIER_RAIDS } from './tier-sets.mjs';
 
 // Measured on one PC: the short test sim took 5 s on one thread, and one
 // character with about 50 drops 560 s of one thread's time.
@@ -26,10 +30,13 @@ const TEST_INPUT = [
 ].join('\n');
 
 const TEST_LIMIT_MS = 2 * 60000;
+const WEEK_MS = 7 * 24 * 60 * 60000;
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const WEAPONS = { 15: 'RANGED', 17: 'TWOHWEAPON', 26: 'RANGEDRIGHT' };
 const FURY = 72;
+
+const here = fileURLToPath(import.meta.url);
 
 class CheckError extends Error {}
 
@@ -236,6 +243,26 @@ const check = async (run, threads, cores, out, now, limitMs) => {
   out(`A whole raid for one character (about 50 drops): about ${minutes} minute${minutes === 1 ? '' : 's'}. The first real sim shows the true time.`);
 };
 
+/**
+ * Which tier pieces the sims know: of the raid that is open, or of the next one
+ * from a week before. Asks Blizzard for what is missing, and saves it where the
+ * server finds it.
+ */
+const tierLine = async (env, fetchImpl, now) => {
+  const name = raidZoneAt(now() + WEEK_MS);
+  const start = `Tier pieces of ${name}:`;
+  const raid = TIER_RAIDS.find((r) => r.name === name);
+  if (!raid) return `${start} its set numbers are not in tier-sets.mjs yet (docs/NewRaid.md).`;
+  const storage = path.resolve(env.GUILD_CLOUD_STORAGE_PATH || path.join(path.dirname(here), 'data'));
+  const journal = createJournal({ storage, env, fetchImpl });
+  const tierSets = createTierSets({ dir: path.join(storage, 'loot'), journal: () => journal, now, log: () => {} });
+  const { sets, problem } = await tierSets.of([{ id: raid.raids[0] }], { again: true });
+  const missing = missingPieces(sets);
+  if (!missing) return `${start} all known, so tokens and catalyst versions are simmed.`;
+  const why = problem ? `not all known. ${shown(problem, 300).replace(/\.$/, '')}.` : `Blizzard has none for ${missing}.`;
+  return `${start} ${why} Without them, tokens and catalyst versions are only simmed when a pasted Raidbots sim shows the piece.`;
+};
+
 /** Returns the exit code. */
 export const main = async (
   args,
@@ -267,7 +294,10 @@ export const main = async (
   const threads = threadsFor(env, cores);
   try {
     if (args.length) await compare(await readReport(args[0], fetchImpl), run, threads, out);
-    else await check(run, threads, cores, out, now, testLimitMs);
+    else {
+      await check(run, threads, cores, out, now, testLimitMs);
+      out(await tierLine(env, fetchImpl, now));
+    }
     return 0;
   } catch (error) {
     out(explain(error, args.length > 0));
@@ -290,7 +320,6 @@ export const cli = async (args, dir, { load = loadEnvFile, ...options } = {}) =>
 };
 
 // Real paths: node names the module by its own, also when started through a linked folder.
-const here = fileURLToPath(import.meta.url);
 if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(here)) {
   process.exitCode = await cli(process.argv.slice(2), path.dirname(here));
 }

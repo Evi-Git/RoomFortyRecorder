@@ -23,6 +23,7 @@ import { readJsonSafe, writeFileAtomic } from './safe-json.mjs';
 import { SimcError, SPECS, itemRows, specOf } from './simc-items.mjs';
 import { mayReplace, toSimRecord } from './simc-record.mjs';
 import { cleanRunDirs, runSimc, runStages, threadsFor } from './simc-runner.mjs';
+import { createTierSets, pastRaids } from './tier-sets.mjs';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -72,22 +73,26 @@ const queueOk = (q) =>
 /**
  * What itemRows needs, from data only: each boss's item level from the newest
  * pasted Raidbots sims that carry it, else from the Loot settings; tier pieces
- * from their catalyst rows. Bosses without a level are left out with a warning.
+ * from Blizzard (`known`, tier-sets.mjs), else from the sims' catalyst rows.
+ * Bosses without a level are left out with a warning.
  */
-export const simContent = ({ table, sims, settings, content }) => {
+export const simContent = ({ table, sims, settings, content, known = {} }) => {
   const raidIds = new Set((table?.raids ?? []).map((r) => r.id));
+  const past = pastRaids([...raidIds]);
   const pasted = Object.values(sims ?? {})
     .flatMap((charSims) => Object.values(charSims))
     .filter((r) => r?.source === 'raidbots' && !r.old)
     .sort((a, b) => b.simmedAt - a.simmedAt);
   const bossIlvl = {};
-  const tierSets = {};
+  const tierSets = Object.fromEntries(Object.entries(known).map(([cls, pieces]) => [cls, { ...pieces }]));
   for (const record of pasted) {
     const items = Object.entries(record.items ?? {}).filter(([, item]) => raidIds.has(item.instanceId));
     const cls = Object.hasOwn(SPECS, record.specId) ? SPECS[record.specId].cls.toUpperCase() : null;
     for (const [itemId, item] of items) {
       const slot = TIER_KEY[item.slot];
-      if (!item.catalyst || !cls || !slot) continue;
+      if (!item.catalyst || !cls || !slot || past.has(item.instanceId)) continue;
+      // Listed under the drop itself, the row doesn't say which piece it became.
+      if (String(item.catalyst.source) === itemId) continue;
       tierSets[cls] ??= {};
       tierSets[cls][slot] ??= Number(itemId);
     }
@@ -175,6 +180,7 @@ export const createSimQueue = ({
   tmpRoot = os.tmpdir(),
 } = {}) => {
   const { context } = loot;
+  const tierSets = createTierSets({ dir: context.dir, journal: () => context.lootJournal()?.journal, now, log });
   const exe = String(env.GUILD_CLOUD_SIMC_PATH ?? '').trim();
   const minutes = Number.parseFloat(env.GUILD_CLOUD_SIMC_TIMEOUT_MINUTES);
   const limitMs = timeoutMs ?? (minutes > 0 ? minutes : TIMEOUT_MINUTES) * MINUTE;
@@ -321,7 +327,9 @@ export const createSimQueue = ({
     const table = await context.table();
     if (table.pending > 0) throw new Later('table', 'The loot table is still loading. Try again in a few minutes.');
     const settings = await context.settings();
-    const data = simContent({ table, sims, settings, content: job.content });
+    const { sets: known } = await tierSets.of(table.raids, { signal });
+    stoppedCheck(signal);
+    const data = simContent({ table, sims, settings, content: job.content, known });
     if (data.error) throw new JobError(data.error);
     const { items, warnings } = itemRows({ character, table: data.table, content: data.content });
     if (!items.length) throw new JobError('Nothing in the loot table fits this character.');
