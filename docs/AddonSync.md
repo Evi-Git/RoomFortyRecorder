@@ -871,6 +871,8 @@ it. Addons up to 0.2.14 play the sounds and skip the rest. The values and a samp
   game refuses to pick a debuff on a raider by ID (`Blizzard_AuraContainerUtil.lua`,
   `CanApplyIdentityCandidateFilters`), so a picture also shows for look-alikes. The
   Toolkit page names them.
+- **Never one a player put on:** `isFromPlayerOrPlayerPet = false` on top of `look`, as
+  in the other displays. The page counts on it.
 - **When:** as long as the aura lasts. `on` and `every` are only for the sound; `who`
   (who sees it) and `diffs` are for both, and read the same way.
 - **Fits:** the server never sends a picture that isn't allowed for its `unit`, nor a

@@ -97,12 +97,15 @@ read and play; `planEditAll` edits, live between officers, with Undo (Ctrl+Z).
   the debuff ended after the same time again and again. One that ends at different
   times may have no length of its own, and then never shows with a length set. "Boss
   debuffs only" is not ticked on top: a debuff from an add or the ground may not count
-  as one, and would never show. Without a steady length it is what a picture starts with.
+  as one, and would never show (the card says so while it is ticked). Without a steady
+  length it is what a picture starts with.
 - **Who else it shows for** (`plans/auras/mixUps.ts`): the page names the boss's
-  other debuffs that fit too, for each of the rule's difficulties. A debuff our pulls
-  never saw end, or that was renewed for longer, is listed as "length not known". Our
-  logs hold no dispel type and not which debuffs are the boss's own, so with one of
-  those set the line says "may". Debuffs from our own side aren't looked at.
+  other debuffs that fit too, for each of the rule's difficulties. One that ends after
+  the same time again and again counts as that long, another as long as its longest. A
+  debuff our pulls never saw end, or that was renewed for longer, is listed as "length
+  not known". Our logs hold no dispel type and not which debuffs are the boss's own, so
+  with one of those set the line says "may", and never "only this one". Debuffs that
+  players put on aren't looked at: the addon leaves them out.
 - At most 30 picture rules show on one boss, the ones for every boss included; the
   page says when there are more.
 - The game takes 200 sounds in all. A rule with a sound takes one for each unit it watches
