@@ -63,8 +63,9 @@ At a ready check in a raid the raid leader's or an assistant's addon sends the
 loaded boss's plan (`PLAN_PUSH`) if it is newer than what was sent this raid week,
 or again when someone online missed it. The leader's addon then does the same for
 this week's other plans of the instance's difficulty (`PLAN_MORE`), one at a time
-and behind every other message. What was sent, and who was online then, is kept in
-`RoomFortyDB.sentPlans` for the week, so a /reload sends nothing again.
+and behind every other message, about a packet a second. What was sent, and who was
+online then, is kept in `RoomFortyDB.sentPlans` for the week, so a /reload sends
+nothing again.
 
 Which boss the raid has loaded (raid note, `assign:` lines, callouts of the pull
 timer) follows the leader. At each ready check, and at `/tk push`, the leader's
