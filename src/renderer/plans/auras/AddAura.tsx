@@ -13,6 +13,7 @@ import {
   LoadingState,
 } from '../../components/States/States';
 import SpellIcon, { loadSpellTexts } from '../../logs/SpellIcon';
+import { subscribeLive } from '../../liveEvents';
 import { getDebuffs } from '../api';
 import { FIELD } from '../ReminderSettings';
 import { Debuff, debuffFacts, mergeDebuffs } from './model';
@@ -33,6 +34,9 @@ const ADD_WHEN: Record<string, string> = {
 };
 
 const DOUBLE_CLICK_MS = 600;
+
+/** An empty list asks again: the server may still be reading old pulls. */
+const EMPTY_RETRY_MS = 30000;
 
 /** Every difficulty's debuffs of one boss, merged. */
 const Seen = ({
@@ -87,6 +91,22 @@ const Seen = ({
     };
   }, [encounterId, difficulties, attempt]);
 
+  const again =
+    found.status === 'old' ||
+    (found.status === 'ready' && !found.debuffs.length);
+  React.useEffect(() => {
+    if (!again) return undefined;
+    const ask = () => setAttempt((n) => n + 1);
+    const id = window.setInterval(ask, EMPTY_RETRY_MS);
+    const stop = subscribeLive(({ event }) => {
+      if (event === 'resync') ask();
+    });
+    return () => {
+      window.clearInterval(id);
+      stop();
+    };
+  }, [again]);
+
   if (found.status === 'loading')
     return <LoadingState label="Loading debuffs…" />;
   if (found.status === 'old')
@@ -111,7 +131,8 @@ const Seen = ({
     return (
       <EmptyState>
         No debuffs seen yet. They come from the full logs of our kills and wipes
-        of 30 seconds or more.
+        of 30 seconds or more. After a server update it can take a while until
+        they are all read.
       </EmptyState>
     );
   return (

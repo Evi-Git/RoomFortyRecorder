@@ -13,6 +13,8 @@ const ROOT = path.resolve(__dirname, '../../../..');
 let can = { planView: true, planEditAll: true };
 let oldServer = false;
 let noDebuffs = false;
+/** The server hasn't read the old pulls yet. */
+let unread = false;
 let failing: string[] = [];
 let held: ((encounterId: number) => Promise<void>) | null = null;
 let listed: unknown[] = [];
@@ -75,6 +77,7 @@ window.electron = {
         return oldServer ? gone : { ok: true, data: { docs: listed } };
       if (req.action === 'planDebuffs') {
         if (noDebuffs) return gone;
+        if (unread) return { ok: true, data: { pulls: 0, debuffs: [] } };
         if (held) await held(req.encounterId as number);
         if (req.encounterId === 3183)
           return {
@@ -208,6 +211,7 @@ beforeEach(() => {
   can = { planView: true, planEditAll: true };
   oldServer = false;
   noDebuffs = false;
+  unread = false;
   failing = [];
   held = null;
   docs = {};
@@ -665,6 +669,43 @@ test('an old server without the debuff list says so', async () => {
   noDebuffs = true;
   await open();
   expect(screen.getByText(/needs an update to list debuffs/)).toBeTruthy();
+});
+
+const live = async (event: string) => {
+  await act(async () => {
+    listeners.forEach((fn) => fn({ event }));
+  });
+  await settle();
+};
+
+test('an empty list asks again every 30 seconds, and stops once it has debuffs', async () => {
+  unread = true;
+  await open();
+  expect(screen.getByText(/After a server update it can take/)).toBeTruthy();
+  unread = false;
+  await act(async () => {
+    jest.advanceTimersByTime(30000);
+  });
+  await settle();
+  expect(screen.getByRole('button', { name: /Synthetic Brand/ })).toBeTruthy();
+  const asked = got.filter((r) => r.action === 'planDebuffs').length;
+  await act(async () => {
+    jest.advanceTimersByTime(90000);
+  });
+  await live('resync');
+  expect(got.filter((r) => r.action === 'planDebuffs')).toHaveLength(asked);
+});
+
+test('an open page notices that the server was updated', async () => {
+  oldServer = true;
+  noDebuffs = true;
+  await open();
+  expect(screen.getByText(/needs an update for aura sounds/)).toBeTruthy();
+  oldServer = false;
+  noDebuffs = false;
+  await live('resync');
+  expect(screen.queryByText(/needs an update/)).toBeNull();
+  expect(screen.getByRole('button', { name: /Synthetic Brand/ })).toBeTruthy();
 });
 
 // Rendered alone: on the page the list also goes away while the next boss's
