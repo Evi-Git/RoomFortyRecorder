@@ -11,6 +11,7 @@ Units.lua
 Display.lua
 Healers.lua
 Rules.lua
+Pictures.lua
 Sounds.lua
 SoundsPage.lua
 Sample.lua

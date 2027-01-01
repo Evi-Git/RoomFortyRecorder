@@ -103,6 +103,13 @@ Profile.DEFAULTS = {
   ["auras.overviewTextSize"] = 12,
   ["auras.guildSounds"] = true,
   ["auras.mutedSounds"] = "", -- rule ids with commas between
+  ["auras.pictures"] = true,
+  ["auras.hiddenPictures"] = "", -- rule ids with commas between
+  ["auras.picTextSize"] = 32,
+  ["auras.picRingSize"] = 96,
+  ["auras.picIconSize"] = 44,
+  ["auras.picBarSize"] = 24,
+  ["auras.picBarWidth"] = 220,
 
   -- Boss timers (RoomForty_Timers)
   ["timers.estimates"] = true,
@@ -315,8 +322,8 @@ Profile.PAGES = {
       } },
     } },
 
-  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen, and the guild's debuff sounds. Off by default: BigWigs or NSRT can show the same debuffs.",
-    master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, defensives on you, and the guild's sounds." },
+  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen, and the guild's debuff sounds and pictures. Off by default: BigWigs or NSRT can show the same debuffs.",
+    master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, defensives on you, and the guild's sounds and pictures." },
     groups = {
       { "Where and how", {
         { key = "auras.where", label = "Show them in", kind = "select", options = { { "raid", "Raids" }, { "instances", "Dungeons and raids" }, { "everywhere", "Everywhere" } }, desc = "" },
@@ -368,8 +375,14 @@ Profile.PAGES = {
         { key = "auras.overviewSpacing", label = "Raid: space between", kind = "slider", min = 0, max = 20, step = 1, desc = "" },
         { key = "auras.overviewTextSize", label = "Raid: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
       } },
-      { "Sounds", {
+      { "From the guild", {
         { key = "auras.guildSounds", label = "Guild sounds", kind = "toggle", desc = "The game plays a sound for the boss debuffs the officers picked. Mute single ones below." },
+        { key = "auras.pictures", label = "Guild pictures", kind = "toggle", desc = "An icon, bar, big text or ring for the debuffs the officers picked, or a glow on raid frames. They can also show for a similar debuff. Hide single ones below." },
+        { key = "auras.picTextSize", label = "Guild big text: size", kind = "slider", min = 16, max = 72, step = 2, desc = "" },
+        { key = "auras.picRingSize", label = "Guild rings: size", kind = "slider", min = 48, max = 240, step = 4, desc = "" },
+        { key = "auras.picIconSize", label = "Guild icons: size", kind = "slider", min = 24, max = 72, step = 2, desc = "" },
+        { key = "auras.picBarSize", label = "Guild bars: height", kind = "slider", min = 16, max = 48, step = 2, desc = "" },
+        { key = "auras.picBarWidth", label = "Guild bars: width", kind = "slider", min = 100, max = 400, step = 4, desc = "" },
       } },
     } },
 

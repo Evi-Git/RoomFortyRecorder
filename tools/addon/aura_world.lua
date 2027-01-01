@@ -10,7 +10,8 @@ for word in string.gmatch("HELPFUL HARMFUL PLAYER RAID CANCELABLE INCLUDE_NAME_P
   .. "CROWD_CONTROL RAID_IN_COMBAT RAID_PLAYER_DISPELLABLE BIG_DEFENSIVE IMPORTANT DISPELLABLE", "%S+") do
   FILTER_WORDS[word] = true
 end
-local BOOLEANS = { isFromPlayerOrPlayerPet = true, isBossOrRoleAura = true }
+local BOOLEANS = { isFromPlayerOrPlayerPet = true, isBossOrRoleAura = true, isBossAura = true }
+local DISPEL_TYPES = { Magic = true, Curse = true, Disease = true, Poison = true, Bleed = true }
 
 local hidden = newproxy(true)
 for _, op in ipairs({ "__eq", "__lt", "__le", "__add", "__sub", "__mul", "__div", "__unm", "__concat", "__index", "__tostring" }) do
@@ -36,6 +37,8 @@ local function part(G, kind, button, parent)
   function api.SetTexture(self, tex) self.texture = tex end
   function api.SetVertexColor(self, r, g, b) self.color = { r, g, b } end
   function api.SetDrawSwipe(self, on) self.swipe = on end
+  function api.SetSwipeTexture(self, tex) self.swipeTexture = tex end
+  function api.SetSwipeColor(self, r, g, b) self.swipeColor = { r, g, b } end
   function api.SetFrameLevel(self, level) self.level = level end
   function api.SetFrameStrata(self, strata) self.strata = strata end
   function api.CreateAnimationGroup(self)
@@ -130,6 +133,11 @@ local function checkCandidates(c)
   for key, value in pairs(c or {}) do
     if key == "excludeSpellIDs" then
       assert(type(value) == "table", key .. " must be a table")
+    elseif key == "maxDuration" then
+      assert(type(value) == "number" and value >= 0, "maxDuration must be a non-negative number")
+    elseif key == "includeDispelTypes" then
+      assert(type(value) == "table" and next(value), key .. " must be a map")
+      for name, on in pairs(value) do assert(DISPEL_TYPES[name] and on == true, "bad dispel type") end
     else
       assert(BOOLEANS[key] and type(value) == "boolean", "bad candidate filter " .. key)
     end
@@ -148,7 +156,7 @@ end
 
 local function newContainer(G, parent)
   local c = { parent = parent, groups = {}, order = {}, slots = {}, enabled = true, unit = "none", updates = 0, layouts = 0,
-    editMode = true, touched = 0 }
+    editMode = true, touched = 0, called = {} }
   local function group(key) return assert(c.groups[key], "no aura group " .. key) end
   local function slot(key) return assert(c.slots[key], "no aura slot " .. key) end
   function c:AddAuraSlot(key, filter, options)
@@ -212,6 +220,7 @@ local function newContainer(G, parent)
     if type(fn) == "function" then
       c[name] = function(self, ...)
         self.touched = self.touched + 1
+        self.called[name] = (self.called[name] or 0) + 1
         return fn(self, ...)
       end
     end
