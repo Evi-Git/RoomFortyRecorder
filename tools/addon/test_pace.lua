@@ -169,6 +169,7 @@ local function game(opts, fn)
     _G.UnitExists = function(unit) return g.units[unit] ~= nil end
     _G.UnitName = function(unit)
       if unit == "player" then return "Tester", "Area52" end
+      if not g.units[unit] then return nil end -- as in the game; other modules ask too
       return hide(g.units[unit].name), hide("")
     end
     _G.UnitHealthPercent = function(unit, predicted, curve)
