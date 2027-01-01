@@ -42,17 +42,18 @@ local function place()
   if type(IsInInstance) ~= "function" or type(GetInstanceInfo) ~= "function" then return nil end
   local inside, instance = IsInInstance()
   if not inside or RF.IsSecret(instance) then return nil end
-  if instance == "arena" then return "arena", instance end
+  local _, _, difficulty, _, _, _, _, map = GetInstanceInfo()
+  local visit = instance .. tostring(RF.SafeNumber(map))
+  if instance == "arena" then return "arena", visit end
   if instance == "pvp" then
-    if pvp("IsRatedSoloRBG") or pvp("IsSoloRBG") then return "bgBlitz", instance end
-    return pvp("IsRatedBattleground") and "bgRated" or "bg", instance
+    if pvp("IsRatedSoloRBG") or pvp("IsSoloRBG") then return "bgBlitz", visit end
+    return pvp("IsRatedBattleground") and "bgRated" or "bg", visit
   end
   local list = BY_DIFFICULTY[instance]
   if not list then return nil end
-  local _, _, difficulty, _, _, _, _, map = GetInstanceInfo()
   difficulty = RF.RaidDifficulty(RF.SafeNumber(difficulty))
   if not difficulty or difficulty == 0 then return nil, nil, true end
-  return list[difficulty] or (instance == "scenario" and "scenario") or nil, instance .. tostring(RF.SafeNumber(map))
+  return list[difficulty] or (instance == "scenario" and "scenario") or nil, visit
 end
 
 -- The kind and the visit when this place is one to record.
@@ -202,6 +203,7 @@ function CombatLog.OnEvent(event, isInitialLogin)
   -- A new game session: whatever logs now was not started by us.
   if event == "PLAYER_ENTERING_WORLD" and isInitialLogin == true then setOurs(false) end
   CombatLog.Check()
+  if not (isOn() or ours()) then return end -- nothing to look again for
   local _, _, unsure = place()
   if unsure and not lookingAgain then
     lookingAgain = true

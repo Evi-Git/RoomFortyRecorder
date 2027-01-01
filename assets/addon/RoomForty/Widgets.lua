@@ -381,60 +381,12 @@ function Widgets.AttachTooltip(frame, titleOrFn, bodyOrFn, anchor)
   end)
 end
 
--- ---- Crisp Arrow / Icon Texture Helper (fixes Q8 blank ASCII buttons) ------
-
-local ARROW_TEXTURE = "Interface\\Buttons\\Arrow-Up-Up"
-local ARROW_ROTATIONS = {
-  up = 0,
-  left = math.pi * 0.5,
-  down = math.pi,
-  right = -math.pi * 0.5,
-}
-
+--- A chevron: "up", "down", "left" or "right".
 function Widgets.CreateArrowTexture(parent, direction, size)
   local tex = parent:CreateTexture(nil, "OVERLAY")
-  local sz = size or 12
-  tex:SetSize(sz, sz)
-  local usedAtlas = false
-  if type(tex.SetAtlas) == "function" then
-    local atlasByDir = {
-      up = "Minimal_SliderBar_Button_Left", -- rotated below if needed; prefer clean chevron
-      down = "Minimal_SliderBar_Button_Right",
-      left = "Minimal_SliderBar_Button_Left",
-      right = "Minimal_SliderBar_Button_Right",
-    }
-    -- Try Blizzard's crisp white chevron atlas first; fall back to rotated arrow texture.
-    local ok = pcall(tex.SetAtlas, tex, "common-icon-forwardarrow", false)
-    if ok and tex:GetAtlas() then
-      usedAtlas = true
-      local rotByDir = {
-        right = 0,
-        up = math.pi * 0.5,
-        left = math.pi,
-        down = -math.pi * 0.5,
-      }
-      if type(tex.SetRotation) == "function" then
-        tex:SetRotation(rotByDir[direction] or 0)
-      end
-    elseif atlasByDir[direction] then
-      local ok2 = pcall(tex.SetAtlas, tex, atlasByDir[direction], false)
-      if ok2 and tex:GetAtlas() then
-        usedAtlas = true
-        if direction == "up" and type(tex.SetRotation) == "function" then
-          tex:SetRotation(-math.pi * 0.5)
-        elseif direction == "down" and type(tex.SetRotation) == "function" then
-          tex:SetRotation(-math.pi * 0.5)
-        end
-      end
-    end
-  end
-  if not usedAtlas then
-    tex:SetTexture(ARROW_TEXTURE)
-    tex:SetTexCoord(0.15, 0.85, 0.15, 0.85)
-    if type(tex.SetRotation) == "function" then
-      tex:SetRotation(ARROW_ROTATIONS[direction] or 0)
-    end
-  end
+  tex:SetSize(size or 12, size or 12)
+  local upright = direction == "up" or direction == "down"
+  RF.Theme.SetIcon(tex, upright and "down" or "right", direction == "up" or direction == "left")
   local col = RF.Theme.GetColor("textPrimary")
   tex:SetVertexColor(col[1], col[2], col[3], 0.95)
   return tex
@@ -473,6 +425,13 @@ local BUTTON_VARIANTS = {
   },
 }
 
+local fits = setmetatable({}, { __mode = "k" }) -- how each button finds its width
+
+--- Another font for our windows: buttons on the screen get the width for it.
+function Widgets.RefitButtons()
+  for _, fit in pairs(fits) do fit() end
+end
+
 function Widgets.CreateButton(parent, opts)
   opts = opts or {}
   local variantName = opts.variant or "secondary"
@@ -484,17 +443,33 @@ function Widgets.CreateButton(parent, opts)
   btn._enabled = opts.disabled ~= true
   btn._active = opts.active == true
   btn._hovered = false
-  btn._fontSize = opts.fontSize or 12
+  btn._fontSize = opts.fontSize or 13
+  -- `width` is the least: a wider font, or a longer label, makes the button wider. A
+  -- `fixed` one is as wide as its place and cuts the text instead.
+  local leastWidth = opts.width or 96
+  local padding = (opts.height or 26) < 24 and 8 or 12
 
   local text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   text:SetPoint("CENTER", 0, 0)
   RF.Theme.StyleFontString(text, btn._fontSize, v.text, "window")
   text:SetText(opts.label or "")
   btn.label = text
+  if opts.fixed then
+    text:SetPoint("LEFT", btn, "LEFT", 8, 0)
+    text:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
+    text:SetWordWrap(false)
+    text:SetJustifyH(opts.justify or "CENTER")
+  end
 
   if opts.arrow then
     btn.iconTex = Widgets.CreateArrowTexture(btn, opts.arrow, opts.iconSize or 12)
     btn.iconTex:SetPoint("CENTER", 0, 0)
+    text:SetText("")
+  elseif opts.glyph then
+    btn.iconTex = btn:CreateTexture(nil, "OVERLAY")
+    btn.iconTex:SetSize(opts.iconSize or 12, opts.iconSize or 12)
+    btn.iconTex:SetPoint("CENTER", 0, 0)
+    RF.Theme.SetIcon(btn.iconTex, opts.glyph)
     text:SetText("")
   elseif opts.icon then
     local ic = btn:CreateTexture(nil, "OVERLAY")
@@ -517,7 +492,15 @@ function Widgets.CreateButton(parent, opts)
     btn.iconTex = ic
   end
 
-  local function refreshVisual()
+  local function fit()
+    if opts.fixed then return end
+    local wide = math.ceil(text:GetStringWidth() or 0)
+    if wide == 0 then return end -- only an icon: its size is given; or hidden and not measured yet: OnShow
+    local beside = opts.icon and (opts.iconSize or 14) + 5 or 0
+    btn:SetWidth(math.max(leastWidth, wide + beside + 2 * padding))
+  end
+
+  local function paint()
     local pal = RF.Theme.GetPalette()
     if not btn._enabled then
       RF.Theme.ApplyBackdrop(btn, "bgDisabled", "borderHairline")
@@ -537,6 +520,11 @@ function Widgets.CreateButton(parent, opts)
       local icCol = (btn._active or btn._hovered) and pal.accentCyan or pal.textPrimary
       btn.iconTex:SetVertexColor(icCol[1], icCol[2], icCol[3], 1.0)
     end
+  end
+
+  local function refreshVisual()
+    paint()
+    fit() -- after it: another font may have been picked
   end
 
   btn.RefreshVisual = refreshVisual
@@ -562,6 +550,7 @@ function Widgets.CreateButton(parent, opts)
 
   function btn:SetLabel(str)
     self.label:SetText(str or "")
+    fit()
   end
 
   btn:SetScript("OnEnter", function(self)
@@ -579,6 +568,8 @@ function Widgets.CreateButton(parent, opts)
     self._hovered = false
     refreshVisual()
   end)
+  btn:SetScript("OnShow", fit)
+  fits[btn] = fit
   if type(opts.onClick) == "function" then
     btn:SetScript("OnClick", function(self, button)
       if not self._enabled then
@@ -666,7 +657,7 @@ function Widgets.CreateWindowShell(opts)
   header.bg = hBg
 
   local hDiv = header:CreateTexture(nil, "BORDER")
-  hDiv:SetHeight(1)
+  hDiv:SetHeight(RF.Theme.Pixel(header))
   hDiv:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 0)
   hDiv:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 0)
   local divCol = RF.Theme.GetColor("borderHairline")
@@ -674,32 +665,32 @@ function Widgets.CreateWindowShell(opts)
   header.divider = hDiv
   f.header = header
 
-  -- Accent bar + title + optional subtitle
-  local accentDot = header:CreateTexture(nil, "OVERLAY")
-  accentDot:SetSize(3, 18)
-  accentDot:SetPoint("LEFT", header, "LEFT", 12, 0)
-  local cy = RF.Theme.GetColor("accentCyan")
-  accentDot:SetColorTexture(cy[1], cy[2], cy[3], 1.0)
-  f.accentDot = accentDot
+  -- Our mark, the title, and what it is about
+  local logo = header:CreateTexture(nil, "OVERLAY")
+  logo:SetSize(opts.logoSize or 24, opts.logoSize or 24)
+  logo:SetPoint("LEFT", header, "LEFT", 12, 0)
+  RF.Theme.SetIcon(logo, "logo")
+  local grey = RF.Theme.GetColor("textSecondary") -- as the subtitle
+  logo:SetVertexColor(grey[1], grey[2], grey[3], 1)
+  f.logo = logo
 
   local titleText = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  titleText:SetPoint("LEFT", accentDot, "RIGHT", 8, 0)
-  RF.Theme.StyleFontString(titleText, opts.titleSize or 15, "textPrimary", "window")
+  titleText:SetPoint("LEFT", logo, "RIGHT", 9, 0)
+  RF.Theme.StyleFontString(titleText, opts.titleSize or 16, "textPrimary", "window")
   titleText:SetText(opts.title or "Toolkit")
   f.titleText = titleText
 
   local subtitleText = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   subtitleText:SetPoint("LEFT", titleText, "RIGHT", 8, -1)
-  RF.Theme.StyleFontString(subtitleText, 10.5, "textMuted", "window")
+  RF.Theme.StyleFontString(subtitleText, opts.subtitleSize or 12, "textSecondary", "window")
   subtitleText:SetText(opts.subtitle or "")
   f.subtitleText = subtitleText
 
   if opts.showClose ~= false then
     local closeBtn = Widgets.CreateButton(header, {
-      label = "X",
+      glyph = "close",
       width = 26,
       height = 26,
-      fontSize = 11.5,
       variant = "secondary",
       tooltipTitle = "Close",
       tooltip = "Press Esc to close",
@@ -739,14 +730,39 @@ end
 
 -- ---- 3. RF.ToggleSwitch ----------------------------------------------------
 
+-- A pill: two round ends and what is between them. `Paint(color, alpha)` tints all of it.
+local function createPill(parent, width, height)
+  local pill = CreateFrame("Frame", nil, parent)
+  pill:SetSize(width, height)
+  local first = pill:CreateTexture(nil, "ARTWORK")
+  first:SetSize(height / 2, height)
+  first:SetPoint("LEFT", pill, "LEFT", 0, 0)
+  RF.Theme.SetDisc(first, "left")
+  local last = pill:CreateTexture(nil, "ARTWORK")
+  last:SetSize(height / 2, height)
+  last:SetPoint("RIGHT", pill, "RIGHT", 0, 0)
+  RF.Theme.SetDisc(last, "right")
+  local middle = pill:CreateTexture(nil, "ARTWORK")
+  middle:SetPoint("TOPLEFT", first, "TOPRIGHT", 0, 0)
+  middle:SetPoint("BOTTOMRIGHT", last, "BOTTOMLEFT", 0, 0)
+  middle:SetTexture(RF.Theme.WHITE_TEX)
+  function pill:Paint(color, alpha)
+    for _, part in ipairs({ first, middle, last }) do
+      part:SetVertexColor(color[1], color[2], color[3], alpha or 1)
+    end
+  end
+  return pill
+end
+
 function Widgets.CreateToggleSwitch(parent, opts)
   opts = opts or {}
   local compact = opts.compact == true
-  local trackW = opts.width or (compact and 36 or 40)
-  local trackH = opts.height or (compact and 18 or 20)
-  local knobSz = compact and 12 or 14
+  local trackW = opts.width or (compact and 32 or 38)
+  local trackH = opts.height or (compact and 16 or 20)
+  local gap = 3 -- around the knob, the same on every side
+  local knobSz = trackH - 2 * gap
   local showText = opts.showLabel ~= false
-  local fontSize = opts.fontSize or 11.5
+  local fontSize = opts.fontSize or 12.5
   local totalW = showText and (trackW + 34) or trackW
 
   local holder = CreateFrame("Button", nil, parent)
@@ -755,14 +771,13 @@ function Widgets.CreateToggleSwitch(parent, opts)
   holder._enabled = opts.disabled ~= true
   holder._onChange = opts.onChange
 
-  local track = CreateFrame("Frame", nil, holder, "BackdropTemplate")
-  track:SetSize(trackW, trackH)
+  local track = createPill(holder, trackW, trackH)
   track:SetPoint("LEFT", holder, "LEFT", 0, 0)
   holder.track = track
 
   local knob = track:CreateTexture(nil, "OVERLAY")
   knob:SetSize(knobSz, knobSz)
-  knob:SetTexture(RF.Theme.WHITE_TEX)
+  RF.Theme.SetDisc(knob)
   holder.knob = knob
 
   if showText then
@@ -774,36 +789,21 @@ function Widgets.CreateToggleSwitch(parent, opts)
 
   local function refresh()
     local pal = RF.Theme.GetPalette()
-    local on = holder._value == true
-    local en = holder._enabled == true
+    local on, en, hovered = holder._value == true, holder._enabled == true, holder._hovered == true
     knob:ClearAllPoints()
+    knob:SetPoint("LEFT", track, "LEFT", on and (trackW - knobSz - gap) or gap, 0)
+    local knobCol = en and pal.textPrimary or pal.textMuted
+    knob:SetVertexColor(knobCol[1], knobCol[2], knobCol[3], en and (on and 1 or 0.9) or 0.55)
     if not en then
-      RF.Theme.ApplyBackdrop(track, "bgDisabled", "borderHairline")
-      track:SetBackdropBorderColor(pal.borderHairline[1], pal.borderHairline[2], pal.borderHairline[3], 0.35)
-      knob:SetPoint("LEFT", track, "LEFT", on and (trackW - knobSz - 2) or 2, 0)
-      knob:SetVertexColor(pal.textMuted[1], pal.textMuted[2], pal.textMuted[3], 0.55)
-      if holder.stateLabel then
-        RF.Theme.StyleFontString(holder.stateLabel, fontSize, "textMuted", "window")
-        holder.stateLabel:SetText(on and "On" or "Off")
-      end
-      return
-    end
-    if on then
-      RF.Theme.ApplyBackdrop(track, "bgToggleOn", "bgToggleOn")
-      knob:SetPoint("LEFT", track, "LEFT", trackW - knobSz - 2, 0)
-      knob:SetVertexColor(pal.textPrimary[1], pal.textPrimary[2], pal.textPrimary[3], 1.0)
-      if holder.stateLabel then
-        RF.Theme.StyleFontString(holder.stateLabel, fontSize, "textPrimary", "window")
-        holder.stateLabel:SetText("On")
-      end
+      track:Paint(pal.bgToggleOff, 0.5)
+    elseif on then
+      track:Paint(hovered and pal.bgToggleOnHover or pal.bgToggleOn)
     else
-      RF.Theme.ApplyBackdrop(track, "bgToggleOff", "borderHairline")
-      knob:SetPoint("LEFT", track, "LEFT", 2, 0)
-      knob:SetVertexColor(pal.textPrimary[1], pal.textPrimary[2], pal.textPrimary[3], 0.90)
-      if holder.stateLabel then
-        RF.Theme.StyleFontString(holder.stateLabel, fontSize, "textMuted", "window")
-        holder.stateLabel:SetText("Off")
-      end
+      track:Paint(hovered and pal.bgToggleOffHover or pal.bgToggleOff)
+    end
+    if holder.stateLabel then
+      RF.Theme.StyleFontString(holder.stateLabel, fontSize, en and on and "textPrimary" or "textMuted", "window")
+      holder.stateLabel:SetText(on and "On" or "Off")
     end
   end
 
@@ -834,15 +834,15 @@ function Widgets.CreateToggleSwitch(parent, opts)
     end
     self:SetValue(not self._value, false)
   end)
-  holder:SetScript("OnEnter", function(self)
-    if self._enabled and not self._value then
-      local pal = RF.Theme.GetPalette()
-      track:SetBackdropBorderColor(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 0.75)
+  local function hover(on)
+    return function(self)
+      self._hovered = on
+      refresh()
     end
-  end)
-  holder:SetScript("OnLeave", function()
-    refresh()
-  end)
+  end
+  holder:SetScript("OnEnter", hover(true))
+  holder:SetScript("OnLeave", hover(false))
+  holder:SetScript("OnHide", hover(false))
 
   if opts.tooltip or opts.tooltipTitle then
     Widgets.AttachTooltip(holder, opts.tooltipTitle, opts.tooltip)
@@ -854,10 +854,12 @@ end
 
 -- ---- 4. RF.SliderWithInput (Q5 + GQ-11 gear panels + TR scroll-wheel) ------
 
+local HANDLE = 14 -- the slider's round handle
+
 function Widgets.CreateSliderWithInput(parent, opts)
   opts = opts or {}
   local width = opts.width or 224
-  local fontSize = opts.fontSize or 11.5
+  local fontSize = opts.fontSize or 12.5
   local boxW = opts.boxWidth or (opts.compact and 52 or 62)
   local boxH = opts.compact and 22 or 24
   local height = opts.showMinMax and 34 or (boxH + 4)
@@ -902,7 +904,9 @@ function Widgets.CreateSliderWithInput(parent, opts)
   slider:EnableMouseWheel(true)
   container.slider = slider
 
-  local trackBg = CreateFrame("Frame", nil, slider, "BackdropTemplate")
+  -- Beside the slider, one level below: a frame on top would cover the handle.
+  local trackBg = CreateFrame("Frame", nil, container, "BackdropTemplate")
+  slider:SetFrameLevel((trackBg:GetFrameLevel() or 1) + 1)
   trackBg:SetHeight(6)
   trackBg:SetPoint("LEFT", slider, "LEFT", 0, 0)
   trackBg:SetPoint("RIGHT", slider, "RIGHT", 0, 0)
@@ -917,9 +921,9 @@ function Widgets.CreateSliderWithInput(parent, opts)
   container.fill = fill
 
   local thumb = slider:CreateTexture(nil, "OVERLAY")
-  thumb:SetSize(10, 16)
-  thumb:SetColorTexture(cy[1], cy[2], cy[3], 1.0)
+  RF.Theme.SetDisc(thumb)
   slider:SetThumbTexture(thumb)
+  thumb:SetSize(HANDLE, HANDLE)
   container.thumb = thumb
 
   if opts.showMinMax then
@@ -940,8 +944,8 @@ function Widgets.CreateSliderWithInput(parent, opts)
     local span = state.max - state.min
     local pct = (span > 0) and ((state.value - state.min) / span) or 0
     if pct < 0 then pct = 0 elseif pct > 1 then pct = 1 end
-    local w = (trackBg:GetWidth() or 120) - 2
-    fill:SetWidth(math.max(1, w * pct))
+    -- To the middle of the handle, which never leaves the line.
+    fill:SetWidth(HANDLE / 2 + math.max(0, (trackBg:GetWidth() or 120) - HANDLE) * pct)
   end
 
   local function applyValue(newVal, silent)
@@ -995,11 +999,13 @@ function Widgets.CreateSliderWithInput(parent, opts)
     if state.enabled then
       RF.Theme.ApplyBackdrop(edit, "bgControl", "borderHairline")
       RF.Theme.StyleFontString(edit, fontSize, "textPrimary", "window")
-      thumb:SetColorTexture(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1.0)
+      thumb:SetVertexColor(pal.textPrimary[1], pal.textPrimary[2], pal.textPrimary[3], 1)
+      fill:SetAlpha(1)
     else
       RF.Theme.ApplyBackdrop(edit, "bgDisabled", "borderHairline")
       RF.Theme.StyleFontString(edit, fontSize, "textMuted", "window")
-      thumb:SetColorTexture(pal.textMuted[1], pal.textMuted[2], pal.textMuted[3], 0.6)
+      thumb:SetVertexColor(pal.textMuted[1], pal.textMuted[2], pal.textMuted[3], 1)
+      fill:SetAlpha(0.4)
     end
   end
 
@@ -1131,7 +1137,7 @@ function Widgets.CreateDropdown(parent, opts)
   dropdownCounter = dropdownCounter + 1
   local width = opts.width or 168
   local height = opts.height or 26
-  local fontSize = opts.fontSize or 11.5
+  local fontSize = opts.fontSize or 12.5
   local menuName = "RoomFortyDropdownMenu" .. tostring(dropdownCounter)
 
   local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
@@ -1264,7 +1270,7 @@ function Widgets.CreateDropdown(parent, opts)
       menu.search:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -5, -5)
       menu.none = menu:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       menu.none:SetPoint("TOPLEFT", menu, "TOPLEFT", 12, -(SEARCH_H + 10))
-      RF.Theme.StyleFontString(menu.none, 11.5, "textMuted", "window")
+      RF.Theme.StyleFontString(menu.none, 12.5, "textMuted", "window")
       menu.none:SetText("Nothing found")
     end
     return menu.search
@@ -1313,14 +1319,25 @@ function Widgets.CreateDropdown(parent, opts)
     paintRows()
   end
 
+  -- A list opens where the chosen one is, with two above it.
+  local function showChosen()
+    for i, opt in ipairs(btn._multi and {} or menu._matches or {}) do
+      if isChosen((optionOf(opt))) then
+        menu.scrollWrap.ScrollTo((i - 3) * MENU_ROW_H)
+        return
+      end
+    end
+  end
+
   -- Put the options now in view on the rows.
   function paintRows()
     local options, child, rowH = menu._matches or {}, menu.scrollWrap.child, MENU_ROW_H
     local first = math.floor((menu.scrollWrap.scroll:GetVerticalScroll() or 0) / rowH)
     local pal = RF.Theme.GetPalette()
-    for i = 1, math.max(#menu._rows, math.min(#options, visibleRows() + 1)) do
+    local inView = visibleRows() + 1
+    for i = 1, math.max(#menu._rows, math.min(#options, inView)) do
       local at = first + i
-      if options[at] == nil then
+      if i > inView or options[at] == nil then -- a list with ticks is longer, and shares its rows
         if menu._rows[i] then
           menu._rows[i]:Hide()
         end
@@ -1364,7 +1381,7 @@ function Widgets.CreateDropdown(parent, opts)
         row:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -((at - 1) * rowH))
 
         local function style(colorKey)
-          RF.Theme.StyleFontString(row.text, 11.5, colorKey, "window")
+          RF.Theme.StyleFontString(row.text, 12.5, colorKey, "window")
           if font then
             row.text:SetFont(font, 13, "")
           end
@@ -1463,6 +1480,7 @@ function Widgets.CreateDropdown(parent, opts)
     end
     activeDropdownMenu = menu
     menu:Show()
+    showChosen()
     -- Type at once. Not in combat: the box would take the movement keys.
     if menu.search and menu.search:IsShown() and not (type(InCombatLockdown) == "function" and InCombatLockdown()) then
       menu.search:SetFocus()
@@ -1588,6 +1606,11 @@ function Widgets.CreateScrollContainer(parent, opts)
       bar:SetValue(0)
       scroll:SetVerticalScroll(0)
     end,
+    ScrollTo = function(y)
+      updateScrollRange()
+      local _, most = bar:GetMinMaxValues()
+      bar:SetValue(math.max(0, math.min(most or 0, y)))
+    end,
   }
 end
 
@@ -1605,13 +1628,13 @@ function Widgets.CreateEditBox(parent, opts)
   local rightInset = opts.showClear and 24 or 8
   box:SetTextInsets(leftInset, rightInset, 0, 0)
   RF.Theme.ApplyBackdrop(box, "bgControl", "borderHairline")
-  RF.Theme.StyleFontString(box, opts.fontSize or 11.5, "textPrimary", "window")
+  RF.Theme.StyleFontString(box, opts.fontSize or 12.5, "textPrimary", "window")
 
   local placeholder = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  placeholder:SetPoint("LEFT", box, "LEFT", leftInset, 0)
+  placeholder:SetPoint("LEFT", box, "LEFT", leftInset + 3, 0) -- beside the cursor, not under it
   placeholder:SetPoint("RIGHT", box, "RIGHT", -rightInset, 0)
   placeholder:SetJustifyH("LEFT")
-  RF.Theme.StyleFontString(placeholder, opts.fontSize or 11.5, "textMuted", "window")
+  RF.Theme.StyleFontString(placeholder, opts.fontSize or 12.5, "textMuted", "window")
   placeholder:SetText(opts.placeholder or "")
   box.placeholder = placeholder
 
@@ -1620,16 +1643,17 @@ function Widgets.CreateEditBox(parent, opts)
     clearBtn = CreateFrame("Button", nil, box)
     clearBtn:SetSize(18, 18)
     clearBtn:SetPoint("RIGHT", box, "RIGHT", -4, 0)
-    local cf = clearBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    cf:SetPoint("CENTER", 0, 0)
-    RF.Theme.StyleFontString(cf, 11, "textMuted", "window")
-    cf:SetText("x")
-    clearBtn:SetScript("OnEnter", function()
-      RF.Theme.StyleFontString(cf, 11, "textPrimary", "window")
-    end)
-    clearBtn:SetScript("OnLeave", function()
-      RF.Theme.StyleFontString(cf, 11, "textMuted", "window")
-    end)
+    local cross = clearBtn:CreateTexture(nil, "OVERLAY")
+    cross:SetSize(10, 10)
+    cross:SetPoint("CENTER", 0, 0)
+    RF.Theme.SetIcon(cross, "close")
+    local function tint(colorKey)
+      local c = RF.Theme.GetColor(colorKey)
+      cross:SetVertexColor(c[1], c[2], c[3], 1)
+    end
+    tint("textSecondary")
+    clearBtn:SetScript("OnEnter", function() tint("textPrimary") end)
+    clearBtn:SetScript("OnLeave", function() tint("textSecondary") end)
     clearBtn:SetScript("OnClick", function()
       box:SetText("")
       box:ClearFocus()
@@ -1718,7 +1742,7 @@ function Widgets.CreateCollapsibleEditorSection(parent, opts)
 
   local title = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("LEFT", check, "RIGHT", 8, 0)
-  RF.Theme.StyleFontString(title, 12, "textPrimary", "window")
+  RF.Theme.StyleFontString(title, 13, "textPrimary", "window")
   title:SetText(opts.title or "Section")
   sec.title = title
 
@@ -1737,20 +1761,16 @@ function Widgets.CreateCollapsibleEditorSection(parent, opts)
     if sec._expanded then
       RF.Theme.ApplyBackdrop(check, "bgAccentBtn", "accentCyan")
       checkFill:Show()
-      RF.Theme.StyleFontString(title, 12, "textPrimary", "window")
-      if type(chev.SetRotation) == "function" then
-        chev:SetRotation(-math.pi * 0.5)
-      end
+      RF.Theme.StyleFontString(title, 13, "textPrimary", "window")
+      RF.Theme.SetIcon(chev, "down")
       chev:SetVertexColor(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
       content:Show()
       sec:SetHeight(headerH + content:GetHeight() + 10)
     else
       RF.Theme.ApplyBackdrop(check, "bgControl", "borderHairline")
       checkFill:Hide()
-      RF.Theme.StyleFontString(title, 12, "textSecondary", "window")
-      if type(chev.SetRotation) == "function" then
-        chev:SetRotation(0)
-      end
+      RF.Theme.StyleFontString(title, 13, "textSecondary", "window")
+      RF.Theme.SetIcon(chev, "right")
       chev:SetVertexColor(pal.textMuted[1], pal.textMuted[2], pal.textMuted[3], 1)
       content:Hide()
       sec:SetHeight(headerH)
@@ -1810,7 +1830,8 @@ function Widgets.CreateSyncStatusPill(parent, opts)
   label:SetPoint("RIGHT", pill, "RIGHT", -8, 0)
   label:SetJustifyH("LEFT")
   label:SetWordWrap(false)
-  RF.Theme.StyleFontString(label, 11, "textSecondary", "window")
+  local fontSize = opts.fontSize or 11
+  RF.Theme.StyleFontString(label, fontSize, "textSecondary", "window")
   pill.label = label
 
   function pill:SetStatus(text, tone, autoResize)
@@ -1820,10 +1841,10 @@ function Widgets.CreateSyncStatusPill(parent, opts)
     local bCol = pal[t.border] or pal.borderHairline
     dot:SetVertexColor(dCol[1], dCol[2], dCol[3], 1.0)
     self:SetBackdropBorderColor(bCol[1], bCol[2], bCol[3], tone == "muted" and 0.55 or 0.72)
-    RF.Theme.StyleFontString(label, 11, t.text, "window")
+    RF.Theme.StyleFontString(label, fontSize, t.text, "window")
     label:SetText(text or "")
     if autoResize ~= false and type(label.GetStringWidth) == "function" then
-      local w = math.max(opts.minWidth or 106, math.ceil((label:GetStringWidth() or 80) + 32))
+      local w = math.max(opts.minWidth or 106, math.ceil((label:GetStringWidth() or 80) + 36))
       if opts.maxWidth then
         w = math.min(opts.maxWidth, w)
       end

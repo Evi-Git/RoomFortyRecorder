@@ -431,6 +431,9 @@ t.mocked(function(env)
     for _, frame in ipairs({ look, look.stage, still("text"), still("text").samples[1] }) do
       assertEqual(frame:GetScript("OnUpdate"), nil)
     end
+    P.SetOverride("reminders.iconGlow", false)
+    assertTrue(string.find(still("text").samples[2].label:GetText(), "|cff38bdf8(2.4)", 1, true) ~= nil, "no highlight, no red")
+    P.SetOverride("reminders.iconGlow", true)
     P.SetOverride("reminders.decimalsThreshold", 0)
     assertTrue(string.find(still("text").samples[2].label:GetText(), "(3)", 1, true) ~= nil)
 

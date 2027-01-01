@@ -1305,6 +1305,7 @@ test("next boss: no officer's plan changes the boss a leader picked, so the raid
     g.Rem.LivePush.OnReadyCheck()
     g.run(5)
     assertEqual(string.sub(told(g, out), 1, 9), "BOSS 3430")
+    g.run(60)
     for _, ev in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END" }) do g.fire(ev, 3430, "Boss", 16, 20, 1) end
     assertEqual(push(3431), 3431, "after the kill an officer may say what is next")
   end)
@@ -1330,6 +1331,63 @@ test("next boss: a leader who picked none follows an assistant, and the raid is 
     assertEqual(push(3431), 3430)
     for _, ev in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END" }) do g.fire(ev, 3430, "Boss", 16, 20, 0) end
     assertEqual(push(3431), 3430)
+  end)
+end)
+
+test("next boss: after a wipe the leader is held as long as the raid they told (#405 A1)", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    throttled(g)
+    threeOfUs("Tester")
+    for _, ev in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END" }) do g.fire(ev, 3430, "Boss", 16, 20, 0) end
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    local push = newerPlans(g)
+    assertEqual(push(3431), 3430)
+    g.run(41)
+    assertEqual(push(3431), 3431)
+  end)
+end)
+
+test("next boss: the other plans go one at a time, also after a pick (#405 A2)", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    throttled(g)
+    local Comms, last, overlaps, more = g.RF.Comms, nil, 0, 0
+    local send = Comms.Send
+    Comms.Send = function(kind, ...)
+      local busy = kind == "PLAN_MORE" and Comms.IsWaiting(last)
+      local r = { send(kind, ...) }
+      if kind == "PLAN_MORE" then
+        last, more = r[5], more + 1
+        overlaps = overlaps + (busy and 1 or 0)
+      end
+      return unpack(r, 1, 5)
+    end
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(15) -- 3430 is half out as PLAN_MORE
+    g.RF.FireCallback("SELECT_BOSS", "3430")
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(400)
+    assertTrue(more >= 7, more)
+    assertEqual(overlaps, 0)
+  end)
+end)
+
+test("next boss: a namesake of a leader from another realm is not the leader (#405 A3)", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    threeOfUs("Officer")
+    _G.GetNumGroupMembers = function() return 4 end
+    _G.UnitName = function(u)
+      if u == "player" or u == "raid1" then return "Tester" end
+      if u == "raid2" then return "Officer", "Illidan" end
+      return u == "raid3" and "Second" or u == "raid4" and "Officer" or nil
+    end
+    _G.UnitIsGroupLeader = function(u) return u == "raid2" end
+    _G.UnitIsGroupAssistant = function(u) return u == "raid3" or u == "raid4" end
+    g.Rem.LivePush.HandleBoss({ e = 3430, d = 16 }, "Officer")
+    assertEqual(g.rt.encounterId, 3430)
+    assertEqual(newerPlans(g)(3431), 3431, "holds off nobody")
+    g.Rem.LivePush.HandleBoss({ e = 3430, d = 16 }, "Officer-Illidan")
+    assertEqual(newerPlans(g)(3431), 3430)
   end)
 end)
 

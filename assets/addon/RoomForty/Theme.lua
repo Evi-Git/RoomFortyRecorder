@@ -33,11 +33,12 @@ local RAID_TARGET_ALIASES = {
 local GLASS_PALETTE = {
   name = "Atmospheric Glass",
 
-  -- GQ-10 primary tokens
-  bgShell = { 0.043, 0.063, 0.090, 0.96 },       -- #0B1017
-  bgHeaderTop = { 0.078, 0.114, 0.161, 0.98 },   -- #141D29
-  bgHeaderBot = { 0.051, 0.075, 0.110, 0.98 },   -- #0D131C
-  bgSidebar = { 0.055, 0.078, 0.114, 0.95 },     -- #0E141D
+  -- GQ-10 primary tokens. The ones of a window's ground are solid: what is behind a
+  -- window, or behind an open list, must not show through the text on it.
+  bgShell = { 0.043, 0.063, 0.090, 1.00 },       -- #0B1017
+  bgHeaderTop = { 0.078, 0.114, 0.161, 1.00 },   -- #141D29
+  bgHeaderBot = { 0.051, 0.075, 0.110, 1.00 },   -- #0D131C
+  bgSidebar = { 0.055, 0.078, 0.114, 1.00 },     -- #0E141D
   bgWell = { 0.035, 0.051, 0.075, 0.92 },        -- #090D13
   bgCard = { 0.071, 0.098, 0.141, 0.92 },        -- #121924
   bgCardHover = { 0.090, 0.125, 0.180, 0.96 },   -- #17202E
@@ -49,7 +50,9 @@ local GLASS_PALETTE = {
   bgAccentBtnHover = { 0.102, 0.275, 0.388, 0.98 },
   bgDisabled = { 0.055, 0.075, 0.106, 0.72 },    -- #0E131B
   bgToggleOff = { 0.165, 0.212, 0.275, 0.98 },   -- #2A3646
+  bgToggleOffHover = { 0.220, 0.282, 0.365, 1.00 },
   bgToggleOn = { 0.122, 0.561, 0.769, 1.00 },    -- #1F8FC4
+  bgToggleOnHover = { 0.161, 0.635, 0.855, 1.00 },
   bgDangerBtn = { 0.240, 0.082, 0.098, 0.96 },
   bgDangerBtnHover = { 0.330, 0.110, 0.125, 0.98 },
 
@@ -129,7 +132,7 @@ end
 
 -- Our own, in Media/Fonts (free to ship: OFL.txt there). By name, without spaces.
 local OUR_FONTS = {
-  "Montserrat Narrow", "PT Sans Narrow", "Archivo Semi Condensed", "Atkinson Hyperlegible", "Barlow",
+  "Outfit", "Urbanist", "Montserrat Narrow", "PT Sans Narrow", "Archivo Semi Condensed", "Atkinson Hyperlegible", "Barlow",
   "Barlow Condensed", "Exo 2", "Figtree", "Fira Sans Condensed", "League Spartan", "Montserrat", "Oswald",
   "Poppins", "Rajdhani", "Roboto Condensed", "Sofia Sans Semi Condensed",
 }
@@ -412,21 +415,43 @@ end
 
 -- ---- WoW Frame Styling Helpers (BackdropTemplate safe on 12.1.7) -----------
 
-local FLAT_BACKDROP = {
-  bgFile = WHITE_TEX,
-  edgeFile = WHITE_TEX,
-  edgeSize = 1,
-  insets = { left = 1, right = 1, top = 1, bottom = 1 },
-}
+--- One line on the screen in the units of `region`. At most UI scales a unit is not a
+--- whole number of pixels, and a line one unit thick is drawn thin here and thick there.
+function Theme.Pixel(region)
+  if type(_G.GetPhysicalScreenSize) ~= "function" or type(region.GetEffectiveScale) ~= "function" then
+    return 1
+  end
+  local _, height = _G.GetPhysicalScreenSize()
+  local scale = region:GetEffectiveScale()
+  if type(height) ~= "number" or height <= 0 or type(scale) ~= "number" or scale <= 0 then
+    return 1
+  end
+  local pixel = 768 / height / scale
+  return pixel * math.max(1, math.floor(1 / pixel + 0.5))
+end
 
-Theme.FLAT_BACKDROP = FLAT_BACKDROP
+local backdrops = {} -- by line width
+
+local function flatBackdrop(frame)
+  local line = Theme.Pixel(frame)
+  local key = string.format("%.4f", line)
+  if not backdrops[key] then
+    backdrops[key] = {
+      bgFile = WHITE_TEX,
+      edgeFile = WHITE_TEX,
+      edgeSize = line,
+      insets = { left = line, right = line, top = line, bottom = line },
+    }
+  end
+  return backdrops[key]
+end
 
 function Theme.ApplyBackdrop(frame, bgKey, borderKey)
   if not frame or type(frame.SetBackdrop) ~= "function" then
     return
   end
   local pal = GLASS_PALETTE
-  frame:SetBackdrop(FLAT_BACKDROP)
+  frame:SetBackdrop(flatBackdrop(frame))
   local bg = pal[bgKey or "bgShell"] or pal.bgShell
   local bd = pal[borderKey or "borderHairline"] or pal.borderHairline
   frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
@@ -454,32 +479,29 @@ function Theme.ApplyGlassFrame(frame, bgKey, opts)
     RF.FrameMeta[frame] = meta
   end
   if not meta.hairlines then
-    local top = frame:CreateTexture(nil, "BORDER", nil, 1)
-    top:SetHeight(1)
-    top:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
-    top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
-
-    local bot = frame:CreateTexture(nil, "BORDER", nil, 1)
-    bot:SetHeight(1)
-    bot:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
-    bot:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
-
-    local left = frame:CreateTexture(nil, "BORDER", nil, 1)
-    left:SetWidth(1)
-    left:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -2)
-    left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 2)
-
-    local right = frame:CreateTexture(nil, "BORDER", nil, 1)
-    right:SetWidth(1)
-    right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -2)
-    right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 2)
-
-    local spec = frame:CreateTexture(nil, "BORDER", nil, 2)
-    spec:SetHeight(1)
-    spec:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
-    spec:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, -2)
-
-    meta.hairlines = { top = top, bot = bot, left = left, right = right, spec = spec }
+    meta.hairlines = {}
+    for i, name in ipairs({ "top", "bot", "left", "right", "spec" }) do
+      meta.hairlines[name] = frame:CreateTexture(nil, "BORDER", nil, i == 5 and 2 or 1)
+    end
+  end
+  local px, lines = Theme.Pixel(frame), meta.hairlines
+  if meta.linePx ~= px then
+    meta.linePx = px
+    lines.top:SetHeight(px)
+    lines.top:SetPoint("TOPLEFT", frame, "TOPLEFT", px, -px)
+    lines.top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -px, -px)
+    lines.bot:SetHeight(px)
+    lines.bot:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", px, px)
+    lines.bot:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -px, px)
+    lines.left:SetWidth(px)
+    lines.left:SetPoint("TOPLEFT", frame, "TOPLEFT", px, -2 * px)
+    lines.left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", px, 2 * px)
+    lines.right:SetWidth(px)
+    lines.right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -px, -2 * px)
+    lines.right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -px, 2 * px)
+    lines.spec:SetHeight(px)
+    lines.spec:SetPoint("TOPLEFT", frame, "TOPLEFT", 2 * px, -2 * px)
+    lines.spec:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2 * px, -2 * px)
   end
 
   local hCol = pal[hairlineKey] or pal.borderHairline
@@ -535,6 +557,32 @@ function Theme.ApplyHeaderGradient(tex, topKey, botKey)
   tex:SetColorTexture(top[1], top[2], top[3], top[4])
 end
 
+-- The texts of our windows and their size, for when another font is picked. Weak: a text
+-- that is gone is forgotten.
+local windowTexts = setmetatable({}, { __mode = "k" })
+
+local function setFont(fs, size, flags, isHud)
+  -- The game can't find a font file added since it started, or one from an addon that
+  -- is gone: its own font then.
+  if fs:SetFont(Theme.GetFont(nil, isHud), size, flags) == false then
+    fs:SetFont(DEFAULT_FONT, size, flags)
+  end
+end
+
+local windowFont = nil
+
+--- After a setting or profile changed. With another font for windows every text made so
+--- far gets it, in its own size and color.
+function Theme.CheckWindowFont()
+  local path = Theme.GetFont()
+  if path == windowFont then return end
+  windowFont = path
+  for fs, size in pairs(windowTexts) do
+    setFont(fs, size, "", false)
+  end
+  RF.Widgets.RefitButtons()
+end
+
 --- GQ-10 §3 Typography split:
 ---   * `context == "hud"` (or `true`): 3D combat HUD -> OUTLINE + (1,-1) shadow @ 1.00 alpha.
 ---   * `context == "window"` (default): opaque windows -> no outline + (1,-1) shadow @ 0.85-0.90 alpha.
@@ -544,10 +592,10 @@ function Theme.StyleFontString(fs, size, colorKey, context)
   end
   local isHud = (context == "hud" or context == true)
   local flags = isHud and Theme.GetFontFlags() or ""
-  -- The game can't find a font file added since it started, or one from an addon that
-  -- is gone: its own font then.
-  if fs:SetFont(Theme.GetFont(nil, isHud), size or 12, flags) == false then
-    fs:SetFont(DEFAULT_FONT, size or 12, flags)
+  setFont(fs, size or 12, flags, isHud)
+  windowTexts[fs] = not isHud and (size or 12) or nil
+  if not isHud and type(fs.SetSpacing) == "function" then
+    fs:SetSpacing(2) -- between the lines of a longer text
   end
   local c = Theme.GetColor(colorKey or "textPrimary", "textPrimary")
   fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
@@ -569,15 +617,16 @@ end
 local ICONS = {
   "home", "bell", "note", "timeline", "clock", "chest", "check", "share",
   "invite", "feast", "shield", "heart", "wrench", "log", "sound", "font",
-  "person", "search", "logo", "move",
+  "person", "search", "logo", "move", "close", "down", "right", "disc",
 }
 local iconCells = {}
 for i = 1, #ICONS do
   iconCells[ICONS[i]] = i - 1
 end
 
---- One of our line icons, white: the caller tints it.
-function Theme.SetIcon(tex, name)
+--- One of our line icons, white: the caller tints it. `mirrored`: "down" points up,
+--- "right" points left.
+function Theme.SetIcon(tex, name, mirrored)
   local cell = iconCells[name]
   if not cell then
     tex:SetTexture(nil)
@@ -585,7 +634,26 @@ function Theme.SetIcon(tex, name)
   end
   local col, row = cell % 8, math.floor(cell / 8)
   tex:SetTexture(ICON_SHEET)
-  tex:SetTexCoord(col / 8, (col + 1) / 8, row / 4, (row + 1) / 4)
+  local left, right, top, bottom = col / 8, (col + 1) / 8, row / 4, (row + 1) / 4
+  if mirrored and name == "down" then
+    top, bottom = bottom, top
+  elseif mirrored then
+    left, right = right, left
+  end
+  tex:SetTexCoord(left, right, top, bottom)
+end
+
+-- The disc without the thin empty edge of its cell.
+local DISC_EDGE = 0.3 / 20
+
+--- The disc, or with `half` ("left", "right") one round end of a pill.
+function Theme.SetDisc(tex, half)
+  local cell = iconCells.disc
+  local col, row = cell % 8, math.floor(cell / 8)
+  tex:SetTexture(ICON_SHEET)
+  tex:SetTexCoord(
+    (col + (half == "right" and 0.5 or DISC_EDGE)) / 8, (col + (half == "left" and 0.5 or 1 - DISC_EDGE)) / 8,
+    (row + DISC_EDGE) / 4, (row + 1 - DISC_EDGE) / 4)
 end
 
 function Theme.ApplyIconCrop(tex, customZoom)

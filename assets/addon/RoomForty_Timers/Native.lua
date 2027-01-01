@@ -24,7 +24,9 @@ local mild = {} -- eventId -> below Blizzard's highest level (read once a sessio
 local slicer, clear = nil, nil
 local refused = {} -- keys the game wouldn't take, left alone until the next change
 local bySpell, byName = nil, nil
-local hidden = nil -- what was there before we hid Blizzard's displays
+-- What was there before we hid Blizzard's displays. `early`: only its timeline yet, after
+-- a /reload in a fight; its warnings follow when that is over.
+local hidden = nil
 local pending = false
 local frame = nil
 
@@ -283,10 +285,53 @@ local function fade(view)
   pcall(view.SetAlpha, view, 0)
 end
 
-local function applyHiding()
+-- Faded isn't gone: under the mouse, each timer on it would still show its tooltip.
+local FRAME_ADDED = "EncounterTimeline.OnEventFrameAcquired"
+local quiet = setmetatable({}, { __mode = "k" }) -- the timers we took the mouse from
+local watching = false
+
+local function setMouse(timer, on)
+  local fn = type(timer) == "table" and timer.SetMouseMotionEnabled
+  if type(fn) ~= "function" then return end
+  if type(InCombatLockdown) == "function" and InCombatLockdown() and answer(timer, "IsProtected", timer) ~= false then
+    return -- not ours to touch in combat
+  end
+  if pcall(fn, timer, on) then quiet[timer] = not on or nil end
+end
+
+-- Blizzard hands the same few frames out again and again, also after we stopped hiding.
+local function timerAdded(_, view, timer)
+  local track, timers = views()
+  if view ~= track and view ~= timers then return end
+  if hidden then
+    setMouse(timer, false)
+  elseif quiet[timer] then
+    setMouse(timer, true)
+  end
+end
+
+local function hush(view)
+  local registry = _G.EventRegistry
+  if not watching and type(registry) == "table" and type(registry.RegisterCallback) == "function" then
+    watching = pcall(registry.RegisterCallback, registry, FRAME_ADDED, timerAdded, Native)
+  end
+  local each = view and view.EnumerateEventFrames
+  if type(each) ~= "function" then return end
+  pcall(function()
+    for timer in each(view) do setMouse(timer, false) end
+  end)
+end
+
+local function fadeTimeline()
   local track, timer = views()
   fade(track)
   fade(timer)
+  hush(track)
+  hush(timer)
+end
+
+local function applyHiding()
+  fadeTimeline()
   local api = _G.C_EncounterWarnings
   call(api, "SetPlayCustomSoundsWhenHidden", true)
   call(api, "SetWarningsShown", false)
@@ -295,7 +340,7 @@ end
 -- What was there is also saved: after a crash nothing else remembers it.
 local function restoreWarnings()
   local db = RF.Profile.GetDB()
-  local was = hidden or db.timersWarnings
+  local was = hidden and not hidden.early and hidden or db.timersWarnings
   if type(was) ~= "table" then return end
   local api = _G.C_EncounterWarnings
   local sounded = call(api, "SetPlayCustomSoundsWhenHidden", was.sounds == true)
@@ -309,10 +354,11 @@ local function show()
   if not hidden then return end
   for view, alpha in pairs(hidden.alpha) do pcall(view.SetAlpha, view, alpha) end
   hidden = nil
+  for timer in pairs(quiet) do setMouse(timer, true) end
 end
 
 function Native.IsHidingWarnings()
-  return hidden ~= nil
+  return hidden ~= nil and not hidden.early
 end
 
 -- ---- Leaving the game --------------------------------------------------------
@@ -407,15 +453,22 @@ function Native.Update(more)
     listen("PLAYER_REGEN_ENABLED", false)
     return
   end
+  local hide = active and RF.Profile.Get("timers.hideBlizzard") == true
   if inFight() then
     pending = true
     listen("PLAYER_REGEN_ENABLED", true)
+    -- After a /reload in a fight its timers would be there twice. The game lets addons
+    -- change transparency in combat; the rest waits.
+    if hide and (not hidden or hidden.early) then
+      hidden = hidden or { alpha = {}, early = true }
+      fadeTimeline()
+      hideEvents(true)
+    end
     return
   end
   pending = false
   listen("PLAYER_REGEN_ENABLED", false)
 
-  local hide = active and RF.Profile.Get("timers.hideBlizzard") == true
   local wantColors, wantSounds = {}, {}
   if active then wantColors, wantSounds = wanted(hide) end
   local budget = sync(colors, wantColors, "EventColor", PER_FRAME)
@@ -427,13 +480,13 @@ function Native.Update(more)
     raise("encounterTimelineEnabled")
     raise("encounterWarningsEnabled")
     local db = RF.Profile.GetDB()
-    if not hidden then
+    if not hidden or hidden.early then
       local api, was = _G.C_EncounterWarnings, db.timersWarnings
       -- A saved copy means the switches still read as we left them.
       if type(was) ~= "table" then
         was = { sounds = answer(api, "GetPlayCustomSoundsWhenHidden"), shown = answer(api, "GetWarningsShown") }
       end
-      hidden = { alpha = {}, sounds = was.sounds, shown = was.shown }
+      hidden = { alpha = hidden and hidden.alpha or {}, sounds = was.sounds, shown = was.shown }
     end
     db.timersWarnings = { sounds = hidden.sounds, shown = hidden.shown }
     applyHiding()
