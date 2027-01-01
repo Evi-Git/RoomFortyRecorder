@@ -4,9 +4,9 @@
 //
 // Nothing in Blizzard's data ties a set to a raid, and the next season's sets are
 // there from patch day, before its raid opens. So TIER_SEASONS has each season's
-// set numbers; a raid newer than the list gets the newest sets that cover every
-// class. Either way a piece counts only when its own item data says it is one
-// class's armor for a tier slot.
+// set numbers; a raid newer than the list gets the newest class sets, if they are
+// one for every class and nothing else. Either way a piece counts only when its
+// own item data says it is one class's armor for a tier slot.
 //
 // Kept in <storage>/loot/tier-sets.json, which simc-check.mjs shares. A full
 // answer is kept for good. What is missing is asked for again after a day, or
@@ -109,20 +109,24 @@ const readSet = async (get, set, whole = false) => {
   return cls && (!whole || isFull(pieces)) ? [cls, { ...pieces, set }] : null;
 };
 
-/** The newest sets above `after` that follow each other in number, one full set for every class: { <CLASS>: pieces }, or {}. */
+/**
+ * The newest class sets above `after`: { <CLASS>: pieces } when they are thirteen in
+ * a row, one for every class. Anything else, also a class set right beside the
+ * thirteen, doesn't say which are the season's: {}.
+ */
 const newestSets = async (get, after) => {
   const index = (await get('/data/wow/item-set/index'))?.item_sets;
   const ids = (Array.isArray(index) ? index : []).map((s) => s?.id).filter((id) => isId(id) && id > after).sort((a, b) => b - a);
-  let run = new Map();
-  let last = null;
-  for (const id of ids.slice(0, MAX_SETS)) {
+  const row = [];
+  for (const [i, id] of ids.entries()) {
+    if (i >= MAX_SETS) return {};
+    if (row.length && id !== ids[i - 1] - 1) break;
     const got = await readSet(get, id, true);
-    if (!got || id !== last - 1 || run.has(got[0])) run = new Map();
-    last = id;
-    if (got) run.set(...got);
-    if (run.size === CLASSES.length) return Object.fromEntries(run);
+    if (got) row.push(got);
+    if (row.length > CLASSES.length || (row.length && !got)) break;
   }
-  return {};
+  const sets = Object.fromEntries(row);
+  return row.length === CLASSES.length && Object.keys(sets).length === CLASSES.length ? sets : {};
 };
 
 /** Until `job` ends, `ms` pass or `signal` stops it. */
@@ -185,6 +189,8 @@ export const createTierSets = ({ dir, journal, now = Date.now, log = console.war
       problem = String(error?.message || error).slice(0, 300);
     }
     const missing = missingPieces(sets);
+    const numbers = Object.values(sets).map((s) => s?.set).filter(isId);
+    const which = numbers.length ? ` (sets ${Math.min(...numbers)} to ${Math.max(...numbers)})` : '';
     const entry = {
       name: wanted.name,
       at: now(),
@@ -194,7 +200,7 @@ export const createTierSets = ({ dir, journal, now = Date.now, log = console.war
     };
     held.set(wanted.key, entry);
     if (problem) log(`[simc] Tier pieces of ${wanted.name}: Blizzard could not be asked, again in an hour (${problem})`);
-    else log(`[simc] Tier pieces of ${wanted.name}: ${missing ? `Blizzard has none for ${missing}` : 'all known'}`);
+    else log(`[simc] Tier pieces of ${wanted.name}: ${missing ? `Blizzard has none for ${missing}` : 'all known'}${which}`);
     try {
       await writeJsonSafe(file, { v: 1, raids: { ...(await readAll()), [wanted.key]: entry } });
     } catch (error) {

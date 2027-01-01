@@ -45,7 +45,7 @@ test("the raid's sets give every class its five pieces, asked for once", async (
   for (const cls of Object.keys(TIER_CLASSES)) assert.deepEqual(got.sets[cls], five(2055, cls), cls);
   assert.equal(missingPieces(got.sets), '');
   assert.equal(w.api.calls.length, 13 + 65, 'no index, each set and piece once');
-  assert.match(w.logs.join('\n'), /Tier pieces of The Venomous Abyss: all known/);
+  assert.match(w.logs.join('\n'), /Tier pieces of The Venomous Abyss: all known \(sets 2055 to 2067\)/);
 
   w.clock.at += 30 * DAY;
   await tiers.of(ABYSS);
@@ -170,23 +170,44 @@ test('a raid newer than the list gets the newest sets with one for every class',
   const w = world();
   w.api.season(2116);
   w.api.season(2200);
-  // Newer, but no season: a weapon set of two, and a run that lacks a class.
-  w.api.item(pieceAnswer(901, 'TRINKET', null, 0));
+  // No class sets, right below and above: of two pieces, and of five for everyone.
+  w.api.set(2199, [901, 902]);
   w.api.set(2213, [901, 902]);
-  w.api.season(2220, Object.keys(TIER_CLASSES).slice(0, 12));
+  for (const id of [903, 904, 905, 906, 907]) w.api.item(pieceAnswer(id, 'HEAD', null, 4));
+  w.api.set(2214, [903, 904, 905, 906, 907]);
   const tiers = w.make();
-  const got = await tiers.of([{ id: 1400, name: 'Some Later Raid' }]);
+  const later = [{ id: 1400, name: 'Some Later Raid' }];
+  const got = await tiers.of(later);
   assert.equal(got.name, 'Some Later Raid');
-  assert.deepEqual(got.sets.DEATHKNIGHT, five(2200, 'DEATHKNIGHT'));
-  assert.deepEqual(got.sets.WARRIOR, five(2200, 'WARRIOR'));
+  for (const cls of Object.keys(TIER_CLASSES)) assert.deepEqual(got.sets[cls], five(2200, cls), cls);
+  assert.match(w.logs.join('\n'), /Tier pieces of Some Later Raid: all known \(sets 2200 to 2212\)/);
+  assert.ok(!w.api.calls.includes('/data/wow/item/901'), 'only a set of exactly five is looked into');
   // Kept: the season after it is in the data before its raid opens.
   w.api.season(2300);
   w.clock.at += 30 * DAY;
-  assert.deepEqual((await tiers.of([{ id: 1400 }])).sets.WARRIOR, five(2200, 'WARRIOR'));
+  assert.deepEqual((await tiers.of(later)).sets.WARRIOR, five(2200, 'WARRIOR'));
+});
 
-  const none = world();
-  none.api.season(2116);
-  assert.deepEqual((await none.make().of([{ id: 1400 }])).sets, {}, "the last listed season's are not taken");
+test('newest sets that are not clearly one season are not guessed at', async () => {
+  const all = Object.keys(TIER_CLASSES);
+  for (const [why, more] of Object.entries({
+    "only last season's": () => {},
+    'a class set right above': (api) => api.season(2200) ?? api.season(2213, ['DEATHKNIGHT']),
+    'a class set right below': (api) => api.season(2200) ?? api.season(2199, ['WARRIOR']),
+    'a newer one that lacks a class': (api) => api.season(2200) ?? api.season(2220, all.slice(0, 12)),
+    'not in a row': (api) => api.season(2200, all.slice(0, 6)) ?? api.season(2207, all.slice(6)),
+    'the same class twice': (api) => api.season(2200, [...all.slice(0, 12), 'DEATHKNIGHT']),
+    'a set of six': (api) => {
+      api.season(2200);
+      api.set(2206, [...Object.values(five(2200, 'MONK')), 900]);
+    },
+  })) {
+    const w = world();
+    w.api.season(2116);
+    more(w.api);
+    assert.deepEqual((await w.make().of([{ id: 1400 }])).sets, {}, why);
+    assert.match(w.logs.join('\n'), /Tier pieces of raid 1400: Blizzard has none for any class$/, why);
+  }
 });
 
 test('an older raid, no raid and no keys ask nothing', async () => {
