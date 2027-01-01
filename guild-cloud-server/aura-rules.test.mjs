@@ -220,9 +220,9 @@ test('pictures: a field at a time; what does not fit together is refused', async
     assert.equal(res.body.error, error);
   };
   // What a Toolkit without pictures can do to a rule that has one.
-  await refused(set(['rules', id, 'unit'], 'boss'), "A picture can't be on the boss. Take the picture off first");
-  await refused(set(['rules', id, 'unit'], 'raid'), 'On anyone in the raid, the picture is a glow. Change the picture first');
-  await refused(set(['rules', id, 'show'], { as: 'glow' }), 'A glow is only for anyone in the raid. Change the picture first');
+  await refused(set(['rules', id, 'unit'], 'boss'), "This rule has a picture, and that can't be on the boss. Update the Toolkit to take it off");
+  await refused(set(['rules', id, 'unit'], 'raid'), "This rule has a picture that can't be on anyone in the raid. Update the Toolkit to change it");
+  await refused(set(['rules', id, 'show'], { as: 'glow' }), 'This rule has a glow, which is only for anyone in the raid. Update the Toolkit to change it');
   await refused(del(['rules', id, 'look']), 'Say what the picture goes by: a length, a dispel type or boss debuffs');
   for (const field of ['show', 'look']) await refused(del(['pictures', 'udef1234', field]), "That can't be removed on its own");
   await refused(set(['pictures', 'udef1234', 'sound'], 'Clear'), "That isn't part of an aura sound rule");

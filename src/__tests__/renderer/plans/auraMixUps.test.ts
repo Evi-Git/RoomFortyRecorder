@@ -138,14 +138,10 @@ test('another spell of the same name is told apart by its ID', () => {
   ).toBe('Also shows for: Synthetic Brand (7).');
 });
 
-test('a long list is cut, and says how many more', () => {
-  const many = (n: number) =>
-    mythic(...Array.from({ length: n }, (_, i) => debuff(i + 1, `D${i}`, 2)));
-  expect(mixUpText(rule({ maxDur: 8 }), many(7))).toBe(
-    'Also shows for: D0, D1, D2, D3, D4, D5, D6.',
-  );
-  expect(mixUpText(rule({ maxDur: 8 }), many(9))).toBe(
-    'Also shows for: D0, D1, D2, D3, D4, D5 and 3 more.',
+test('a long list is not cut: each one is named', () => {
+  const many = Array.from({ length: 20 }, (_, i) => debuff(i + 1, `D${i}`, 2));
+  expect(mixUpText(rule({ maxDur: 8 }), mythic(...many))).toBe(
+    `Also shows for: ${many.map((d) => d.name).join(', ')}.`,
   );
 });
 
@@ -157,7 +153,7 @@ test('nothing to compare with: it says so', () => {
   expect(mixUpText(rule({ maxDur: 8 }), null)).toMatch(/^On every boss/);
 });
 
-test('a picture starts with the longest time of any difficulty', () => {
+test('a picture starts with the length our pulls saw, longest difficulty first', () => {
   const of = (...seconds: number[]) =>
     firstLook(
       900101,
@@ -184,20 +180,39 @@ test('a picture starts with the longest time of any difficulty', () => {
     ).toBe(false);
 });
 
-test("the debuff's own length: a picture too short for it, and the hint", () => {
+test('a length that changes, or was seen once, is not taken for the real one', () => {
+  const of = (extra: Partial<Debuff>) => {
+    const seen = new Map([
+      [16, [debuff(900101, 'Synthetic Brand', 77.4, extra)]],
+    ]);
+    return [
+      firstLook(900101, seen),
+      lengthHint(rule({ boss: true }), seen),
+    ] as const;
+  };
+  const tooltip =
+    ' Use the length in its tooltip. If it has none, leave the length empty.';
+  expect(of({ typical: 23 })).toEqual([
+    { boss: true },
+    `Our pulls saw it last up to 77.4 s, mostly 23 s.${tooltip}`,
+  ]);
+  expect(of({ pulls: 1, people: 1 })[0]).toEqual({ boss: true });
+  expect(of({ pulls: 1, people: 2 })).toEqual([
+    { maxDur: 78 },
+    'Our pulls saw it last 77.4 s.',
+  ]);
+  expect(lengthHint(rule({ boss: true }), new Map())).toBe(
+    `Our pulls don't tell how long it lasts.${tooltip}`,
+  );
+});
+
+test("the debuff's own length: a picture too short for it", () => {
   const seen = mythic();
   expect(mixUps(rule({ maxDur: 7 }), seen).missesOwn).toBe(true);
   expect(mixUps(rule({ dispel: 'Magic' }), seen).missesOwn).toBe(false);
   expect(lengthHint(rule({ maxDur: 8 }), seen)).toBe(
     'Our pulls saw it last 8 s.',
   );
-  const early = new Map([
-    [16, [debuff(900101, 'Synthetic Brand', 12, { typical: 4 })]],
-  ]);
-  expect(lengthHint(rule({ maxDur: 12 }), early)).toMatch(
-    /up to 12 s, mostly 4 s\. If its tooltip says another length/,
-  );
-  expect(lengthHint(rule({ boss: true }), new Map())).toMatch(/don't tell/);
 });
 
 test('the lists and limits are the contract file’s', () => {

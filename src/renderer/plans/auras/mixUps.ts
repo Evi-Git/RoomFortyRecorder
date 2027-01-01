@@ -23,7 +23,6 @@ export type MixUps = {
 
 /** The times in a log are this close to the real ones, in seconds. */
 const SLACK = 0.3;
-const NAMES_SHOWN = 6;
 
 const fits = (d: Debuff, maxDur: number | undefined) => {
   if (maxDur === undefined) return 'yes';
@@ -67,14 +66,7 @@ export const mixUps = (rule: AuraRule, seen: SeenDebuffs): MixUps => {
   };
 };
 
-const listed = (names: string[]) => {
-  const more = names.length - NAMES_SHOWN;
-  return more > 1
-    ? `${names.slice(0, NAMES_SHOWN).join(', ')} and ${more} more`
-    : names.join(', ');
-};
-
-/** What the card says about them. `seen` null: a rule for every boss. */
+/** What the card says about them, all by name. `seen` null: a rule for every boss. */
 export const mixUpText = (rule: AuraRule, seen: SeenDebuffs | null) => {
   if (!seen) return "On every boss, so we can't list what else it shows for.";
   const { also, unsure, compared } = mixUps(rule, seen);
@@ -87,42 +79,54 @@ export const mixUpText = (rule: AuraRule, seen: SeenDebuffs | null) => {
   const kind = [dispel, boss && 'boss'].filter(Boolean).join(' ');
   return [
     also.length &&
-      `${kind ? 'May also show' : 'Also shows'} for: ${listed(also)}.`,
-    unsure.length && `Length not known, so maybe also for: ${listed(unsure)}.`,
+      `${kind ? 'May also show' : 'Also shows'} for: ${also.join(', ')}.`,
+    unsure.length &&
+      `Length not known, so maybe also for: ${unsure.join(', ')}.`,
     kind && `Our logs don't say which of them are ${kind} debuffs.`,
   ]
     .filter(Boolean)
     .join(' ');
 };
 
-/** The longest our pulls saw a debuff last, and how long it mostly did. 0: not known. */
+/**
+ * A debuff's own length in our pulls. `steady`: it ended after the same time
+ * again and again, so that is its real length. Otherwise it was dispelled or
+ * soaked at times, or has no length at all and goes when the boss says so.
+ */
 const lengthOf = (spellId: number, seen: SeenDebuffs) => {
   const same = [...seen.values()].flat().filter((d) => d.id === spellId);
+  const longest = Math.max(0, ...same.map((d) => d.seconds));
+  const mostly = Math.max(0, ...same.map((d) => d.typical));
+  const often =
+    same.length > 1 || same.some((d) => d.pulls > 1 || d.people > 1);
   return {
-    longest: Math.max(0, ...same.map((d) => d.seconds)),
-    mostly: Math.max(0, ...same.map((d) => d.typical)),
+    longest,
+    mostly,
+    steady: longest > 0 && often && longest - mostly <= 1,
   };
 };
 
 /**
- * What a new picture goes by: the longest our pulls saw the debuff last. Not
- * "boss debuffs only" on top: one from an add or the ground may not count as
- * such, and would never show. With no length known, that is all there is.
+ * What a new picture goes by: the length our pulls saw, if it is a real one (a
+ * debuff without a length never passes "at most"). Not "boss debuffs only" on
+ * top: one from an add or the ground may not count as such, and would never
+ * show. Without a length, that is all there is.
  */
 export const firstLook = (spellId: number, seen: SeenDebuffs | null): Look => {
-  const { longest } = lengthOf(spellId, seen ?? new Map());
+  const { longest, steady } = lengthOf(spellId, seen ?? new Map());
   const [min, max] = PICTURE_LIMITS.maxDur;
   const maxDur = Math.max(min, Math.ceil(longest - SLACK));
-  return longest && maxDur <= max ? { maxDur } : { boss: true };
+  return steady && maxDur <= max ? { maxDur } : { boss: true };
 };
 
-/** What our pulls say about the debuff's own length, for beside the box. */
-export const lengthHint = (rule: AuraRule, seen: SeenDebuffs | null) => {
-  const { longest, mostly } = lengthOf(rule.spellId, seen ?? new Map());
-  if (!longest) return "Our pulls don't tell how long this one lasts.";
-  // Cut short now and then (dispelled, soaked), or renewed: the longest we saw
-  // needn't be its real length.
-  return longest - mostly > 1
-    ? `Our pulls saw it last up to ${longest} s, mostly ${mostly} s. If its tooltip says another length, use that.`
-    : `Our pulls saw it last ${longest} s.`;
+/** What our pulls say about the debuff's own length, for under the boxes. */
+export const lengthHint = (rule: AuraRule, seen: SeenDebuffs) => {
+  const { longest, mostly, steady } = lengthOf(rule.spellId, seen);
+  if (steady) return `Our pulls saw it last ${longest} s.`;
+  return [
+    longest
+      ? `Our pulls saw it last up to ${longest} s, mostly ${mostly} s.`
+      : "Our pulls don't tell how long it lasts.",
+    'Use the length in its tooltip. If it has none, leave the length empty.',
+  ].join(' ');
 };

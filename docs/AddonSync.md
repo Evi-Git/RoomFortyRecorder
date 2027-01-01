@@ -845,6 +845,40 @@ should be one of: `Raid Warning`, `Ready Check`, or one of our sounds (`... -Too
 Ready` and unknown names play the raider's warning sound instead (the page says so).
 A SharedMedia name plays for raiders who have that pack.
 
+### Pictures
+
+A rule in `RoomForty_Data.auraRules` can show a picture, beside its sound or instead of
+it. Addons up to 0.2.14 play the sounds and skip the rest. The values and a sample are in
+`tools/addon/aura-rules-contract.json` (`pictures`).
+
+```text
+{ id, spellId, name, on, unit,       // always there
+  sound?,                            // absent: only a picture
+  show?: { as, text? },              // with `look`, or neither
+  look?: { maxDur?, dispel?, boss? },   // at least one
+  who?, diffs?, every? }
+```
+
+| Field | Value | For the game's `candidateFilters` |
+| --- | --- | --- |
+| `show.as` | `icon`, `bar`, `text` (big) or `ring` when `unit` is `me` or `cotank`; `glow` (raid frames) when it is `raid`; no picture on `boss` | |
+| `show.text` | optional, 1 to 24 characters: what a `text` says instead of `name`. Can be left over with another `as` | |
+| `look.maxDur` | 1 to 600 seconds, can have a decimal | `maxDuration`: the aura's whole length, this number included; never an aura without an end |
+| `look.dispel` | `Magic`, `Curse`, `Disease`, `Poison` or `Bleed` | `includeDispelTypes = { [dispel] = true }` |
+| `look.boss` | `true` or absent | `isBossAura = true` |
+
+- **The traits pick the aura**, all of them together. `spellId` and `name` don't: the
+  game refuses to pick a debuff on a raider by ID (`Blizzard_AuraContainerUtil.lua`,
+  `CanApplyIdentityCandidateFilters`), so a picture also shows for look-alikes. The
+  Toolkit page names them.
+- **When:** as long as the aura lasts. `on` and `every` are only for the sound; `who`
+  and `diffs` are for both.
+- **At most 30** picture rules show on one boss: the `always` ones get a place first,
+  then the boss's; within each on me, then co-tank, then raid, then by id. The server
+  sends all of them and the page warns.
+- **Order:** each list is sorted by `id`, and keys come in the order above, so the
+  bundle hash only changes with the rules.
+
 ## Timer lengths
 
 Shapes: `tools/addon/timer-lengths.contract.{sv.lua,json}`.

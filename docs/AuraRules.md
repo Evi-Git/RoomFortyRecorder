@@ -1,15 +1,23 @@
-# Guild aura sounds
+# Guild aura sounds and pictures
 
-One sound for one exact spell on one unit, set by officers for the whole guild.
-The server stores the rules (`guild-cloud-server/aura-rules.mjs`) and puts them
-into each raider's addon bundle ([AddonSync.md](AddonSync.md)). Valid and invalid
-values are in [`tools/addon/aura-rules-contract.json`](../tools/addon/aura-rules-contract.json).
+A sound for one exact spell on one unit, a picture for a debuff, or both, set by
+officers for the whole guild. The server stores the rules
+(`guild-cloud-server/aura-rules.mjs`) and puts them into each raider's addon bundle
+([AddonSync.md](AddonSync.md)). Valid and invalid values are in
+[`tools/addon/aura-rules-contract.json`](../tools/addon/aura-rules-contract.json).
 
 ## The document
 
 A shared document of type `auras`, one per boss with all difficulties together:
-id `always` or `<encounterId>`. Data: `{ rules: { <ruleId>: Rule } }`, rule ids
-`u` + 6 to 20 of `a-z0-9`, at most 60 rules in a document.
+id `always` or `<encounterId>`. Data:
+`{ rules: { <ruleId>: Rule }, pictures?: { <ruleId>: Rule } }`, rule ids
+`u` + 6 to 20 of `a-z0-9`, at most 60 rules in a document, both sections together.
+
+**Two sections.** A rule with a sound is in `rules`, one with only a picture in
+`pictures`. Toolkits up to 1.9.202 read only `rules` and their page can't draw a
+rule without a sound; a server of that version leaves `pictures` alone and still
+sends every sound. Taking a sound off or putting one on moves the rule in one batch
+(`del` in one section, `set` in the other) and keeps its id.
 
 | Field | Value |
 | --- | --- |
@@ -17,7 +25,8 @@ id `always` or `<encounterId>`. Data: `{ rules: { <ruleId>: Rule } }`, rule ids
 | `name` | the debuff's name, for people; 1 to 80 characters |
 | `on` | `gain`, `stack` or `fade` |
 | `unit` | whose aura: `me`, `cotank`, `raid` or `boss` |
-| `sound` | 1 to 100 characters, the same names as a plan line's `soundName`; not `None` (any case) |
+| `sound` | only in `rules`, required there: 1 to 100 characters, the same names as a plan line's `soundName`; not `None` (any case) |
+| `show`, `look` | the picture and what it goes by, both or neither ([AddonSync.md](AddonSync.md#pictures)); required in `pictures` |
 | `who` | optional, 1 to 10 of a plan note's groups (not `row:`); absent: everyone |
 | `diffs` | optional, from 14, 15, 16, 17, each once; absent: all |
 | `every` | optional, 0 to 5 seconds between two plays |
@@ -27,19 +36,27 @@ Text has no control characters.
 
 - **Ops:** `set` / `del` a whole rule, `set` one field, `del` an optional field.
   No `inc`. One refused op refuses the whole batch.
+- **A picture must fit** after each op: `look` is set before `show` and removed
+  after it, and a `unit` the picture can't be on is refused. To change both, `set`
+  the whole rule. So an older Toolkit can't break or drop a picture by editing the
+  rule's other fields. A `look` without `show` is allowed and not sent.
 - **Who:** `planView` may open a document; every change needs `planEditAll`.
 
 ## List
 
-`GET /api/guild/:guild/auras` (`planView`) → `{ docs: [{ id, rules, updatedAt }] }`:
-the documents that exist, `always` first, `rules` counting the `off` ones too.
+`GET /api/guild/:guild/auras` (`planView`) →
+`{ docs: [{ id, rules, pictures, updatedAt }], pictures: true }`: the documents that
+exist, `always` first, with the number of rules in each section, `off` ones too. The
+outer `pictures` says this server knows them: an older one leaves it out and refuses
+them, so the page offers none.
 A document that can't be read is `{ id, broken: true }`; until it is repaired or
 restored it also fails every bundle. The server log names it.
 
 ## Bundle
 
-`auraRules: { "<always|encounterId>": [ { id, spellId, name, on, unit, sound, who?, diffs?, every? } ] }`,
-rules sorted by id, `off` rules and empty documents left out. Without `planView`
+`auraRules: { "<always|encounterId>": [ { id, spellId, name, on, unit, sound?, show?, look?, who?, diffs?, every? } ] }`,
+both sections in one list sorted by id, `off` rules and empty documents left out.
+Addons up to 0.2.14 skip a rule without `sound`. Without `planView`
 it is `{}`. An older server sends no `auraRules`; read that as none. A document
 that can't be read fails the bundle, so the Toolkit keeps its `Data.lua`.
 
@@ -59,7 +76,22 @@ read and play; `planEditAll` edits, live between officers, with Undo (Ctrl+Z).
   that says the debuff's name or else `Target -Toolkit`. Any spell can also be
   added by ID.
 - **Play** works for sound pack sounds only.
-- The game takes 200 sounds in all. A rule takes one for each unit it watches
+- **Picture** is an icon, bar, big text or ring on me or my co-tank, or a glow on
+  raid frames for anyone in the raid. The boss can only have a sound. With a picture
+  on, the sound can be taken off.
+- **What a picture goes by.** It starts with the length our pulls saw, rounded up, if
+  the debuff ended after the same time again and again. One that ends at different
+  times may have no length of its own, and then never shows with a length set. "Boss
+  debuffs only" is not ticked on top: a debuff from an add or the ground may not count
+  as one, and would never show. Without a steady length it is what a picture starts with.
+- **Who else it shows for** (`plans/auras/mixUps.ts`): the page names the boss's
+  other debuffs that fit too, for each of the rule's difficulties. A debuff our pulls
+  never saw end, or that was renewed for longer, is listed as "length not known". Our
+  logs hold no dispel type and not which debuffs are the boss's own, so with one of
+  those set the line says "may". Debuffs from our own side aren't looked at.
+- At most 30 picture rules show on one boss, the ones for every boss included; the
+  page says when there are more.
+- The game takes 200 sounds in all. A rule with a sound takes one for each unit it watches
   (30 for anyone in the raid, 5 for the boss, else 1); the page warns when the
   guild's rules together need more.
 - Raiders need the Auras module in `/tk` on. Sounds don't know phases and are cut

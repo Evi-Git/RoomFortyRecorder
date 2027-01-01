@@ -56,9 +56,10 @@ const MSG = {
   look: 'A picture goes by a length of 1 to 600 seconds, a dispel type or boss debuffs',
   noLook: 'Say what the picture goes by: a length, a dispel type or boss debuffs',
   noPicture: 'A rule needs a sound or a picture',
-  onBoss: "A picture can't be on the boss. Take the picture off first",
-  onRaid: 'On anyone in the raid, the picture is a glow. Change the picture first',
-  notRaid: 'A glow is only for anyone in the raid. Change the picture first',
+  // A Toolkit that knows pictures changes them along with `unit`.
+  onBoss: "This rule has a picture, and that can't be on the boss. Update the Toolkit to take it off",
+  onRaid: "This rule has a picture that can't be on anyone in the raid. Update the Toolkit to change it",
+  notRaid: 'This rule has a glow, which is only for anyone in the raid. Update the Toolkit to change it',
   twice: 'That rule is there already',
   notDeletable: "That can't be removed on its own",
 };

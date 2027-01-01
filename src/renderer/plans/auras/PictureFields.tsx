@@ -13,7 +13,7 @@ import {
   sectionOf,
   setRuleField,
 } from './model';
-import { DISPELS } from './pictures';
+import { DISPELS, filled } from './pictures';
 import type { Found } from './useSeen';
 
 const DISPEL_LABEL = Object.fromEntries(DISPELS.map((d) => [d, d]));
@@ -72,11 +72,7 @@ const PictureFields = ({
   const look = rule.look ?? {};
   const onlyOne = Object.keys(look).length === 1;
   const setLook = (change: Look) => {
-    const next = Object.fromEntries(
-      Object.entries({ ...look, ...change }).filter(
-        ([, value]) => value !== undefined,
-      ),
-    );
+    const next = filled({ ...look, ...change });
     if (Object.keys(next).length) send(setRuleField(id, 'look', next, section));
   };
   const setLength = (text: string) => {
@@ -85,10 +81,15 @@ const PictureFields = ({
     const [min, max] = PICTURE_LIMITS.maxDur;
     return seconds >= min && seconds <= max && setLook({ maxDur: seconds });
   };
-  const setText = (text: string) => {
-    const { text: had, ...show } = rule.show!;
-    send(setRuleField(id, 'show', text ? { ...show, text } : show, section));
-  };
+  const setText = (text: string) =>
+    send(
+      setRuleField(
+        id,
+        'show',
+        filled({ ...rule.show!, text: text || undefined }),
+        section,
+      ),
+    );
 
   const seen = found?.status === 'ready' ? found.seen : null;
   let others: string;
@@ -158,7 +159,7 @@ const PictureFields = ({
           Boss debuffs only
         </label>
       </div>
-      {found && seen && (
+      {seen && (
         <p className="m-0 text-xs text-foreground num">
           {lengthHint(rule, seen)}
         </p>

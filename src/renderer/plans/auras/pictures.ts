@@ -33,6 +33,12 @@ export const picturesFor = (unit: string) => PICTURES[unit] ?? [];
 
 export const DISPELS = ['Magic', 'Curse', 'Disease', 'Poison', 'Bleed'];
 
+/** Without the fields that are undefined: those are gone, not empty. */
+export const filled = <T extends object>(value: T) =>
+  Object.fromEntries(
+    Object.entries(value).filter(([, v]) => v !== undefined),
+  ) as T;
+
 /** The whole rule in the section it belongs in, from the one it is in. */
 const replaceRule = (
   id: string,
@@ -81,8 +87,9 @@ export const setUnit = (
       unit,
       show: { ...rule.show, as: fitting[0] },
     });
-  const { show, look, ...sound } = rule;
-  return sectionOf(rule) === 'pictures' ? [] : addRule(id, { ...sound, unit });
+  return sectionOf(rule) === 'pictures'
+    ? []
+    : addRule(id, filled({ ...rule, unit, show: undefined, look: undefined }));
 };
 
 /** `null`: no sound, only for a rule with a picture. */
@@ -94,8 +101,9 @@ export const setSound = (
   if (sound !== null && rule.sound !== undefined)
     return setRuleField(id, 'sound', sound);
   if (sound !== null) return replaceRule(id, rule, { ...rule, sound });
-  const { sound: had, ...rest } = rule;
-  return had !== undefined && rest.show ? replaceRule(id, rule, rest) : [];
+  return rule.sound !== undefined && rule.show
+    ? replaceRule(id, rule, filled({ ...rule, sound: undefined }))
+    : [];
 };
 
 /** The most picture rules that can be on together on one boss, on any one difficulty. */
