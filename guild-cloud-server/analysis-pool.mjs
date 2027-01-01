@@ -14,12 +14,13 @@
 // { priority })` reads a boss timeline out of a full log (boss-timeline-
 // extract.mjs) and resolves { timeline, unzipMs, analyzeMs, chars, waitMs }.
 // 'debuffs' reads the boss's debuffs out of one (boss-debuffs-extract.mjs) and
-// resolves { debuffs, ... }.
+// resolves { debuffs, ... }. 'pace' reads only the boss's health line out of a
+// pull log (readPace) and resolves { pace, ... }.
 import { Worker } from 'node:worker_threads';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { analyzePull, MAX_LOG_TEXT_BYTES } from './pulldesk-analyze.mjs';
+import { analyzePull, MAX_LOG_TEXT_BYTES, readPace } from './pulldesk-analyze.mjs';
 import { extractBossTimeline } from './boss-timeline-extract.mjs';
 import { extractBossDebuffs } from './boss-debuffs-extract.mjs';
 
@@ -41,6 +42,7 @@ function* linesOfBytes(bytes) {
 /** One job's answer from the unzipped log, in the worker and inline alike. */
 export const runJob = (kind, bytes, options) => {
   if (kind === 'debuffs') return { debuffs: extractBossDebuffs(linesOfBytes(bytes), options), chars: bytes.length };
+  if (kind === 'pace') return { pace: readPace(linesOfBytes(bytes)), chars: bytes.length };
   const text = bytes.toString('utf8');
   const answer = kind === 'timeline' ? { timeline: extractBossTimeline(text, options) } : { report: analyzePull(text, options) };
   return { ...answer, chars: text.length };

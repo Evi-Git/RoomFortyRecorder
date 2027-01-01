@@ -72,3 +72,4 @@ addon-sync.mjs
 aura-rules.mjs
 timer-lengths.mjs
 timer-lengths-learn.mjs
+pace.mjs

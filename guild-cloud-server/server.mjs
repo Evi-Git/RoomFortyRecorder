@@ -41,6 +41,7 @@ import { createAddonSync } from './addon-sync.mjs';
 import { registerAuraType, createAuraRules } from './aura-rules.mjs';
 import { createPersonal } from './personal.mjs';
 import { createTimerLengths } from './timer-lengths.mjs';
+import { createPace } from './pace.mjs';
 import {
   logUnhandledRejections,
   secretProblem,
@@ -1606,9 +1607,10 @@ const pullDesk = createPullDesk({
   },
   onReport: (pull, report) => attendance.onReport(pull, report),
   runsOf: (pulls) => attendance.runsOf(pulls),
-  // Both are waited for, so no log is deleted while one still reads it.
+  onPace: () => pace.changed(),
+  // All are waited for, so no log is deleted while one still reads it.
   onHousekeep: async () => {
-    const done = await Promise.allSettled([bossTimelines.backfill(), bossDebuffs.backfill()]);
+    const done = await Promise.allSettled([bossTimelines.backfill(), bossDebuffs.backfill(), pace.catchUp()]);
     for (const { reason } of done) if (reason) console.warn(`[pulldesk] Clean-up hook failed: ${reason?.message || reason}`);
   },
   // Boss settings name the default Discord channel (coach is set up below).
@@ -1652,6 +1654,8 @@ const timerLengths = createTimerLengths({
   timelines: bossTimelines,
   onChange: () => addonSync.invalidate('timers'),
 });
+// How much health the boss had in our last kill and best pull (pace.mjs).
+const pace = createPace({ pullDesk: () => pullDesk, onChange: () => addonSync.invalidate('pace') });
 // The in-game addon's data (addon-sync.mjs): one bundle per caller and the
 // `addonBundle` hint that tells Toolkits to rewrite RoomForty_Data/Data.lua.
 const addonSync = createAddonSync({
@@ -1661,6 +1665,7 @@ const addonSync = createAddonSync({
   hub,
   personal: createPersonal({ storage: STORAGE }),
   timerLengths,
+  pace,
   canUser: (discordId, key) => permissions.canUser(discordId, key),
   // For the loot council list: "no" and "Discord can't say" are told apart.
   checkUser: (discordId, key) => permissions.checkUser(discordId, key),
@@ -2886,6 +2891,7 @@ const main = async () => {
     // hold up or stop start-up.
     warnUnmatchedRoles();
     timerLengths.warm();
+    pace.changed();
     simQueue.start();
   });
 };
