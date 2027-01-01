@@ -570,7 +570,15 @@ test("aura pictures: one that fails is said once, and the others still work", fu
       if key == "bar2" then tries = tries + 1 end
       return key == "bar2"
     end
+    -- Only the first look goes through, as a later one would make up for it.
+    local Pictures = G.RF.Auras.Pictures
+    local update, looks = Pictures.Update, 0
+    Pictures.Update = function(...)
+      looks = looks + 1
+      if looks == 1 then update(...) end
+    end
     G.on()
+    Pictures.Update = update
     assertTrue(on(G, "player").slots.text3 ~= nil, "made in the same go")
     G.pull(3009)
     G.fire("GROUP_ROSTER_UPDATE")
