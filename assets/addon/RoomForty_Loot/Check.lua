@@ -39,7 +39,8 @@ local function here()
   difficulty, map = number(difficulty), number(map)
   if not ok or RF.IsSecret(kind) or kind ~= "raid" or not difficulty or not map then return nil end
   local found, instanceId = pcall(journal.GetInstanceForGameMap, map)
-  return found and number(instanceId) or nil, map, difficulty
+  instanceId = found and number(instanceId) or 0 -- 0: the journal doesn't have this raid
+  return instanceId > 0 and instanceId or nil, map, difficulty
 end
 
 --- `{ { id, name } }`: bosses of this raid this character killed this week on this

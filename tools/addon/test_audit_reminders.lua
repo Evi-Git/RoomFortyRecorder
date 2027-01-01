@@ -725,12 +725,12 @@ mocked(function(env)
       local tag = string.match(tostring(w.label:GetText()), "|cff(%x+)%([%d%.]+%)|r") or ""
       return table.concat({
         color(w.label._color), color(w.timer._color), color(w._bdColor), color(w.iconFrame._bdColor),
-        color(w.bar._barColor), color(w.ring and w.ring.swipe and w.ring.swipe._swipeColor), tag,
+        color(w.bar._barColor), color(w.ring and w.ring._swipeColor), tag,
       }, " | ")
     end
     for _, mode in ipairs({ "text", "icontext", "bar", "icon", "circle" }) do
       RF.Profile.SetOverride("reminders.iconGlow", true)
-      if mode ~= "circle" then assertTrue(look(mode, 2) ~= look(mode, 6), mode .. ": on") end
+      assertTrue(look(mode, 2) ~= look(mode, 6), mode .. ": on")
       RF.Profile.SetOverride("reminders.iconGlow", false)
       assertEqual(look(mode, 2), look(mode, 6), mode)
     end

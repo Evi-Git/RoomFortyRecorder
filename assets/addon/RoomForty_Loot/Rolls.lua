@@ -156,17 +156,20 @@ end
 
 Rolls.Difficulty = raidDifficulty
 
+local heardKill = false -- the last kill is from this login
+
 local function recentKill()
   local kill = saved().kill
   if kill and RF.ServerTime() - kill.at <= KILL_AGE then return kill end
   return nil
 end
 
---- The boss a drop is from, or nil: loot can show before the end of its fight is told.
+--- The boss a drop is from, or nil: loot can show before the end of its fight is told,
+--- and after a /reload another boss may have died without us hearing it.
 local function dropBoss()
   local bus = RF.EncounterBus and RF.EncounterBus.GetState()
   if bus and bus.inEncounter then return bus.encounterId end
-  local kill = recentKill()
+  local kill = heardKill and recentKill()
   return kill and kill.id or nil
 end
 
@@ -788,7 +791,7 @@ RF.RegisterCallback("ENCOUNTER_ENDED", Rolls, function(_, info)
   if not active or not info or not info.success or not int(info.encounterId) then return end
   cantWin, saidNoRoll = {}, false
   local store, d = saved(), int(info.difficultyId) or 0
-  store.kill = { id = info.encounterId, d = d, at = RF.ServerTime() }
+  store.kill, heardKill = { id = info.encounterId, d = d, at = RF.ServerTime() }, true
   store.dead = store.dead or {}
   store.dead[info.encounterId .. "-" .. d] = RF.ServerTime()
 end)

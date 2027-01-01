@@ -200,6 +200,7 @@ local function buildPanel(parent)
   at(panel.reason, panel, 14, 252, 380)
   panel.reset = RF.Widgets.CreateButton(panel, { label = "Reset", width = 64, height = 24, onClick = function()
     if not panel.ability then return end
+    disarm()
     -- Not through leaveName: a half-typed name must not come back after the reset.
     panel.nameFor = nil
     panel.name:ClearFocus()
@@ -291,6 +292,7 @@ local function abilityRow(i)
   -- Only the rows that never get a timer use this.
   row.reset = RF.Widgets.CreateButton(row, { label = "Reset", width = 52, height = 20, fontSize = 11.5,
     onClick = function()
+      disarm()
       Timers.Abilities.Clear(state.boss, row.ability)
       Window.Refresh()
     end })
@@ -520,6 +522,7 @@ local function build()
   end })
   ui.resetBoss:SetPoint("TOPRIGHT", child, "TOPRIGHT", -8, -10)
   ui.neverButton = RF.Widgets.CreateButton(child, { width = 240, height = 24, variant = "ghost", onClick = function()
+    disarm()
     state.showNever = not state.showNever
     Window.Refresh()
   end })
@@ -551,6 +554,7 @@ end
 local function refresh() Window.Refresh() end
 RF.RegisterCallback("MODULE_TOGGLED", Window, refresh)
 RF.RegisterCallback("PROFILE_CHANGED", Window, function()
+  disarm()
   if ui then ui.panel.nameFor = nil end -- never carry a typed name to another profile
   Timers.Abilities.Forget()
   Window.Refresh()
