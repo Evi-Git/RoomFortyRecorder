@@ -591,8 +591,10 @@ right-dragging moves, and hovering explains a line.
 - It reads the plan with `SelectActivePlan` and never loads a boss into the
   engine, so looking around can't change what a ready check pushes.
 - The boss list is planned bosses, then bosses with only your own lines, then
-  the latest Encounter Journal tier. Reading the journal selects that tier for a
-  moment and puts yours back; an open journal is left alone.
+  the newest Encounter Journal tier that has raids (the current season can be empty).
+  Reading it (`RF.WithJournalRaids`, also for the boss timers) selects that tier for a
+  moment and puts yours back, with the raid and boss it was on; an open journal is left
+  alone.
 - It doesn't open in combat or during an encounter, and closes when either
   starts. Boss, zoom and scroll are kept until you log out or `/reload`.
 - Drag the bottom-right corner to resize it (`RoomFortyDB.timelineWindow`, one size
@@ -808,7 +810,9 @@ settings alone. Otherwise colors and sounds change out of combat only, the game
 settings we raise (`combatWarningsEnabled`, and with hiding
 `encounterTimelineEnabled` and `encounterWarningsEnabled`) are remembered in
 `RoomFortyDB.timersCvars` and put back, and Blizzard's displays are made
-transparent, never removed. Colors and sounds go back at logout and `/reload`
+transparent, never removed. Its timers would still show a tooltip under the mouse, so
+theirs is off meanwhile. After a `/reload` in a fight the timeline goes transparent at
+once, the rest after the fight. Colors and sounds go back at logout and `/reload`
 too, since Blizzard may keep them; what can't, as in a fight, waits in
 `RoomFortyDB.timersEvents` for the next session.
 
