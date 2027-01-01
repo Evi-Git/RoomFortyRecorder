@@ -37,22 +37,23 @@ export const pickPulls = (pulls) => {
   for (const [key, group] of groups) {
     const kills = group.filter(isKill);
     const wipes = group.filter((pull) => !isKill(pull));
-    // A kill saw the whole fight. Before the first one, a second boss may only
-    // show in the wipes that got that far.
-    if ((kills.length ? kills.slice(0, 1) : wipes).some((pull) => pull.pace.bosses > 1)) continue;
-    const kill = kills.find((pull) => pull.pace.bosses === 1) ?? null;
-    if (kills.length && !kill) continue;
+    // The longest kill says who the boss is and whether there are several, or
+    // before the first one the longest wipe: a short pull may see only an add,
+    // or too few big adds to know them for adds.
+    const judges = kills.length ? kills.filter((pull) => pull.pace.bosses) : [...wipes];
+    const [judge] = judges.sort((a, b) => b.duration - a.duration);
+    if (judge?.pace.bosses !== 1) continue;
+    const ofBoss = (pull) => pull.pace.bosses === 1 && pull.pace.npc === judge.pace.npc;
     // Where the boss gets health back (a rebirth), only the app's own percent
     // says how far a pull got.
     const byApp = group.some((pull) => pull.pace.healed);
     const leftIn = (pull) => (byApp && Number.isFinite(pull.bossPercent) ? Math.round(pull.bossPercent * 10) : pull.pace.left);
     let best = null;
-    for (const pull of wipes) {
-      if (pull.pace.bosses !== 1 || (kill && pull.pace.npc !== kill.pace.npc)) continue;
+    for (const pull of wipes.filter(ofBoss)) {
       const less = best ? leftIn(best) - leftIn(pull) : 1;
       if (less > 0 || (less === 0 && pull.duration > best.duration)) best = pull;
     }
-    if (kill || best) picks.push({ key, npc: (kill ?? best).pace.npc, kill, best, left: best ? leftIn(best) : 0 });
+    picks.push({ key, npc: judge.pace.npc, kill: kills.find(ofBoss) ?? null, best, left: best ? leftIn(best) : 0 });
   }
   // Groups are in the order of their newest pull.
   return picks.slice(0, MAX_BUNDLE_KEYS).sort((a, b) => (a.key < b.key ? -1 : 1));

@@ -211,7 +211,7 @@ test('each difficulty has its own; resets, other difficulties and pulls without 
 test('a fight with two bosses has no entry, whatever a short wipe saw', () => {
   const two = { pace: { bosses: 2 } };
   assert.deepEqual(ids([pull(), kill(two), pull()]), []);
-  assert.deepEqual(ids([pull(left(700)), pull(two), pull(left(600))]), [], 'before the first kill too');
+  assert.deepEqual(ids([pull(left(700)), pull({ ...two, duration: 320 }), pull(left(600))]), [], 'before the first kill too');
   // The last kill saw the whole fight: one wipe with a second big enemy changes nothing.
   const one = kill();
   const wipe = pull();
@@ -220,6 +220,26 @@ test('a fight with two bosses has no entry, whatever a short wipe saw', () => {
   assert.deepEqual(ids([pull(), kill({ pace: { bosses: 0 } })]), []);
   // Another enemy's line is not compared with.
   assert.deepEqual(ids([one, pull({ pace: { bosses: 1, npc: 240009, left: 10 } })]), [['3540-16', one.id, null]]);
+});
+
+test('one odd pull neither takes the bar away nor is compared with', () => {
+  const two = { pace: { bosses: 2 } };
+  const onlyAnAdd = (n) => ({ pace: { bosses: 1, npc: 240009, left: n } });
+  const good = pull({ ...left(200), duration: 400 });
+  // A wipe in the first wave saw too few of the big adds to know them for adds.
+  assert.deepEqual(ids([good, pull({ ...two, duration: 70 })]), [['3540-16', null, good.id]]);
+  // Someone pulled by accident, and only an add was hit.
+  const accident = pull({ ...onlyAnAdd(30), duration: 14 });
+  assert.deepEqual(ids([good, accident]), [['3540-16', null, good.id]]);
+  assert.equal(pickPulls([good, accident])[0].npc, BOSS);
+  // Here the boss can't be hit at first: the short wipe saw only its guard.
+  assert.deepEqual(ids([pull({ pace: { bosses: 0 }, duration: 400 }), accident]), []);
+  // With more gear a kill is too fast for the fourth big add: the kill before it stays.
+  const slow = kill({ duration: 310 });
+  assert.deepEqual(ids([slow, kill({ ...two, duration: 180 })]), [['3540-16', slow.id, null]]);
+  assert.deepEqual(ids([slow, kill({ ...onlyAnAdd(0), duration: 180 })]), [['3540-16', slow.id, null]]);
+  // A kill where the boss was hit late says nothing, however long it was.
+  assert.deepEqual(ids([slow, kill({ pace: { bosses: 0 }, duration: 500 })]), [['3540-16', slow.id, null]]);
 });
 
 test('with two health bars the app says how far a pull got', () => {

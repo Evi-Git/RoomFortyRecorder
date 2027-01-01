@@ -157,9 +157,11 @@ that compares them with this pull. Shape, with an example:
   groups or resets. Normal, Heroic and Mythic each have their own; flex Mythic (233)
   is 16.
 - **No entry:** a fight with two or more bosses (another enemy with 30% of the boss's
-  health, at most 3 of its kind), in the last kill or, before there is one, in any
-  wipe; a boss that was not hit in the first 10 s; a boss in `LEFT_OUT` (`pace.mjs`),
-  for one that is not the first boss frame in game.
+  health, at most 3 of its kind); a boss that was not hit in the first 10 s; a boss in
+  `LEFT_OUT` (`pace.mjs`), for one that is not the first boss frame in game.
+- **One odd pull changes nothing.** The longest kill says who the boss is and whether
+  there are several, or before the first kill the longest wipe. Pulls that saw it
+  differently are not compared with.
 - At most 40 entries, the bosses pulled last. No raider names.
 - The hint (`reason: "pace"`) goes out when this part changed: a kill or a better
   pull, not every pull. An older server sends no `pace`, an older addon ignores it.
