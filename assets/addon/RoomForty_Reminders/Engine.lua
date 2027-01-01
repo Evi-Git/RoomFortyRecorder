@@ -45,6 +45,15 @@ local runtime = {
   sim = nil,
 }
 
+local ticker = nil -- runs `Tick` while there is something to play, else hidden
+
+-- Called by everything that starts something; the ticker hides itself again.
+local function wake()
+  if ticker then
+    ticker:Show()
+  end
+end
+
 -- A callout comes this long before its line.
 local CUE_LEAD = 0.15
 -- Warnings this close together share the one warning sound.
@@ -404,6 +413,7 @@ function Engine.StartSession(encounterId, difficultyId, now, identityOverride)
   Engine.CancelTest()
   local t = now or RF.Now()
   Engine.LoadBoss(encounterId, difficultyId, identityOverride, true)
+  wake()
   runtime.active = true
   runtime.testMode = false
   runtime.preTest = nil
@@ -427,6 +437,7 @@ function Engine.RecoverSession(encState, now, identityOverride)
   end
   local t = now or RF.Now()
   Engine.LoadBoss(encState.encounterId, encState.difficultyId or 16, identityOverride, true)
+  wake()
   runtime.active = true
   runtime.testMode = false
   runtime.preTest = nil
@@ -509,6 +520,7 @@ function Engine.StartPullCountdown(seconds, now)
   local t = now or RF.Now()
   local running = runtime.pullCountdownEndAt
   runtime.pullCountdownEndAt = t + sec
+  wake()
   -- One pull timer reaches us up to four times (our own call, the game's, the boss
   -- mod's and the raid's): what was said stays said.
   if running > t and math.abs(t + sec - running) <= SAME_PULL_SECONDS then
@@ -936,6 +948,7 @@ local function takeOver(startedAt, difficultyId, reminders)
         and { encounterId = runtime.encounterId, difficultyId = runtime.difficultyId }
       or nil
   end
+  wake()
   runtime.active = true
   runtime.testMode = true
   runtime.pullCountdownEndAt = 0
@@ -1287,7 +1300,7 @@ if RF.IsWoW then
     Engine.ShowAssignments()
   end)
 
-  local ticker = CreateFrame("Frame")
+  ticker = CreateFrame("Frame")
   ticker:RegisterEvent("ZONE_CHANGED_NEW_AREA")
   ticker:RegisterEvent("PLAYER_REGEN_DISABLED")
   ticker:RegisterEvent("ENCOUNTER_START")
@@ -1295,8 +1308,9 @@ if RF.IsWoW then
     Engine.OnGameEvent(event)
   end)
   local accum = 0
-  ticker:SetScript("OnUpdate", function(_, elapsed)
+  ticker:SetScript("OnUpdate", function(self, elapsed)
     if not runtime.active and runtime.pullCountdownEndAt <= 0 then
+      self:Hide() -- its events still come
       return
     end
     accum = accum + elapsed

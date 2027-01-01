@@ -144,6 +144,59 @@ test("Audit F2: no countdown numbers after an early cue", function()
   end)
 end)
 
+test("Combat N2: no frame ticks while there is no pull, countdown, test or break", function()
+  fight({ plans = twoCues() }, function(g)
+    local function ticking()
+      local n = 0
+      for _, f in ipairs(g.frames) do
+        if f._shown and f._scripts.OnUpdate then n = n + 1 end
+      end
+      return n
+    end
+    g.run(0.1)
+    assertEqual(ticking(), 0, "in town")
+    g.RF.FireCallback("PULL_STARTED", 5)
+    g.run(0.1)
+    assertEqual(ticking(), 1, "pull countdown")
+    g.RF.FireCallback("PULL_CANCELED")
+    g.run(0.1)
+    assertEqual(ticking(), 0, "called off")
+    g.start()
+    g.run(7)
+    assertEqual(ticking(), 1, "pull")
+    assertTrue(#g.spoken > 0, "and it still speaks")
+    g.finish()
+    g.run(0.1)
+    assertEqual(ticking(), 0, "after the pull")
+    assertTrue(g.Rem.Engine.RunLiveTest())
+    g.run(0.1)
+    assertEqual(ticking(), 1, "/tk test")
+    g.run(31)
+    assertEqual(ticking(), 0, "the test is over")
+    g.RF.EncounterBus.StartBreak(60, "Officer-Area52")
+    g.run(0.2)
+    assertEqual(ticking(), 1, "break")
+    g.run(61)
+    assertFalse(g.RF.Break.IsRunning())
+    assertEqual(ticking(), 0, "the break ended by itself")
+    g.RF.EncounterBus.StartBreak(60, "Officer-Area52")
+    g.RF.EncounterBus.StartBreak(0, "Officer-Area52")
+    assertEqual(ticking(), 0, "a break called off")
+  end)
+  -- A /reload in the middle of a pull.
+  local db
+  fight({ plans = twoCues() }, function(g)
+    g.start()
+    g.run(10)
+    db = _G.RoomFortyDB
+  end)
+  fight({ plans = twoCues(), db = db, now = 1012, inEncounter = true, epoch = t.FIGHT_EPOCH + 12 }, function(g)
+    g.pull = 1000
+    g.run(25)
+    assertTrue(has(g.said(), "b@30"), g.said())
+  end)
+end)
+
 test("Audit F8: a pasted Copy note of a text with ; : | does not double it", function()
   local plan = fightPlan({}, { notes = {
     n1 = { who = "all", t = 20, timer = "pull", text = "Soak: left;  now" },
