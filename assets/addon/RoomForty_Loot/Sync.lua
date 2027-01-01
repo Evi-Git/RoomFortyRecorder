@@ -420,13 +420,13 @@ local function stale(entry)
       and not (handOver() and handOver().q == entry.data.q and handOver().c == entry.data.c))
 end
 
---- A session is its raid's business. What a pull held back until after we left (an
---- answer, an award) waits for that raid, or the next of ours: a party, LFR or a pug
---- would swallow it, and sent is gone.
+--- What a pull held back until after we left its raid (an answer, an award) waits for
+--- that raid, or the next of ours: a party, LFR or a pug would swallow it, and sent is
+--- gone. What we do after the raid is for the group we do it in.
 local function waitsForRaid(entry)
   local s = entry.data.s and db().lootSessions[entry.data.s]
   if not s or not s.raid then return false end
-  return not inRaid() or entry.left == true and not Loot.IsGuildRaid()
+  return entry.left == true and not (inRaid() and Loot.IsGuildRaid())
 end
 
 --- The place in line of the first message that may go out in this group, or nil.
@@ -485,7 +485,10 @@ local function takeBackUnsent()
   local waiting = {}
   for _, key in ipairs(outOrder) do
     local entry = outbox[key]
-    if entry and entry.kind == "L_AWARD" then waiting[#waiting + 1] = { key = key, entry = entry } end
+    -- Rights in this group say nothing about one that waits for our raid.
+    if entry and entry.kind == "L_AWARD" and not waitsForRaid(entry) then
+      waiting[#waiting + 1] = { key = key, entry = entry }
+    end
   end
   local flying = inflight and inflight.entry.kind == "L_AWARD" and inflight or nil
   if not (flying or waiting[1]) then return end

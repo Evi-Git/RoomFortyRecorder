@@ -1122,7 +1122,8 @@ local lootWorld = t.world
   end)
 
   --- `who` is in another group for a while: `kind` is "party", "pug" or "lfr".
-  local function elsewhere(w, who, kind, seconds)
+  --- `back`: called just before they are in our raid again.
+  local function elsewhere(w, who, kind, seconds, back)
     local ours, inRaid = w.group, who.env.IsInRaid
     w.clients, w.away = { who }, w.clients
     w.group = {}
@@ -1144,6 +1145,7 @@ local lootWorld = t.world
     who.Loot.OnRosterUpdate()
     who.env.IsInRaid, who.env.LE_PARTY_CATEGORY_INSTANCE = inRaid, nil
     w.group, w.clients = ours, w.away
+    if back then back() end
     who.Loot.OnRosterUpdate()
     return heardThere
   end
@@ -1173,6 +1175,77 @@ local lootWorld = t.world
     advance(w, 10)
     assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), key("Raider"))
     assertEqual(saved(old), 0)
+  end)
+
+  --- Everyone in `clients` is in the party `names`, led by `leader`, after their raid.
+  local function party(w, clients, names, leader)
+    w.group = {}
+    for _, c in ipairs(clients) do c.Loot.OnRosterUpdate() end
+    w.group, w.leader, w.assist = names, leader, {}
+    for _, c in ipairs(clients) do
+      local others = {}
+      for _, name in ipairs(names) do
+        if name ~= c.name then others[#others + 1] = name end
+      end
+      local function name(unit)
+        return unit == "player" and c.name or others[tonumber(string.match(unit, "^party(%d)$"))]
+      end
+      c.env.IsInRaid, c.env.UnitName = function() return false end, name
+      c.env.UnitIsGroupLeader = function(unit) return name(unit) == w.leader end
+      c.env.UnitIsConnected = function() return true end
+      c.Loot.OnRosterUpdate()
+    end
+  end
+
+  test("6.2a loot: awards and trades made in a party after the raid are heard there (#407 C1)", function()
+    local w, old, new, raider = raid()
+    local sid = openBoss(w, old)
+    advance(w, 3)
+    party(w, { old, new, raider }, { "Oldlead", "Newlead", "Raider" }, "Oldlead")
+    assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+    advance(w, 3)
+    local S = new.Loot.Session
+    assertEqual(S.Winner(new.Loot.Get(sid), 1, 1), key("Raider"))
+    assertTrue(S.OwesTrade(raider.Loot.Get(sid), 1, 1))
+    assertTrue(old.Loot.Given(sid, 1, 1))
+    advance(w, 3)
+    assertFalse(raider.Loot.Session.OwesTrade(raider.Loot.Get(sid), 1, 1), "their addon waits for no trade")
+    assertEqual(saved(old), 0)
+    -- Somebody else's party later: it was sent, so it stands.
+    party(w, { old }, { "Stranger", "Oldlead" }, "Stranger")
+    advance(w, 3)
+    assertEqual(S.Winner(old.Loot.Get(sid), 1, 1), key("Raider"))
+  end)
+
+  test("6.2a loot: an award that waits for our raid isn't taken back for lack of assist elsewhere (#407 C1)", function()
+    for _, kind in ipairs({ "party", "pug", "lfr" }) do
+      local w, old, new = raid()
+      local sid = openBoss(w, old)
+      old.RF.Comms.SetInEncounter(true)
+      assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+      old.RF.Comms.SetInEncounter(false)
+      w.leader = "Stranger"
+      local back = 0
+      old.RF.RegisterCallback("LOOT_AWARD_TAKEN_BACK", {}, function() back = back + 1 end)
+      local whileAway
+      assertEqual(elsewhere(w, old, kind, 10, function() whileAway = back end), 0, kind)
+      assertEqual(whileAway, 0, kind)
+      -- Back with us, but without assist: now it is taken back, and said.
+      assertEqual(back, 1, kind)
+      assertEqual(old.Loot.Session.Winner(old.Loot.Get(sid), 1, 1), nil, kind)
+
+      -- And with it: everyone hears of it.
+      w, old, new = raid()
+      sid = openBoss(w, old)
+      old.RF.Comms.SetInEncounter(true)
+      assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+      old.RF.Comms.SetInEncounter(false)
+      local leader = w.leader
+      w.leader = "Stranger"
+      elsewhere(w, old, kind, 10, function() w.leader = leader end)
+      advance(w, 10)
+      assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), key("Raider"), kind)
+    end
   end)
 
   test("6.2a loot: back in a raid that is mostly guests, what we do there still goes out (#375 C6)", function()
