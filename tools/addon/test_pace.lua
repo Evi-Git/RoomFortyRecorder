@@ -48,6 +48,7 @@ local function checkArguments(g, name, needs, ...)
       assert(not g.refuse[name], name .. " refused")
       assert(not g.marks or needs == "any" or inside[value].marks[needs], name .. " wants a value marked " .. tostring(needs))
     end
+    if needs == "Scalar" or needs == "Color" then assert(type(look(value)) == "number", name .. " wants numbers") end
   end
 end
 
@@ -171,7 +172,9 @@ local function game(opts, fn)
       assert(g.units[unit], "asked for a unit that isn't there")
       assert(predicted == true and g.theirs[curve], "UnitHealthPercent(unit, true, curve)")
       assert(not g.refuse.UnitHealthPercent, "refused")
-      return curve.answer(g.units[unit].health / 100, "Scalar", "Format")
+      local answer = curve.answer(g.units[unit].health / 100, "Scalar", "Format")
+      if g.parts and type(answer) == "table" then return answer.r, answer.g, answer.b, answer.a end
+      return answer
     end
     local make = _G.CreateFrame
     _G.CreateFrame = function(...)
@@ -607,6 +610,13 @@ test("Pace: if the game refuses the color, bar and number stay, in white", funct
     g.run(20, 80)
     assertEqual(g.number(), "+9.9%")
     assertEqual(g.color(), "white")
+  end)
+  -- A color that comes in parts is as good.
+  game({ version = "12.1.7", pace = { ["3540-16"] = { kill = STEADY } } }, function(g)
+    g.parts = true
+    g.start()
+    g.run(20, 80)
+    assertEqual(g.color(), "green")
   end)
   game({ pace = { ["3540-16"] = { kill = STEADY } } }, function(g)
     _G.C_CurveUtil.CreateColorCurve = nil

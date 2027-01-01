@@ -31,7 +31,7 @@ local pull = nil -- what this pull is compared with (`Pace.Read`), and when it b
 local testing = false
 local ticker = nil
 local line, colors, share -- the curves the game draws with
-local colored = true -- until the game refuses a color
+local colorWay = nil -- which of COLOR_WAYS the game takes; nil: none, it stays white
 local told = false
 local display, makeFrame
 
@@ -54,13 +54,6 @@ local function nameInto(d, unit)
   d.name:SetText(name)
 end
 
--- Until 12.1.7 a color curve refuses a hidden health, but the health call takes the curve.
-local function colorInto(d, unit)
-  local color = UnitHealthPercent(unit, true, colors)
-  d.bar:SetStatusBarColor(color.r, color.g, color.b, FILL_ALPHA)
-  d.number:SetTextColor(color.r, color.g, color.b, 1)
-end
-
 -- From 12.2 a widget only takes a hidden color that the game has marked as one. What the
 -- health call answers isn't marked; what the curve itself answers is.
 local function markedColorInto(d, unit)
@@ -69,7 +62,23 @@ local function markedColorInto(d, unit)
   d.number:SetTextColor(color.r, color.g, color.b, 1)
 end
 
+-- Until 12.1.7 a color curve refuses a hidden health, but the health call takes the curve.
+local function colorInto(d, unit)
+  local color = UnitHealthPercent(unit, true, colors)
+  d.bar:SetStatusBarColor(color.r, color.g, color.b, FILL_ALPHA)
+  d.number:SetTextColor(color.r, color.g, color.b, 1)
+end
+
+-- The same, should it answer with the parts of the color: Blizzard doesn't say which.
+local function colorPartsInto(d, unit)
+  local r, g, b = UnitHealthPercent(unit, true, colors)
+  d.bar:SetStatusBarColor(r, g, b, FILL_ALPHA)
+  d.number:SetTextColor(r, g, b, 1)
+end
+
 -- ---- End of what the game hides --------------------------------------------
+
+local COLOR_WAYS = { markedColorInto, colorInto, colorPartsInto }
 
 local function plainColor(d, key)
   local c = RF.Theme.GetColor(key)
@@ -85,16 +94,17 @@ end
 
 local green, white, red
 local function newColors()
-  local function color(key)
+  local function themed(key)
     local c = RF.Theme.GetColor(key)
     return CreateColor(c[1], c[2], c[3], 1)
   end
-  green, white, red = color("statusGreen"), color("textPrimary"), color("statusRed")
+  green, white, red = themed("statusGreen"), themed("textPrimary"), themed("statusRed")
   colors = C_CurveUtil.CreateColorCurve()
   colors:SetType(Enum.LuaCurveType.Linear)
   share = newCurve() -- the health as it is, 0 to 1
   share:AddPoint(0, 0)
   share:AddPoint(1, 1)
+  colorWay = Enum.SecretCapability ~= nil and 1 or 2 -- the marks came with 12.2
 end
 
 --- False where the game can't draw it.
@@ -102,7 +112,8 @@ local function ready()
   if line then return true end
   local ok, curve = pcall(newCurve)
   if not ok or type(UnitHealthPercent) ~= "function" then return false end
-  line, colored = curve, pcall(newColors)
+  line = curve
+  pcall(newColors)
   return true
 end
 
@@ -121,6 +132,14 @@ local function aimColors(health)
   colors:AddPoint((health + COLOR_POINTS) / 100, red)
 end
 
+local function paint(d, unit, health)
+  while colorWay do
+    if pcall(aimColors, health) and pcall(COLOR_WAYS[colorWay], d, unit) then return end
+    colorWay = colorWay < #COLOR_WAYS and colorWay + 1 or nil
+  end
+  plainColor(d, "textPrimary")
+end
+
 local function exists(unit)
   local there = UnitExists(unit)
   return not RF.IsSecret(there) and there == true
@@ -137,9 +156,7 @@ local function draw(d, unit, health, full, text)
     return false
   end
   if not pcall(nameInto, d, unit) then d.name:SetText("") end
-  local marked = type(Enum) == "table" and Enum.SecretCapability ~= nil
-  colored = colored and pcall(aimColors, health) and pcall(marked and markedColorInto or colorInto, d, unit)
-  if not colored then plainColor(d, "textPrimary") end
+  paint(d, unit, health)
   d.what:SetText(text)
   return true
 end
@@ -460,7 +477,7 @@ end
 display = {
   id = "pace", label = "Pace", prefix = "qol.pace",
   anchorKey = "qolPace", frameName = "RoomFortyQoLPace",
-  anchor = { point = "TOPLEFT", relPoint = "CENTER", savePoint = "TOPLEFT", x = 380, y = 200 },
+  anchor = { point = "TOPLEFT", relPoint = "CENTER", savePoint = "TOPLEFT", x = 380, y = 216 },
   rows = {
     { kind = "slider", key = "qol.paceWidth", label = "Bar width", min = 140, max = 420, step = 4 },
     { kind = "slider", key = "qol.paceHeight", label = "Bar height", min = 14, max = 40, step = 1 },

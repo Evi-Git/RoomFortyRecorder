@@ -775,7 +775,7 @@ return function(env)
     MRF.Profile.ResetActiveProfileOverrides()
   end)
 
-  test("6.4b: at their default spots the notice, battle res and timer cover nothing at common UI sizes", function()
+  test("6.4b: at their default spots the notice, battle res, timer and pace cover nothing at common UI sizes", function()
     MRF.Profile.ResetActiveProfileOverrides()
     MRF.Preview.Enter()
 
@@ -830,7 +830,7 @@ return function(env)
       end
     end
 
-    local ours = { notice = true, battleRes = true, combatTimer = true }
+    local ours = { notice = true, battleRes = true, combatTimer = true, pace = true }
     for _, size in ipairs({ { 1229, 768 }, { 1365, 768 }, { 1707, 960 }, { 1920, 1080 }, { 1920, 1200 },
       { 2133, 1200 }, { 1792, 768 }, { 2560, 1440 } }) do
       local W, H = size[1], size[2]
