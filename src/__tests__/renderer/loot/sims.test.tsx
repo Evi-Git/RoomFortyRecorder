@@ -891,6 +891,22 @@ describe('a raider without lootEdit', () => {
 });
 
 describe('derive', () => {
+  // Labels leave the year out only in the current year.
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: new Date(2026, 11, 31, 22),
+      doNotFake: [
+        'setTimeout',
+        'setInterval',
+        'setImmediate',
+        'queueMicrotask',
+        'nextTick',
+      ],
+    });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
   test('the tooltip carries the date, version and warnings', () => {
     const title = ownSimTitle(
       record({
