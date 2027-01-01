@@ -1300,6 +1300,16 @@ test("next boss: someone who joined since gets the plan again when its boss is p
   end)
 end)
 
+test("next boss: a plan with no revision is picked too", function()
+  fightGame({ plans = { bossPlan(3429, 1, { planRev = 0 }) } }, function(g)
+    local out = throttled(g)
+    g.RF.FireCallback("SELECT_BOSS", "3429")
+    assertFalse(g.Rem.LivePush.OnReadyCheck())
+    g.run(5)
+    assertEqual(told(g, out), "BOSS 3429")
+  end)
+end)
+
 test("next boss: a word held up by a fight isn't said after it", function()
   fightGame({ plans = { bossPlan(3429) } }, function(g)
     local out = throttled(g)

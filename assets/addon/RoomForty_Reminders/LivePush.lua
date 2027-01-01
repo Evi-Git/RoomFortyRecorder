@@ -670,7 +670,7 @@ local function pushLoaded(plan, bossKey)
     toldOld[bossKey] = rev
     return (LivePush.PushPlan(plan, again, extra))
   end
-  return (isDue(bossKey, rev) or picked and sent.more) and (LivePush.PushPlan(plan, true, extra)) or false
+  return (isDue(bossKey, rev) or picked and sent and sent.more) and (LivePush.PushPlan(plan, true, extra)) or false
 end
 
 --- Ready Check auto-push (C17): which boss the leader picked, the loaded boss's plan,
