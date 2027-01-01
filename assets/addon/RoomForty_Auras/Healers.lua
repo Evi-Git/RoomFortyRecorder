@@ -18,7 +18,7 @@ Healers.MAX = 30 - #Display.LIST
 Healers.OVERVIEW = { id = "overview", key = "auras.overview", anchorKey = "aurasOverview", label = "Debuffs of the raid",
   style = "bars", ownName = true, harmful = true, size = 20,
   default = { point = "TOPLEFT", relPoint = "CENTER", x = 386, y = -80 } }
-local GLOW = { label = "Raid frame glows" }
+local GLOW, BOTH = { label = "Raid frame glows" }, { label = "Auras for healers" } -- for errors
 
 local GLOW_FILTER = "HARMFUL|RAID" -- debuffs I can dispel myself
 local GLOW_LEVEL = 500 -- on strata HIGH: above the raid frame and what stands on it
@@ -167,14 +167,15 @@ local function isLocked()
   return false
 end
 
+-- A seat that fails is left alone from then on, and the others go on.
 local function guard(seat, feature, fn, ...)
+  if seat.broken then return end
   local ok, err = pcall(fn, ...)
-  if ok then return true end
-  seat.broken = true -- left alone from now on
+  if ok then return end
+  seat.broken = true
   Display.Report(feature, err)
   if seat.row then seat.row:Hide() end
   pcall(seat.container.SetEnabled, seat.container, false)
-  return false
 end
 
 local function addSlot(seat, key, filter, candidates, feature, build)
@@ -262,7 +263,7 @@ local function newSeat()
   end
   local container = Display.NewContainer(root)
   if not container then return nil end
-  container:SetPoint("CENTER", root, "CENTER", 0, 0)
+  container:SetAllPoints(root) -- Blizzard sizes it 0 by 0, as it has no groups
   local seat = { container = container, slots = {}, shows = {} }
   seats[#seats + 1] = seat
   return seat
@@ -302,7 +303,9 @@ end
 
 -- ---- Raid frames ---------------------------------------------------------------
 
--- In a vehicle some raid frames call themselves the raider's pet, and aren't found.
+-- The raid frame that shows this raider. The one we have is kept while its `unit` still
+-- is theirs: looking through all frames takes long, and in a vehicle some of them call
+-- themselves the pet and aren't found.
 local function isStillTheirs(frame, unit)
   if ask(frame.IsVisible, frame) ~= true then return false end
   if ask(frame.GetAttribute, frame, "unit") == unit then return true end
@@ -310,21 +313,24 @@ local function isStillTheirs(frame, unit)
   return parent ~= nil and ask(parent.GetAttribute, parent, "unit") == unit
 end
 
--- Hang each glow on the raid frame that shows its raider now. True when one wasn't found.
-local function findFrames()
+local function findFrame(seat)
+  local unit = seat.person.unit
+  if seat.target and isStillTheirs(seat.target, unit) then return seat.target end
+  local ok, frame = pcall(RF.Glow.FindFrame, unit)
+  return ok and frame or nil
+end
+
+-- Hang each glow on its raid frame. True when one wasn't found.
+local function hangGlows()
   local missing = false
   for _, seat in ipairs(seats) do
     if seat.person and seat.slots.glow and not seat.broken then
-      guard(seat, GLOW, function()
-        local unit = seat.person.unit
-        local frame = RF.Glow.FindFrame(unit)
-        if not frame and seat.target and isStillTheirs(seat.target, unit) then frame = seat.target end
-        if frame ~= seat.target or not frame then
-          seat.holder:ClearAllPoints()
-          seat.target = frame and pcall(seat.holder.SetAllPoints, seat.holder, frame) and frame or nil
-        end
-        show(seat, "glow", seat.target ~= nil)
-      end)
+      local frame = findFrame(seat)
+      if frame ~= seat.target or not frame then
+        seat.holder:ClearAllPoints()
+        seat.target = frame and pcall(seat.holder.SetAllPoints, seat.holder, frame) and frame or nil
+      end
+      guard(seat, GLOW, show, seat, "glow", seat.target ~= nil)
       missing = missing or not seat.target
     end
   end
@@ -378,6 +384,28 @@ local function applyFilter(seat)
   seat.which = which
 end
 
+local function setUnit(seat)
+  if not seat.moved and not respec then return end
+  seat.container:SetUnit(seat.person.unit)
+  seat.container:UpdateAllAuras() -- the same unit can be another player now
+  seat.moved = false
+end
+
+local function setGlow(seat)
+  if not glowOn then
+    show(seat, "glow", false)
+  elseif not seat.slots.glow then
+    buildGlow(seat)
+  end
+end
+
+local function setBar(seat, locked)
+  if not listOn then return show(seat, "row", false) end
+  if not seat.slots.row then buildBar(seat) end
+  applyFilter(seat)
+  show(seat, "row", seat.bar ~= nil and nameBar(seat, locked))
+end
+
 local function placeRows(people, locked)
   if not locked or lastRow == 0 then
     perColumn, lastRow = Healers.RowsPerColumn(#people, listLook), #people
@@ -422,7 +450,7 @@ local function makeList()
     { point = at.point, relPoint = at.relPoint, x = at.x, y = at.y, savePoint = "TOPLEFT" })
 end
 
-local function update()
+local function apply()
   glowOn = wanted and RF.Profile.Get("auras.glow") == true
   listOn = wanted and RF.Profile.Get("auras.overview") == true
   if (glowOn or listOn) and not isForMe() then glowOn, listOn = false, false end
@@ -435,38 +463,32 @@ local function update()
   local people = Healers.Choose(group, Healers.MAX)
   sit(people, locked)
   for _, seat in ipairs(seats) do
-    if seat.person and not seat.broken then
-      guard(seat, listOn and Healers.OVERVIEW or GLOW, function()
-        local container = seat.container
-        if seat.moved or respec then
-          container:SetUnit(seat.person.unit)
-          container:UpdateAllAuras() -- the same unit can be another player now
-          seat.moved = false
-        end
-        if glowOn and not seat.slots.glow then buildGlow(seat) end
-        if listOn and not seat.slots.row then buildBar(seat) end
-        if listOn then applyFilter(seat) end
-        show(seat, "row", listOn and seat.bar ~= nil and nameBar(seat, locked))
-        if not glowOn then show(seat, "glow", false) end
-        container:SetEnabled(true)
-      end)
+    if seat.person then
+      guard(seat, BOTH, setUnit, seat)
+      guard(seat, GLOW, setGlow, seat)
+      guard(seat, Healers.OVERVIEW, setBar, seat, locked)
+      guard(seat, BOTH, seat.container.SetEnabled, seat.container, true)
     end
   end
   respec = false
   if listOn then placeRows(people, locked) else hideRows() end
-  local missing = glowOn and findFrames()
+  local missing = glowOn and hangGlows()
   -- After a fight once more: sorted, renamed, and with the raid frames made by then.
   pending = waits or missing or isLocked()
+  return missing or unknown
+end
 
-  local again = (missing or unknown) and not waiting and LOOK_AGAIN[tries + 1]
-  if again then
-    tries, waiting = tries + 1, true
-    C_Timer.After(again, function()
-      waiting = false
-      update()
-      Auras.WatchPending()
-    end)
-  end
+local function update()
+  local ok, again = pcall(apply)
+  if not ok then return Display.Report(BOTH, again) end
+  local after = again and not waiting and LOOK_AGAIN[tries + 1]
+  if not after then return end
+  tries, waiting = tries + 1, true
+  C_Timer.After(after, function()
+    waiting = false
+    update()
+    Auras.WatchPending()
+  end)
 end
 
 --- Look at the settings, the group and the raid frames again. `active` is false while
@@ -493,7 +515,7 @@ end
 
 --- A fight starts: the last moment to catch a raid frame that was moved or remade.
 function Healers.OnFightStart()
-  if glowOn and findFrames() then pending = true end
+  if glowOn and hangGlows() then pending = true end
 end
 
 function Healers.IsPending()

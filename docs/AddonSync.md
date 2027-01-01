@@ -827,6 +827,28 @@ by default (`modules.Auras.enabled`). It shows debuffs on me, debuffs on my co-t
 auras; the addon reads none. Their buttons are locked while auras are secret, so a
 changed look is applied when the lock lifts.
 
+**For healers** (`Healers.lua`): two displays, each with its own switch, both off by
+default and shown only in a healer spec unless `auras.healWho` is `everyone`.
+
+- `auras.glow`: a glow on the raid frame of everyone with a debuff I can dispel (filter
+  `HARMFUL|RAID`), in Blizzard's color for its type. Raid frames are found by `RF.Glow`.
+- `auras.overview`: a row per raider, tanks first, then healers and damage dealers by
+  name, with their debuff as a bar (`auras.overviewWhich`, default boss and role ones).
+  The addon never knows which rows are empty: a dimmed plain row stands under each bar.
+
+How it works, and what to keep when changing it:
+
+- One container per raider, with an aura slot (one button) for each of the two. Auras
+  makes at most 30 containers, so there is room for 27 people next to the three
+  displays; in a bigger raid the last raid groups get none (said on the `/tk` page).
+- A container belongs to a person, not to `raidN`. When numbers move, also in a fight, it
+  gets the new unit and reads everything again.
+- A locked button can't be moved or renamed. It hangs on a plain frame of ours, and that
+  one is moved when raid frames are sorted. Nothing is parented to a raid frame or
+  written to it. A row whose button has another raider's name stays off until the fight
+  is over.
+- In a fight nobody changes place: who leaves leaves a gap, who comes goes to the end.
+
 **Guild sounds** (`Sounds.lua`, `auras.guildSounds`, on by default, only with the module
 on) come from `RoomForty_Data.auraRules`: one exact spell on me, my co-tank, anyone in
 the raid or a boss. The addon registers them with `C_UnitAuras.AddAuraSound` and the

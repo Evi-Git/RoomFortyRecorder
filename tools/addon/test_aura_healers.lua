@@ -122,6 +122,7 @@ test("aura healers: what Blizzard is asked to show, and how the buttons are made
     assertEqual(c.slots.row.filter, "HARMFUL")
     assertEqual(c.slots.row.candidates.isBossOrRoleAura, true)
     assertFalse(c.editMode)
+    assertEqual(c.all, c.parent, "no size of its own, so all corners")
     local glow = c.slots.glow.button
     assertEqual(glow.mouse, false, "clicks reach the raid frame")
     assertEqual(bar(c).mouse, false)
@@ -205,6 +206,10 @@ test("aura healers: 40 people fit the budget, and the last raid groups get none"
       assertEqual(buttons, 94, "round " .. round)
     end
     assertEqual(#G.chat, 0, "never said in a fight, nor after it")
+    for _, key in ipairs({ "auras.glow", "auras.overview" }) do -- the settings page says it
+      local desc = G.RF.Profile.GetItem(key).desc
+      assertTrue(string.find(desc, "Room for " .. G.RF.Auras.Healers.MAX .. " people", 1, true) ~= nil, key)
+    end
   end)
 end)
 
@@ -388,6 +393,23 @@ test("aura healers: the start of a fight catches raid frames that were changed w
   end)
 end)
 
+test("aura healers: all raid frames are searched only for who lost theirs", function()
+  healer(20, function(G)
+    G.both()
+    local asked, find = {}, G.RF.Glow.FindFrame
+    G.RF.Glow.FindFrame = function(unit) asked[#asked + 1] = unit; return find(unit) end
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.fight()
+    assertEqual(#asked, 0)
+    G.frameState[7].unit, G.frameState[8].unit = "raid8", "raid7"
+    G.fire("GROUP_ROSTER_UPDATE")
+    table.sort(asked)
+    assertEqual(table.concat(asked, " "), "raid7 raid8")
+    assertEqual(glowsOn(seat(G, "raid7")), G.frames[8])
+    G.RF.Glow.FindFrame = find
+  end)
+end)
+
 test("aura healers: someone in a vehicle keeps the glow, a pet gets none", function()
   healer(3, function(G)
     G.both()
@@ -445,6 +467,9 @@ test("aura healers: one seat that fails is said once, and the others live", func
     G.both()
     assertEqual(#G.containers, 5)
     assertEqual(seat(G, "raid3"), nil, "left off")
+    local failed
+    for _, c in ipairs(G.containers) do failed = c.unit == "raid3" and c or failed end
+    local touched = failed.touched
     for _, i in ipairs({ 1, 2, 4, 5 }) do
       local c = seat(G, "raid" .. i)
       assertEqual(glowsOn(c), G.frames[i])
@@ -455,8 +480,9 @@ test("aura healers: one seat that fails is said once, and the others live", func
     G.fire("GROUP_ROSTER_UPDATE")
     G.peace()
     assertEqual(#G.containers, 5, "not tried again")
+    assertEqual(failed.touched, touched, "left alone")
     assertEqual(#G.chat, 1)
-    assertTrue(string.find(G.chat[1], "boom", 1, true) ~= nil)
+    assertTrue(string.find(G.chat[1], "Raid frame glows failed", 1, true) ~= nil)
   end)
 end)
 

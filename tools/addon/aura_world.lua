@@ -207,6 +207,7 @@ local function newContainer(G, parent)
   function c:SetFlowLayoutGrowthDirection(h, v) assert(math.abs(h) == 1 and math.abs(v) == 1); self.h, self.v = h, v end
   function c:ClearAllPoints() self.point = nil end
   function c:SetPoint(point, rel, relPoint) self.point = { point, rel, relPoint } end
+  function c:SetAllPoints(to) self.all = to end
   for name, fn in pairs(c) do
     if type(fn) == "function" then
       c[name] = function(self, ...)
