@@ -27,7 +27,7 @@ local function isHidden(value)
   return type(value) == "userdata" and inside[value] ~= nil
 end
 
--- What Evi would see. Only the tests may look.
+-- What you would see. Only the tests may look.
 local function look(value)
   if isHidden(value) then return inside[value].value end
   return value
@@ -1018,6 +1018,8 @@ test("Pace: Move on screen has its sample, place and sizes, and the live bar wai
     local labels = {}
     for i, row in ipairs(_G.RoomFortyMoveSizes.rows) do labels[i] = row:IsShown() and row.lbl:GetText() or nil end
     assertEqual(table.concat(labels, ", "), "Bar width, Bar height, Text size")
+    g.set("qol.paceWith", "best")
+    assertEqual(s.what._text, "best pull, Dec 30, 12% left")
     g.set("qol.paceWidth", 300)
     assertEqual(stage:GetWidth(), 300)
     Preview.SetPosition(100, 50)

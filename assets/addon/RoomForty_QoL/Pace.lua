@@ -62,7 +62,7 @@ local function markedColorInto(d, unit)
   d.number:SetTextColor(color.r, color.g, color.b, 1)
 end
 
--- Until 12.1.7 a color curve refuses a hidden health, but the health call takes the curve.
+-- Before 12.2 a color curve refuses a hidden health, but the health call takes the curve.
 local function colorInto(d, unit)
   local color = UnitHealthPercent(unit, true, colors)
   d.bar:SetStatusBarColor(color.r, color.g, color.b, FILL_ALPHA)
