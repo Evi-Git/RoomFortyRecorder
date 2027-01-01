@@ -243,9 +243,13 @@ local function buildGlow(seat)
   end)
 end
 
+local function labelOf(person)
+  return person.short .. "|" .. tostring(person.class)
+end
+
 -- The name on a locked button can't change, so a row stays off until it is right.
 local function nameBar(seat, locked)
-  local label = seat.person.short .. "|" .. tostring(seat.person.class)
+  local label = labelOf(seat.person)
   if seat.label ~= label and not locked then
     Healers.PaintName(seat.parts.name, seat.person)
     seat.label = label
@@ -287,14 +291,15 @@ local function newSeat()
 end
 
 local function leave(seat)
-  seat.person, seat.at, seat.target = nil, nil, nil
+  seat.person, seat.target = nil, nil
   if seat.row then seat.row:Hide() end
   if seat.holder then seat.holder:ClearAllPoints() end
   pcall(seat.container.SetEnabled, seat.container, false)
 end
 
 -- Everyone in `people` a seat of their own, which stays theirs when `raidN` moves on.
--- In a fight a new seat comes first: on a used one the old name can't change.
+-- On a used seat the name can't change in a fight. So who comes back gets the one with
+-- their name again, and their place, and anyone else a new one while there are any.
 local function sit(people, locked)
   local here, free = {}, {}
   for _, person in ipairs(people) do here[person.name] = person end
@@ -309,11 +314,23 @@ local function sit(people, locked)
       if not seat.broken then free[#free + 1] = seat end
     end
   end
+  local function give(seat, person)
+    here[person.name], seat.person, seat.moved = nil, person, true
+  end
+  for _, person in ipairs(people) do
+    for i, seat in ipairs(free) do
+      if here[person.name] and seat.label == labelOf(person) then
+        give(table.remove(free, i), person)
+        break
+      end
+    end
+  end
   for _, person in ipairs(people) do
     if here[person.name] then
       local seat = locked and newSeat() or table.remove(free, 1) or newSeat()
       if not seat then return end
-      seat.person, seat.moved = person, true
+      seat.at = nil
+      give(seat, person)
     end
   end
 end

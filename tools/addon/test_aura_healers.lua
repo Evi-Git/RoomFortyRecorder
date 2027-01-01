@@ -351,6 +351,44 @@ test("aura healers: with no seat to spare in a fight, the glow comes at once and
   end)
 end)
 
+test("aura healers: who comes back in a fight gets their own seat and place again", function()
+  healer(27, function(G)
+    G.both()
+    local own, other = seat(G, "raid26"), seat(G, "raid27")
+    local was = place(own)
+    G.fight()
+    local back = G.roster[26]
+    table.remove(G.roster, 27)
+    table.remove(G.roster, 26)
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertFalse(own.enabled or other.enabled)
+    -- With someone new, who comes before them by name, and no seat to spare.
+    G.roster[26] = { "Newman", "DAMAGER", class = "MAGE", group = 6 }
+    G.roster[27] = back
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(seat(G, "raid27"), own)
+    assertEqual(nameOn(own), "P26")
+    assertTrue(own.slots.row.enabled)
+    assertEqual(place(own), was)
+    assertEqual(seat(G, "raid26"), other)
+    assertFalse(other.slots.row.enabled, "P27's name is on it")
+    assertTrue(place(other) ~= was)
+  end)
+  healer(20, function(G) -- with seats to spare: no new one for someone who has one
+    G.both()
+    local own = seat(G, "raid10")
+    local was = place(own)
+    G.fight()
+    local back = table.remove(G.roster, 10)
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.roster[20] = back
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(#G.containers, 20)
+    assertEqual(seat(G, "raid20"), own)
+    assertEqual(place(own), was)
+  end)
+end)
+
 test("aura healers: a glow follows raid frames that are sorted, hidden or made in a fight", function()
   healer(4, function(G)
     G.clock = {}

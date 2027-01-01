@@ -847,7 +847,8 @@ How it works, and what to keep when changing it:
   one is moved when raid frames are sorted. Nothing is parented to a raid frame or
   written to it. A row whose button has another raider's name stays off until the fight
   is over.
-- In a fight nobody changes place: who leaves leaves a gap, who comes goes to the end.
+- In a fight nobody changes place: who leaves leaves a gap and gets it back on returning,
+  who comes goes to the end.
 
 **Guild sounds** (`Sounds.lua`, `auras.guildSounds`, on by default, only with the module
 on) come from `RoomForty_Data.auraRules`: one exact spell on me, my co-tank, anyone in
