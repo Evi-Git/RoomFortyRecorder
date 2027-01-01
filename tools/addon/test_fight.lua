@@ -1201,8 +1201,8 @@ test("next boss: a raider changes at once, with or without the plan, and never i
   end
   fightGame({ plans = { prePull(3429, "first"), prePull(3430, "second") } }, function(g)
     local Comms, Engine = g.RF.Comms, g.Rem.Engine
-    local function hear(data, sender)
-      for _, wire in ipairs(Comms.SplitChunks("PLAN_BOSS", Comms.EncodePayload(data))) do
+    local function hear(data, sender, kind)
+      for _, wire in ipairs(Comms.SplitChunks(kind or "PLAN_BOSS", Comms.EncodePayload(data))) do
         Comms.ReceiveRaw("RF40", wire, "RAID", sender or "Officer-Area52")
       end
       return g.rt.encounterId
@@ -1217,6 +1217,8 @@ test("next boss: a raider changes at once, with or without the plan, and never i
     for _, junk in ipairs({ "x", {}, { e = "x", d = 16 }, { e = -1, d = 16 }, { e = 3430 } }) do
       assertEqual(hear(junk), 3429)
     end
+    assertEqual(hear(bossPlan(3431, 1, { extra = true }), nil, "PLAN_MORE"), 3429, "kept for later")
+    assertTrue(_G.RoomFortyDB.livePush["3431-16"] ~= nil)
 
     assertEqual(hear(second), 3430)
     g.RF.EncounterBus.StartPull(10, "Officer-Area52")
@@ -1259,6 +1261,19 @@ test("next boss: picked while its plan waits behind the others, the plan goes ah
     g.Rem.LivePush.OnReadyCheck()
     g.run(60)
     assertEqual(told(g, out, from), "BOSS 3430", "both copies are out: nobody missed it")
+  end)
+end)
+
+test("next boss: the leader's word goes ahead of the last boss's plan", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out = throttled(g)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(2) -- 3429 is still going out
+    g.RF.FireCallback("SELECT_BOSS", "3431")
+    local from = #out + 1
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(2)
+    assertTrue(string.find(out[from].wire, "|PLAN_BOSS|", 1, true) ~= nil, out[from].wire)
   end)
 end)
 
