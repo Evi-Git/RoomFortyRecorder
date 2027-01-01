@@ -581,13 +581,13 @@ const SECRET = 'debuffs-test-secret-value-long-enough';
 const GUILD = 'Room Forty';
 const OWNER = '100000000000000001';
 
-/** server.mjs on `storage`, and calls to it as the owner. */
-const startServer = async (storage, env = {}) => {
+/** server.mjs on `storage`, and calls to it as the owner. `preload`: a module that runs before it. */
+const startServer = async (storage, env = {}, preload = 'data:text/javascript,') => {
   const port = await freePort();
   const fixture = path.join(storage, 'discord.json');
   fs.writeFileSync(fixture, JSON.stringify({ roles: [], members: {} }));
   const harness = path.join(dir, '../tools/harness');
-  const child = spawn(process.execPath, ['--import', path.join(harness, 'aws-stub.mjs'), '--import', path.join(harness, 'discord-stub.mjs'), path.join(dir, 'server.mjs')], {
+  const child = spawn(process.execPath, ['--import', path.join(harness, 'aws-stub.mjs'), '--import', path.join(harness, 'discord-stub.mjs'), '--import', preload, path.join(dir, 'server.mjs')], {
     env: {
       PATH: process.env.PATH,
       RF_HARNESS_AWS_STUB: '1',
@@ -605,8 +605,8 @@ const startServer = async (storage, env = {}) => {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let out = '';
   const base = await new Promise((resolve, reject) => {
-    let out = '';
     const timer = setTimeout(() => reject(new Error(`server did not start\n${out}`)), 20000);
     const onData = (d) => {
       out += d;
@@ -631,7 +631,7 @@ const startServer = async (storage, env = {}) => {
     return { status: res.status, body: await res.json() };
   };
   const debuffs = () => call('GET', '/plans/debuffs?encounterId=3000&difficultyId=16');
-  return { api, call, debuffs, stop: () => stopChild(child) };
+  return { api, call, debuffs, log: () => out, stop: () => stopChild(child) };
 };
 
 /** A storage folder with one pull in the index. */
@@ -667,6 +667,45 @@ test('the real server reads a full log as soon as it is uploaded', async () => {
     await server.call('PUT', `/pulldesk/pulls/${id}/log`, LOG);
     assert.equal((await server.call('PUT', `/pulldesk/pulls/${id}/full`, LOG)).body.status, 'stored');
     // Well before the start-up pass.
+    await until(async () => (await server.debuffs()).body.pulls === 1, 'the debuffs of the upload');
+  } finally {
+    await server.stop();
+  }
+});
+
+// server.mjs gets a timeline reader that fails on every full log.
+const BROKEN_TIMELINES = (() => {
+  const real = JSON.stringify(new URL('./boss-timeline.mjs', import.meta.url).href);
+  const broken = `
+    import { createBossTimelines as create } from ${real};
+    export * from ${real};
+    export const createBossTimelines = (options) => ({ ...create(options), onFullLog: () => { throw new Error('broken on purpose'); } });
+  `;
+  const hooks = `
+    export const resolve = async (specifier, context, next) => {
+      const found = await next(specifier, context);
+      if (found.url !== ${real} || !context.parentURL.endsWith('/server.mjs')) return found;
+      return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(broken)}), shortCircuit: true };
+    };
+  `;
+  const preload = `
+    import { register } from 'node:module';
+    register('data:text/javascript,' + encodeURIComponent(${JSON.stringify(hooks)}));
+  `;
+  return `data:text/javascript,${encodeURIComponent(preload)}`;
+})();
+
+test('the debuffs are read from a full log that the timeline reader fails on', async () => {
+  const storage = await tempDir();
+  const server = await startServer(storage, {}, BROKEN_TIMELINES);
+  try {
+    const claim = await server.call('POST', '/pulldesk/backfill', { encounterId: 3000, encounterName: 'x', difficultyId: 16, startedAt: Date.now() - HOUR, duration: 100, result: true, bossPercent: 0 });
+    const id = claim.body.pullId;
+    await server.call('PUT', `/pulldesk/pulls/${id}/log`, LOG);
+    // The pass after that upload would read the full log too: it is over first.
+    await until(() => server.log().includes('Read boss debuffs from 0 pulls'), 'the pass after the upload');
+    assert.equal((await server.call('PUT', `/pulldesk/pulls/${id}/full`, LOG)).body.status, 'stored');
+    assert.match(server.log(), new RegExp(`Full log hook for ${id} failed: broken on purpose`));
     await until(async () => (await server.debuffs()).body.pulls === 1, 'the debuffs of the upload');
   } finally {
     await server.stop();
