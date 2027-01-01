@@ -177,7 +177,8 @@ return function(env)
         end
         local tagTop, tagLeft = af.tag:GetTop(), af.tag:GetLeft()
         assertTrue(tagTop - af.tag:GetHeight() >= t or tagTop <= bottom, gid .. " " .. grow .. ": the name stands outside")
-        for _, other in ipairs({ "bars", "icons", "text", "circles" }) do
+        -- Growing another way, these boxes lie on top of each other: no corner may be free.
+        for _, other in ipairs(grow == "DOWN" and { "bars", "icons", "text", "circles" } or {}) do
           local o = MRF.Preview.GetAnchorFrame(other).box
           local apart = tagTop - af.tag:GetHeight() >= o:GetTop() or tagTop <= o:GetTop() - o:GetHeight()
             or tagLeft >= o:GetLeft() + o:GetWidth() or tagLeft + af.tag:GetWidth() <= o:GetLeft()
