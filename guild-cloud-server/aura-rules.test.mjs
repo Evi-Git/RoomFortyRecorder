@@ -4,7 +4,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCollab } from './collab.mjs';
-import { AURA_TYPE, LIMITS, auraBundle, createAuraRules, isAuraDocId, registerAuraType, validateAuraOp } from './aura-rules.mjs';
+import {
+  AURA_TYPE,
+  DISPELS,
+  LIMITS,
+  PICTURES,
+  PICTURE_LIMITS,
+  auraBundle,
+  createAuraRules,
+  isAuraDocId,
+  registerAuraType,
+  validateAuraOp,
+} from './aura-rules.mjs';
 
 // Synthetic fixtures only: no real raiders, logs or reports.
 const CONTRACT = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/aura-rules-contract.json'), 'utf8'));
@@ -135,7 +146,7 @@ test('list: always first, then bosses, with how many rules each has', async () =
     await aura.handle({ method }, res, rest, { json, fail });
     return res;
   };
-  assert.deepEqual((await list()).body, { docs: [] });
+  assert.deepEqual((await list()).body, { docs: [], pictures: true });
   await post('officer', '3010', [set(['rules', 'uabc1234'], { ...RULE, off: true })]);
   await post('officer', '999', [set(['rules', 'uabc1234'], RULE), set(['rules', 'udef1234'], RULE)]);
   await post('officer', 'always', [set(['rules', 'uabc1234'], RULE)]);
@@ -168,5 +179,114 @@ test('list: a doc that cannot be read is listed as broken and logged once', asyn
   assert.equal(res.status, 200);
   assert.deepEqual(res.body.docs.map((d) => [d.id, d.rules, d.broken]), [['always', 1, undefined], ['3009', undefined, true]]);
   assert.deepEqual(lines.filter((l) => l.includes('3009')).length, 1, lines.join('\n'));
+  await collab.close();
+});
+
+// ---- Pictures ---------------------------------------------------------------------
+
+const PICS = CONTRACT.pictures;
+const sectionFor = (rule) => (Object.hasOwn(rule, 'sound') ? 'rules' : 'pictures');
+const ICON = { spellId: 900101, name: 'Synthetic Brand', on: 'gain', unit: 'me', show: { as: 'icon' }, look: { maxDur: 8 } };
+
+test('pictures: the lists and limits are the contract file’s', () => {
+  assert.deepEqual(PICTURES, PICS.as);
+  assert.deepEqual(DISPELS, PICS.dispel);
+  assert.deepEqual(PICTURE_LIMITS, PICS.limits);
+});
+
+test('pictures: every rule in the contract file, where it belongs', () => {
+  for (const { why, rule } of PICS.valid) {
+    const section = sectionFor(rule);
+    assert.equal(validateAuraOp(set([section, 'uabc1234'], rule)), true, why);
+    // The other way round an old Toolkit would show a rule it can't draw.
+    assert.equal(typeof validateAuraOp(set([section === 'rules' ? 'pictures' : 'rules', 'uabc1234'], rule)), 'string', why);
+  }
+  for (const { why, rule } of PICS.invalid) {
+    for (const section of ['rules', 'pictures']) {
+      assert.equal(typeof validateAuraOp(set([section, 'uabc1234'], rule)), 'string', `${section}: ${why}`);
+    }
+  }
+  for (const dispel of PICS.dispel) assert.equal(validateAuraOp(set(['pictures', 'uabc1234', 'look'], { dispel })), true, dispel);
+});
+
+test('pictures: a field at a time; what does not fit together is refused', async () => {
+  const { collab, post, get } = setup();
+  const id = 'uabc1234';
+  const both = { ...RULE, show: ICON.show, look: ICON.look };
+  await post('officer', '3009', [set(['rules', id], both), set(['pictures', 'udef1234'], ICON)]);
+  const refused = async (op, error) => {
+    const res = await post('officer', '3009', [op]);
+    assert.ok(res.status === 400 || res.status === 403, JSON.stringify(op));
+    assert.equal(res.body.error, error);
+  };
+  // What a Toolkit without pictures can do to a rule that has one.
+  await refused(set(['rules', id, 'unit'], 'boss'), "A picture can't be on the boss. Take the picture off first");
+  await refused(set(['rules', id, 'unit'], 'raid'), 'On anyone in the raid, the picture is a glow. Change the picture first');
+  await refused(set(['rules', id, 'show'], { as: 'glow' }), 'A glow is only for anyone in the raid. Change the picture first');
+  await refused(del(['rules', id, 'look']), 'Say what the picture goes by: a length, a dispel type or boss debuffs');
+  for (const field of ['show', 'look']) await refused(del(['pictures', 'udef1234', field]), "That can't be removed on its own");
+  await refused(set(['pictures', 'udef1234', 'sound'], 'Clear'), "That isn't part of an aura sound rule");
+  await refused(set(['pictures', id], ICON), 'That rule is there already');
+  await refused(set(['rules', 'udef1234'], RULE), 'That rule is there already');
+  assert.deepEqual((await get('officer', '3009')).body.data, { rules: { [id]: both }, pictures: { udef1234: ICON } });
+
+  const edits = [
+    set(['rules', id, 'unit'], 'cotank'),
+    set(['rules', id, 'sound'], 'Clear'),
+    del(['rules', id, 'show']),
+    del(['rules', id, 'look']),
+    set(['rules', id, 'look'], { boss: true }),
+    set(['rules', id, 'show'], { as: 'text', text: 'Out' }),
+    set(['pictures', 'udef1234', 'look'], { dispel: 'Magic' }),
+  ];
+  for (const op of edits) assert.equal((await post('officer', '3009', [op])).status, 200, JSON.stringify(op));
+  assert.equal((await post('raider', '3009', [set(['pictures', 'udef1234', 'off'], true)])).status, 403);
+  await collab.close();
+});
+
+test('pictures: a sound comes off and back on in one batch, the rule keeps its id', async () => {
+  const { collab, post, get } = setup();
+  const both = { ...RULE, show: ICON.show, look: ICON.look };
+  const { sound, ...alone } = both;
+  await post('officer', '3009', [set(['rules', 'uabc1234'], both)]);
+  assert.equal((await post('officer', '3009', [del(['rules', 'uabc1234']), set(['pictures', 'uabc1234'], alone)])).status, 200);
+  assert.deepEqual((await get('officer', '3009')).body.data, { rules: {}, pictures: { uabc1234: alone } });
+  assert.equal((await post('officer', '3009', [del(['pictures', 'uabc1234']), set(['rules', 'uabc1234'], { ...alone, sound })])).status, 200);
+  assert.deepEqual((await get('officer', '3009')).body.data, { rules: { uabc1234: both }, pictures: {} });
+  await collab.close();
+});
+
+test('pictures: they count towards the 60 rules of a doc', async () => {
+  const { collab, post } = setup();
+  const id = (i) => `u${String(i).padStart(6, '0')}`;
+  const full = Array.from({ length: LIMITS.rules }, (_, i) => (i % 2 ? set(['pictures', id(i)], ICON) : set(['rules', id(i)], RULE)));
+  assert.equal((await post('officer', '3009', full)).status, 200);
+  for (const op of [set(['pictures', id(99)], ICON), set(['rules', id(99)], RULE)]) {
+    assert.equal((await post('officer', '3009', [op])).body.error, 'A boss can have at most 60 sound rules');
+  }
+  await collab.close();
+});
+
+test('pictures: auraBundle gives the contract’s auraRules, in any order', () => {
+  const docs = Object.entries(PICS.sample.docs);
+  const got = auraBundle(docs);
+  assert.equal(JSON.stringify(got), JSON.stringify(PICS.sample.auraRules));
+  const turned = (v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, turned(x)])) : v);
+  assert.equal(JSON.stringify(auraBundle(docs.reverse().map(([id, data]) => [id, turned(data)]))), JSON.stringify(got));
+});
+
+test('pictures: what servers and Toolkits up to 1.9.202 read always has a sound', () => {
+  for (const { rules } of Object.values(PICS.sample.docs)) {
+    for (const rule of Object.values(rules)) assert.equal(typeof rule.sound, 'string');
+  }
+  assert.equal(validateAuraOp(del(['rules', 'uabc1234', 'sound'])), "That can't be removed on its own");
+});
+
+test('list: rules without a sound are counted on their own', async () => {
+  const { collab, post } = setup();
+  await post('officer', '3009', [set(['rules', 'uabc1234'], RULE), set(['pictures', 'udef1234'], ICON), set(['pictures', 'ughi1234'], ICON)]);
+  const res = {};
+  await createAuraRules({ collab }).handle({ method: 'GET' }, res, [], { json, fail });
+  assert.deepEqual(res.body.docs.map((d) => [d.id, d.rules, d.pictures]), [['3009', 1, 2]]);
   await collab.close();
 });

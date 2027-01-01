@@ -99,5 +99,96 @@
         { "id": "ubloodlust", "spellId": 900201, "name": "Synthetic Fury", "on": "gain", "unit": "me", "sound": "Clear" }
       ]
     }
+  },
+  "pictures": {
+    "_comment": "A rule with a picture (docs/AddonSync.md, Auras). One with a sound is stored under `rules`, one with only a picture under `pictures`: Toolkits up to 1.9.202 read only `rules` and can't show one without a sound. The bundle holds both in one list.",
+    "as": { "me": ["icon", "bar", "text", "ring"], "cotank": ["icon", "bar", "text", "ring"], "raid": ["glow"], "boss": [] },
+    "dispel": ["Magic", "Curse", "Disease", "Poison", "Bleed"],
+    "limits": { "text": 24, "maxDur": [1, 600], "perBoss": 30 },
+    "valid": [
+      { "why": "an icon instead of a sound", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 8 } } },
+      { "why": "a sound and an icon", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "show": { "as": "icon" }, "look": { "maxDur": 8 } } },
+      { "why": "a bar on the other tank, by boss debuff", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "cotank", "show": { "as": "bar" }, "look": { "boss": true } } },
+      { "why": "big text that says the debuff's name", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "text" }, "look": { "maxDur": 8 } } },
+      { "why": "big text with its own words", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "text", "text": "Spread" }, "look": { "maxDur": 8 } } },
+      { "why": "the longest words", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "text", "text": "tttttttttttttttttttttttt" }, "look": { "maxDur": 8 } } },
+      { "why": "words kept for another picture", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon", "text": "Spread" }, "look": { "maxDur": 8 } } },
+      { "why": "a ring, by dispel type", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "ring" }, "look": { "dispel": "Magic" } } },
+      { "why": "a glow on raid frames, by every trait", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "raid", "show": { "as": "glow" }, "look": { "maxDur": 12, "dispel": "Poison", "boss": true } } },
+      { "why": "the shortest time", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 1 } } },
+      { "why": "the longest time", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 600 } } },
+      { "why": "part of a second", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 6.5 } } },
+      { "why": "who, difficulties, limit and off as for a sound", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 8 }, "who": ["tank"], "diffs": [15, 16], "every": 2, "off": true } },
+      { "why": "a look left without its picture (not sent)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "look": { "maxDur": 8 } } }
+    ],
+    "invalid": [
+      { "why": "neither a sound nor a picture", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me" } },
+      { "why": "only a look", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "look": { "maxDur": 8 } } },
+      { "why": "a picture with nothing to go by", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" } } },
+      { "why": "the same with a sound", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "Raid Warning", "show": { "as": "icon" } } },
+      { "why": "an empty look", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": {} } },
+      { "why": "an empty sound next to a picture (leave it out instead)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "sound": "", "show": { "as": "icon" }, "look": { "maxDur": 8 } } },
+      { "why": "a glow on me", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "glow" }, "look": { "maxDur": 8 } } },
+      { "why": "a glow on the other tank", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "cotank", "show": { "as": "glow" }, "look": { "maxDur": 8 } } },
+      { "why": "an icon on anyone in the raid", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "raid", "show": { "as": "icon" }, "look": { "maxDur": 8 } } },
+      { "why": "a picture on the boss", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "boss", "sound": "Raid Warning", "show": { "as": "icon" }, "look": { "maxDur": 8 } } },
+      { "why": "a glow on the boss", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "boss", "show": { "as": "glow" }, "look": { "maxDur": 8 } } },
+      { "why": "unknown picture", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "circle" }, "look": { "maxDur": 8 } } },
+      { "why": "a picture of no kind", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "text": "Spread" }, "look": { "maxDur": 8 } } },
+      { "why": "show is not an object", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": "icon", "look": { "maxDur": 8 } } },
+      { "why": "a field of show that does not exist", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon", "size": 40 }, "look": { "maxDur": 8 } } },
+      { "why": "words too long", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "text", "text": "ttttttttttttttttttttttttt" }, "look": { "maxDur": 8 } } },
+      { "why": "empty words (leave them out instead)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "text", "text": "" }, "look": { "maxDur": 8 } } },
+      { "why": "words with a line break", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "text", "text": "two\nlines" }, "look": { "maxDur": 8 } } },
+      { "why": "look is not an object", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": [8] } },
+      { "why": "a spell id in look (the game does not allow it)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 8, "spellId": 900101 } } },
+      { "why": "under a second", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 0.5 } } },
+      { "why": "over ten minutes", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 601 } } },
+      { "why": "time as text", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": "8" } } },
+      { "why": "unknown dispel type", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "dispel": "Enrage" } } },
+      { "why": "dispel type in lower case", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "dispel": "magic" } } },
+      { "why": "boss false (leave it out instead)", "rule": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 8, "boss": false } } }
+    ],
+    "sample": {
+      "_comment": "Stored documents, and the auraRules they give: both sections in one list sorted by id, a look without its picture left out.",
+      "docs": {
+        "3009": {
+          "rules": {
+            "usound0001": { "spellId": 900103, "name": "Synthetic Mark", "on": "fade", "unit": "me", "sound": "Clear" },
+            "ulook00001": { "spellId": 900102, "name": "Synthetic Ward", "on": "gain", "unit": "me", "sound": "Alarm", "look": { "maxDur": 5 } },
+            "uboth00001": { "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "cotank", "show": { "as": "bar" }, "look": { "boss": true, "maxDur": 8 }, "sound": "Raid Warning", "who": ["tank"], "diffs": [15, 16], "every": 2 }
+          },
+          "pictures": {
+            "uword00001": { "spellId": 900104, "name": "Synthetic Chill", "on": "gain", "unit": "me", "show": { "text": "Spread", "as": "text" }, "look": { "maxDur": 6.5 }, "off": false },
+            "uoff000001": { "spellId": 900105, "name": "Synthetic Haze", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 4 }, "off": true },
+            "uglow00001": { "spellId": 900106, "name": "Synthetic Venom", "on": "gain", "unit": "raid", "show": { "as": "glow" }, "look": { "dispel": "Poison" }, "who": ["healer"] }
+          }
+        },
+        "3010": {
+          "rules": {},
+          "pictures": {
+            "uring00001": { "spellId": 900107, "name": "Synthetic Rift", "on": "gain", "unit": "me", "show": { "as": "ring" }, "look": { "boss": true } }
+          }
+        },
+        "3011": {
+          "rules": {},
+          "pictures": {
+            "uoff000002": { "spellId": 900108, "name": "Synthetic Dust", "on": "gain", "unit": "me", "show": { "as": "icon" }, "look": { "maxDur": 4 }, "off": true }
+          }
+        }
+      },
+      "auraRules": {
+        "3009": [
+          { "id": "uboth00001", "spellId": 900101, "name": "Synthetic Brand", "on": "gain", "unit": "cotank", "sound": "Raid Warning", "show": { "as": "bar" }, "look": { "maxDur": 8, "boss": true }, "who": ["tank"], "diffs": [15, 16], "every": 2 },
+          { "id": "uglow00001", "spellId": 900106, "name": "Synthetic Venom", "on": "gain", "unit": "raid", "show": { "as": "glow" }, "look": { "dispel": "Poison" }, "who": ["healer"] },
+          { "id": "ulook00001", "spellId": 900102, "name": "Synthetic Ward", "on": "gain", "unit": "me", "sound": "Alarm" },
+          { "id": "usound0001", "spellId": 900103, "name": "Synthetic Mark", "on": "fade", "unit": "me", "sound": "Clear" },
+          { "id": "uword00001", "spellId": 900104, "name": "Synthetic Chill", "on": "gain", "unit": "me", "show": { "as": "text", "text": "Spread" }, "look": { "maxDur": 6.5 } }
+        ],
+        "3010": [
+          { "id": "uring00001", "spellId": 900107, "name": "Synthetic Rift", "on": "gain", "unit": "me", "show": { "as": "ring" }, "look": { "boss": true } }
+        ]
+      }
+    }
   }
 }
