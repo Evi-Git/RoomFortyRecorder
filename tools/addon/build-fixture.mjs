@@ -243,6 +243,7 @@ const buildGeneratedFixture = async () => {
           encounterId,
           difficultyId,
           startedAt: pull.at * 1000,
+          createdAt: (pull.at + pull.seconds) * 1000,
           duration: pull.seconds,
           result,
           reset: false,

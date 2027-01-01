@@ -18,7 +18,10 @@ const LEFT_OUT = new Set();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const isKill = (pull) => pull.result === 'kill';
-const newest = (a, b) => b.startedAt - a.startedAt;
+// `startedAt` is from a raider's PC, `createdAt` from ours when the pull had
+// ended: the earlier one, or a clock days ahead has the last kill for days.
+const startOf = (pull) => Math.min(pull.startedAt, pull.createdAt);
+const newest = (a, b) => startOf(b) - startOf(a);
 const keyOf = (pull) => `${pull.encounterId}-${pull.difficultyId}`;
 
 /**
@@ -102,7 +105,7 @@ export const createPace = ({ pullDesk, onChange = () => {}, pauseMs = PAUSE_MS, 
       const entryOf = async (pull, more = {}) => {
         const hp = await lineOf(pull);
         if (!hp) unread.add(pull.id);
-        return { at: Math.round(pull.startedAt / 1000), seconds: Math.round(pull.duration), ...more, hp };
+        return { at: Math.round(startOf(pull) / 1000), seconds: Math.round(pull.duration), ...more, hp };
       };
       for (const { key, npc, kill, best, left } of pickPulls(pullDesk().pullsFor().filter((pull) => !unread.has(pull.id)))) {
         part[key] = { npc };

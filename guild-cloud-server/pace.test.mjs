@@ -183,11 +183,13 @@ let made = 0;
 /** One pull as the pull desk's pullsFor() gives it. */
 const pull = (more = {}) => {
   made += 1;
+  const startedAt = (1798600000 + made * 600) * 1000;
   return {
     id: `p${made}`,
     encounterId: 3540,
     difficultyId: 16,
-    startedAt: (1798600000 + made * 600) * 1000,
+    startedAt,
+    createdAt: startedAt + 305000,
     result: 'wipe',
     duration: 300,
     bossPercent: null,
@@ -212,6 +214,19 @@ test('the last kill is the newest; the best pull has the least left, then the lo
   // The same on every server and after every restart.
   const twin = pull({ ...left(124), duration: 320 });
   assert.deepEqual(ids([twin, b]), ids([b, twin]));
+});
+
+test('a PC clock that is days ahead does not make its kill the last one', async () => {
+  const ahead = kill();
+  ahead.startedAt += 3 * DAY * 1000;
+  const last = kill();
+  assert.deepEqual(ids([ahead, last]), [['3540-16', last.id, null]]);
+  const dated = async (...pulls) => {
+    const desk = { pullsFor: () => pulls, paceLine: async () => '1000,0' };
+    return (await createPace({ pullDesk: () => desk }).bundlePart())['3540-16'].kill.at;
+  };
+  assert.equal(await dated(ahead, last), last.startedAt / 1000, 'a right clock says when it started');
+  assert.equal(await dated(ahead), ahead.createdAt / 1000, 'a wrong one gets the right day');
 });
 
 test('each difficulty has its own; resets, other difficulties and pulls without a line are out', () => {

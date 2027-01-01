@@ -150,6 +150,8 @@ that compares them with this pull. Shape, with an example:
 - **`seconds`** is always there, the pull's length. By it the addon tells a whole line
   from a cut one: a kill's `hp` must reach to within 6 s of `seconds`. If it ends
   earlier, the bar stops at that second; if not, it goes on against 0% after the kill.
+- **`at`** is the pull's start, or the server's time at its end if the raider's PC clock
+  was ahead of that.
 - **`kill`** is the newest kill. **`best`** is the wipe with the least health left,
   then the longest one; `left` says how much. Where the boss gets a second health bar,
   `left` and the choice go by the percent the app recorded, as on the Dashboard.
