@@ -150,11 +150,11 @@ export const raidBlock = (config, at) => {
   return until === null ? null : { kind: 'raid', why: 'Sims wait until raid is over', until };
 };
 
-/** What decides whether the weekly run sims someone again. */
-const gearPrint = (sim) =>
+/** What decides whether the weekly run sims someone again: what they wear and what there is to try (itemRows). */
+const printOf = (sim, rows) =>
   crypto
     .createHash('sha1')
-    .update(JSON.stringify([sim.talents, sim.gear.map((g) => [g.slot, g.itemId, g.ilvl, g.bonusIds, g.enchantId, g.gemIds])]))
+    .update(JSON.stringify([sim.talents, sim.gear.map((g) => [g.slot, g.itemId, g.ilvl, g.bonusIds, g.enchantId, g.gemIds]), rows]))
     .digest('hex');
 
 /**
@@ -311,18 +311,13 @@ export const createSimQueue = ({
     const key = `${job.content}.${sim.specId}.st`;
     const sims = await loot.sims.simsOf();
     const existing = own(own(sims, job.cid), key);
-    const print = gearPrint(character);
     const printKey = `${job.cid}|${key}`;
     // As it is now: a person may have joined it since it started.
     const latest = async () => (await read()).jobs.find((j) => j.id === job.id) ?? job;
     const ruleOf = (j) => ({ reason: j.reason, replace: j.replace, askedAt: j.askedAt ?? j.at });
     const asked = await latest();
-    if (asked.reason === 'weekly' && existing) {
-      const same = existing.source === 'simc' && (await read()).gear[printKey] === print;
-      if (same || !mayReplace(existing, ruleOf(asked), character)) return null;
-    }
     // One pasted while this waited: don't run for minutes for nothing.
-    if (asked.reason === 'person' && !mayReplace(existing, ruleOf(asked), character)) return KEPT;
+    if (!mayReplace(existing, ruleOf(asked), character)) return asked.reason === 'weekly' ? null : KEPT;
 
     const table = await context.table();
     if (table.pending > 0) throw new Later('table', 'The loot table is still loading. Try again in a few minutes.');
@@ -333,6 +328,9 @@ export const createSimQueue = ({
     if (data.error) throw new JobError(data.error);
     const { items, warnings } = itemRows({ character, table: data.table, content: data.content });
     if (!items.length) throw new JobError('Nothing in the loot table fits this character.');
+    const print = printOf(character, items);
+    const same = existing?.source === 'simc' && (await read()).gear[printKey] === print;
+    if (same && (await latest()).reason === 'weekly') return null;
 
     const deadline = now() + limitMs;
     const result = await runStages({

@@ -881,3 +881,34 @@ test("tier pieces: Blizzard's first, then pasted sims of this season's raid", ()
   assert.deepEqual(known, { PALADIN: { HEAD: 9001 }, MAGE: { HEAD: 9101 } }, 'left as it was');
   assert.deepEqual(tierSets(), { PALADIN: { HEAD: 8001, SHOULDER: 8002 } });
 });
+
+test('the weekly run sims the same gear again when there is something new to sim: tier pieces, a raid', async () => {
+  const { api, journalIn } = blizzard();
+  api.answers.set('/data/wow/journal-instance/1327', { id: 1327, name: 'New Vault', encounters: [{ id: 600, name: 'Keeper' }] });
+  api.answers.set('/data/wow/journal-encounter/600', { id: 600, name: 'Keeper', items: [{ id: 1, item: { id: 300, name: 'Item 300' } }] });
+  const w = await world({ journalIn });
+  const week = async () => {
+    w.clock.at += 7 * 24 * HOUR;
+    w.armory.at = w.clock.at;
+    await w.run();
+    await w.run();
+    const record = await w.stored();
+    return [w.fake.calls().length, Object.keys(record?.items ?? {})];
+  };
+  w.clock.at = Date.parse('2026-12-08T17:00:00Z');
+  await w.write('loot', 'settings', [set(['sims', 'weekly'], true), set(['simLevels', '1327'], { ilvl: 730 })]);
+  await w.run();
+  const [first, without] = await week();
+  assert.deepEqual(without, ['301']);
+  assert.equal((await week())[0], first, 'nothing new, no new run');
+
+  api.season(2055);
+  const [second, withToken] = await week();
+  assert.ok(second > first);
+  assert.deepEqual(withToken, ['301', '206201']);
+  assert.equal((await week())[0], second);
+
+  api.season(2116);
+  await w.write('loot', 'settings', [set(['seasons', 'smid3'], { label: 'Season 3', startAt: w.clock.at + 1, raids: [1327] })]);
+  assert.deepEqual((await week())[1], ['212301']);
+});
