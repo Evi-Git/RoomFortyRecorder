@@ -570,7 +570,7 @@ local function build()
   footer:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 14, 8)
   footer:SetWidth(WIDTH - 32)
   footer:SetWordWrap(true)
-  footer:SetText("Only you see your wishlist here. Hides when a fight starts and comes back after.")
+  footer:SetText("Only you see your wishlist here. Hides when a boss is pulled and comes back after.")
 
   local otherLine = CreateFrame("Frame", nil, list.child)
   otherLine:SetSize(CARD_W, 28)
