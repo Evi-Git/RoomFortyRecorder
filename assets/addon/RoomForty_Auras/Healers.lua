@@ -638,17 +638,20 @@ function Healers.Update(active)
 end
 
 --- The group, a role or my spec changed. Next frame: raid-frame addons use the same
---- events.
+--- events. True when a look is coming.
 function Healers.Later(newSpec)
   respec = respec or newSpec == true -- what I can dispel is another set now
   changed()
-  if soon or not wanted then return end
+  if soon then return true end
+  if not wanted then return false end
   soon = true
   C_Timer.After(0, function()
     soon = false
+    Auras.Settle() -- the pictures first: they say which glows
     update()
     Auras.WatchPending()
   end)
+  return true
 end
 
 --- A fight starts: the last moment to catch a raid frame that was moved or remade.

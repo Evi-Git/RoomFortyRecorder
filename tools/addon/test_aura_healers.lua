@@ -226,6 +226,9 @@ test("aura healers: 40 people fit the budget, and the last raid groups get none"
       local desc = G.RF.Profile.GetItem(key).desc
       assertTrue(string.find(desc, "Room for " .. G.RF.Auras.Healers.MAX .. " people", 1, true) ~= nil, key)
     end
+    local most = G.RF.Auras.Healers.MAX
+    local desc = G.RF.Profile.GetItem("auras.pictures").desc
+    assertTrue(string.find(desc, "at most " .. most .. " people get a glow, or " .. (most - 2) .. " with", 1, true) ~= nil)
   end)
 end)
 
@@ -505,6 +508,25 @@ test("aura healers: one more look, two seconds later, catches raid frames that a
     G.settle()
     G.fire("GROUP_ROSTER_UPDATE")
     assertEqual(G.settle(), 1, "the list alone needs no second look")
+  end)
+end)
+
+test("aura healers: a setting changed while the last look waits gets its own, two seconds later", function()
+  healer(3, function(G)
+    G.clock = {}
+    G.both()
+    G.settle()
+    G.frameState[3].hidden = true
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick() -- next frame
+    G.tick() -- after two seconds
+    G.tick() -- after four
+    assertEqual(#G.clock, 1)
+    assertEqual(G.clock[1][1], 8)
+    G.set("auras.glowWidth", 5)
+    assertEqual(#G.clock, 2)
+    assertEqual(G.clock[2][1], 2)
+    G.settle()
   end)
 end)
 

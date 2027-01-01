@@ -383,6 +383,20 @@ test("aura pictures: hidden by me, at once in a fight, and it stays when the off
   end)
 end)
 
+test("aura pictures: the only glow, hidden in a fight while only the list is on, goes off at once", function()
+  game({ always = { rule("ua", "raid", "glow") } }, function(G)
+    G.addFrames(3)
+    G.spec = "HEALER"
+    G.set("auras.overview", true)
+    G.on()
+    G.pull(3009)
+    local c = on(G, "raid3", true)
+    assertEqual(showing(c), "pic1 row")
+    G.RF.Auras.Rules.SetHidden("ua", true)
+    assertEqual(showing(c), "row")
+  end)
+end)
+
 test("aura pictures: hidden in a fight, glows move up at once and the others keep their buttons", function()
   game({ always = { rule("ua", "raid", "glow", { maxDur = 4 }), rule("ub", "raid", "glow", { maxDur = 5 }), rule("uc", "me", "text"),
     rule("ud", "me", "text", { boss = true }) } }, function(G)
@@ -706,9 +720,11 @@ test("aura pictures: 40 people, every display and hundreds of rules stay within 
       G.set("auras.glow", true)
       G.set("auras.overview", true)
       check("switched on later")
-      assertEqual(#G.chat, healing and 1 or 2)
+      -- The second line: as a healer, buttons for the tank's pictures lie unused.
+      assertTrue(string.find(G.chat[2], "Type /reload to make room.", 1, true) ~= nil, G.chat[2])
+      assertEqual(#G.chat, healing and 2 or 3)
       if not healing then
-        assertTrue(string.find(G.chat[2], "/reload", 1, true) ~= nil)
+        assertTrue(string.find(G.chat[3], "took the room", 1, true) ~= nil, G.chat[3])
         assertEqual(showing(on(G, "raid7", true)), "pic1 pic2 pic3")
       end
     end)
@@ -926,5 +942,116 @@ test("aura pictures: the Auras page names them, with Hide for the picture and Mu
     G.RF.Auras.SoundsPage.Paint(nil, 700)
     assertFalse(list.rows[1].note:IsShown(), "a hidden one leaves its room")
     assertEqual(showing(on(G, "raid3", true)), "pic1")
+  end)
+end)
+
+test("aura pictures: buttons of another kind that lie unused are freed by /reload, and chat says so", function()
+  local docs = {}
+  for boss = 1, 8 do
+    local rules = {}
+    for i = 1, 3 do
+      rules[i] = rule("ui" .. boss .. i, "me", "icon", { maxDur = boss * 10 + i }, { who = { "healer" } })
+      rules[3 + i] = rule("ut" .. boss .. i, "me", "text", { maxDur = boss * 10 + i }, { who = { "tank" } })
+    end
+    docs[tostring(3000 + boss)] = rules
+  end
+  game(docs, function(G)
+    G.spec = "HEALER"
+    G.on()
+    assertEqual(#G.chat, 0, "the icons all fit")
+    G.spec = "TANK"
+    G.fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+    local _, buttons = count(G)
+    assertEqual(buttons, 32)
+    assertEqual(#G.chat, 1)
+    assertTrue(string.find(G.chat[1], "16 didn't fit, from:", 1, true) ~= nil, G.chat[1])
+    assertTrue(string.find(G.chat[1], "Type /reload to make room.", 1, true) ~= nil, G.chat[1])
+    G.fire("PLAYER_ENTERING_WORLD")
+    assertEqual(#G.chat, 1, "said once")
+  end)
+end)
+
+test("aura pictures: with only guild glows on, the start of a fight catches frames that swapped without an event", function()
+  game({ always = { rule("ua", "raid", "glow") } }, function(G)
+    G.addFrames(3)
+    G.on()
+    local function hung(unit) return on(G, unit, true).slots.pic1.button.all._allPointsTarget end
+    assertEqual(hung("raid2"), G.frames[2])
+    G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
+    G.pull(3009)
+    assertEqual(hung("raid2"), G.frames[3])
+    assertEqual(hung("raid3"), G.frames[2])
+  end)
+end)
+
+test("aura pictures: with only guild glows on, one more look catches raid frames that are late", function()
+  game({ always = { rule("ua", "raid", "glow") } }, function(G)
+    G.addFrames(3)
+    G.clock = {}
+    G.on()
+    while #G.clock > 0 do G.tick() end
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick() -- our look on the next frame
+    G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2" -- and the raid-frame addon after it
+    assertEqual(#G.clock, 1)
+    assertEqual(G.clock[1][1], 2)
+    G.tick()
+    assertEqual(on(G, "raid2", true).slots.pic1.button.all._allPointsTarget, G.frames[3])
+  end)
+end)
+
+test("aura pictures: a burst of group and role events is planned once, and a pull right after is right", function()
+  game({ always = { rule("ua", "cotank", "icon") }, ["3009"] = { rule("ub", "me", "icon", { maxDur = 5 }, { who = { "healer" } }) } }, function(G)
+    G.roster = { { "Tester", "TANK" }, { "Other", "TANK" }, { "Third", "DAMAGER" } }
+    G.on()
+    local Pictures = G.RF.Auras.Pictures
+    local update, plans = Pictures.Update, 0
+    Pictures.Update = function(...) plans = plans + 1; return update(...) end
+    local function burst()
+      for _ = 1, 3 do
+        G.fire("GROUP_ROSTER_UPDATE")
+        G.fire("PLAYER_ROLES_ASSIGNED")
+      end
+    end
+    G.clock = {}
+    burst()
+    assertEqual(plans, 0, "not before the next frame")
+    assertEqual(#G.clock, 1)
+    G.tick()
+    assertEqual(plans, 1)
+    -- Another change after it is not lost.
+    G.roster[2][2], G.roster[3][2] = "DAMAGER", "TANK"
+    burst()
+    G.tick()
+    assertEqual(plans, 2)
+    assertEqual(on(G, "raid3").unit, "raid3")
+    -- A pull before the next frame: planned then, before the buttons lock.
+    G.roster[2][2], G.roster[3][2] = "TANK", "DAMAGER"
+    burst()
+    G.fire("PLAYER_REGEN_DISABLED")
+    assertEqual(plans, 3)
+    G.pull(3009)
+    assertEqual(plans, 3)
+    assertEqual(showing(on(G, "raid2")), "icon1")
+    G.tick()
+    assertEqual(plans, 3, "not twice")
+    Pictures.Update = update
+    G.clock = nil
+  end)
+end)
+
+test("aura pictures: with the healers' look already waiting, it plans first and then hangs the glows", function()
+  game({ always = { rule("ua", "raid", "glow", nil, { who = { "healer" } }) } }, function(G)
+    G.addFrames(3)
+    G.on()
+    assertEqual(on(G, "raid2", true), nil, "no glow for a tank")
+    G.clock = {}
+    G.fire("UNIT_NAME_UPDATE", "raid2")
+    G.spec = "HEALER"
+    G.fire("PLAYER_ROLES_ASSIGNED")
+    assertEqual(#G.clock, 1, "one look for both")
+    G.tick()
+    assertEqual(showing(on(G, "raid2", true)), "pic1")
+    G.clock = nil
   end)
 end)

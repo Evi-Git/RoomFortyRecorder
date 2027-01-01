@@ -17,6 +17,7 @@ local RETRY_EVENTS = { "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_REGEN_ENABLED"
 local frame = nil
 local registered = {}
 local wasOn = nil -- nil until the login's first look
+local due = false -- the group or a role changed, and the pictures are not planned again yet
 
 function Auras.IsOn()
   return RF.IsModuleEnabled("Auras") == true
@@ -84,7 +85,9 @@ function Auras.Refresh()
   local byRule = on and pictures("IsWanted")
   listen({ WORLD_EVENT }, on)
   listen(ROSTER_EVENTS, forHealers or byRule or on and RF.Profile.Get("auras.cotank") == true)
-  listen({ FIGHT_EVENT, NAME_EVENT }, forHealers or on and pictures("AnyOnRaid"))
+  -- At a fight's start, a look still to come is made before the buttons lock.
+  listen({ FIGHT_EVENT }, forHealers or byRule)
+  listen({ NAME_EVENT }, forHealers or on and pictures("AnyOnRaid"))
   listen({ SPEC_EVENT }, forHealers or byRule)
   listen({ DIFFICULTY_EVENT }, byRule)
   if on and wasOn == false then tellAboutOthers() end -- switched on, not logged in with it on
@@ -96,6 +99,25 @@ function Auras.Refresh()
   Auras.WatchPending()
 end
 
+--- Plan the pictures now, if that waits for the next frame.
+function Auras.Settle()
+  if not due then return end
+  due = false
+  pictures("Update", Auras.IsOn() and inPlace())
+end
+
+-- Events that arrive together lead to one planning, in the next frame. A look of the healers
+-- makes it on the way.
+local function planSoon()
+  local queued = due
+  due = true
+  if healers("Later") or queued then return end
+  C_Timer.After(0, function()
+    Auras.Settle()
+    Auras.WatchPending()
+  end)
+end
+
 function Auras.OnEvent(event, unit)
   if event == "PLAYER_REGEN_ENABLED" or event == "ADDON_RESTRICTION_STATE_CHANGED" then
     Auras.Display.Retry()
@@ -104,6 +126,7 @@ function Auras.OnEvent(event, unit)
   elseif event == WORLD_EVENT then
     Auras.Refresh()
   elseif event == FIGHT_EVENT then
+    Auras.Settle()
     healers("OnFightStart")
   elseif event == SPEC_EVENT then
     pictures("Update", Auras.IsOn() and inPlace())
@@ -111,10 +134,8 @@ function Auras.OnEvent(event, unit)
   elseif event == NAME_EVENT then
     if isGroupUnit(unit) then healers("Later") end
   else
-    local active = Auras.IsOn() and inPlace()
-    Auras.Display.UpdateCoTank(active)
-    pictures("Update", active)
-    healers("Later")
+    Auras.Display.UpdateCoTank(Auras.IsOn() and inPlace())
+    if pictures("IsWanted") then planSoon() else healers("Later") end
   end
   Auras.WatchPending()
 end

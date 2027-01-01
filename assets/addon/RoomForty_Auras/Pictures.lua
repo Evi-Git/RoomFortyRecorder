@@ -284,7 +284,8 @@ local containers = {} -- by unit
 local places = {} -- a button each, never more than `everything().single`: none can be taken down again
 local glowButtons = 0 -- how many there are for glows on each raider
 local plan = nil
-local wanted, previewing, pending, toldLeft = false, false, false, false
+local wanted, previewing, pending = false, false, false
+local crowded, told = false, {} -- whether one on me or my co-tank has no button, and what was said
 local coTank = nil
 
 -- The boss I fight, as the docs are named, or nil.
@@ -403,6 +404,7 @@ end
 -- Every picture a place of its own. True when one waits for the lock to end.
 local function assign(locked)
   local waits = false
+  crowded = false
   for _, picture in ipairs(plan.single) do
     if not placeFor(picture) then
       local free = freePlace(picture)
@@ -413,6 +415,7 @@ local function assign(locked)
       elseif free then
         waits = true
       else
+        crowded = true
         leaveOut(plan, picture)
       end
     end
@@ -529,10 +532,20 @@ local function switch()
   end
 end
 
--- Once: what has no room on the screen.
+-- A button whose picture isn't asked for: a /reload makes the ones that are in its place.
+local function anyIdle()
+  for _, place in ipairs(places) do
+    if not place.broken and not plan.by[place.picture.sign] then return true end
+  end
+  return false
+end
+
+-- Once for each advice: what has no room on the screen.
 local function tell()
-  if toldLeft or #plan.left == 0 then return end
-  toldLeft = true
+  if #plan.left == 0 then return end
+  local advice = crowded and anyIdle() and "Type /reload to make room." or "Hide some on the Auras page."
+  if told[advice] then return end
+  told[advice] = true
   local from, named = {}, {}
   for _, doc in ipairs(plan.left) do
     if not named[doc] then
@@ -540,8 +553,7 @@ local function tell()
       from[#from + 1] = Rules.BossName(doc)
     end
   end
-  RF.Print(string.format("Guild pictures: %d didn't fit, from: %s. Hide some on the Auras page.",
-    #plan.left, table.concat(from, ", ")))
+  RF.Print(string.format("Guild pictures: %d didn't fit, from: %s. %s", #plan.left, table.concat(from, ", "), advice))
 end
 
 local function apply()
