@@ -392,7 +392,8 @@ view lists them ([AuraRules.md](AuraRules.md#the-page)).
   counts as Mythic. It happens when a full log arrives, in a start-up pass (45 s
   after the start, so pulls already on the server are covered) and in the daily
   clean-up before old logs are deleted. A bigger log that replaces one is read
-  again.
+  again. A log that can't be read is tried again after 12 hours, or after a
+  restart.
 - **What counts** (`boss-debuffs-extract.mjs`): a debuff on a raider from
   something that is not a player, a pet or under a player's control, or from no
   unit. A spell that our side casts or applies anywhere in the log is left out

@@ -61,12 +61,40 @@ sent in. An officer's
 in-game push stamps its own `planRev` the same way from `GetServerTime()`.
 
 At a ready check in a raid the raid leader's or an assistant's addon sends the
-loaded boss's plan if it is newer than what was sent this raid week, or again
-when someone online missed it. The leader's addon then does the same for this
-week's other plans of the instance's difficulty, one at a time and behind every
-other message. These carry `extra = true`: a receiver keeps its loaded boss and
-prints nothing unless it is that boss. What was sent, and who was online then, is
-kept in `RoomFortyDB.sentPlans` for the week, so a /reload sends nothing again.
+loaded boss's plan (`PLAN_PUSH`) if it is newer than what was sent this raid week,
+or again when someone online missed it. The leader's addon then does the same for
+this week's other plans of the instance's difficulty (`PLAN_MORE`), one at a time
+and behind every other message, about a packet a second. What was sent, and who was
+online then, is kept in `RoomFortyDB.sentPlans` for the week, so a /reload sends
+nothing again.
+
+Which boss the raid has loaded (raid note, `assign:` lines, callouts of the pull
+timer) follows the leader. At each ready check, at `/tk push` and when they push a
+pasted note, the leader's addon says it in one small message:
+
+| Message | Holds | What a receiver does |
+| --- | --- | --- |
+| `PLAN_BOSS` | `{ e, d }`: encounter and difficulty | Loads that boss, with or without a plan for it. Not in a fight. |
+| `PLAN_PUSH` | a plan | Keeps it if newer and loads its boss. With `extra = true` it keeps its loaded boss, and prints nothing unless it is that boss. |
+| `PLAN_MORE` | a plan, always `extra` | The same. |
+
+`PLAN_BOSS` only goes out when the leader picked the boss: with `/tk boss`, or by
+pulling it. Not for the one that loads by itself at login, nor for one just killed
+(until it is picked again). So every plan of a leader's ready check is `extra`, and so
+is an assistant's when they didn't pick its boss.
+
+The leader's pick stays. For a minute after their `PLAN_BOSS` every plan counts as
+`extra`, unless it comes from whoever leads now. At a leader who picked the boss with
+`/tk boss` or a pushed note it always does; one who only pulled it follows an
+assistant, and the next ready check says that boss. So an assistant's ready check, `/tk push` or pushed note for another boss is only kept for later; one for the
+loaded boss shows at once. Without such a word, or after the minute, it loads its
+boss. A `PLAN_BOSS` of someone who no longer leads is followed, but holds nothing off.
+
+Addon 0.2.13 and older only know `PLAN_PUSH`, don't read `extra`, and load the boss
+of every plan they take. That is why the other plans have a kind of their own, and
+why a plan that only went out as `PLAN_MORE` is sent once more as `PLAN_PUSH` when
+the leader picks its boss.
+
 Who was online counts for eight hours: the next raid night's ready check sends the
 plans again, to reach anyone who reloaded or dropped out while they went out. A
 plan still going out at `/tk push clear` isn't kept.

@@ -352,6 +352,7 @@ export const gearFromLog = (player, names = {}) => {
  * @param {object} [options.members] members.mjs (allCharacters: realms of characters seen without one)
  * @param {() => Promise<{key,name,realm,status}[]>} [options.rosterChars] the roster's characters (not inactive)
  * @param {() => void} [options.onUpdate] called when a refresh finishes (the live event)
+ * @param {() => boolean} [options.simsReady] our own sims can run (simc-queue.mjs); asked once per refresh
  */
 export const createCharacterProfiles = ({
   storage,
@@ -360,6 +361,7 @@ export const createCharacterProfiles = ({
   members = null,
   rosterChars = async () => [],
   onUpdate = () => {},
+  simsReady = () => false,
   fetchImpl = fetch,
   now = Date.now,
   log = console.log,
@@ -377,8 +379,7 @@ export const createCharacterProfiles = ({
   const oauthUrl = env.GUILD_CLOUD_BLIZZARD_OAUTH || 'https://oauth.battle.net/token';
   const raiderioBase = env.GUILD_CLOUD_RAIDERIO_API || 'https://raider.io/api/v1';
   const armoryOn = Boolean(clientId && clientSecret);
-  // Our own sims are on once SimC's path is set (.env).
-  const simsOn = Boolean(env.GUILD_CLOUD_SIMC_PATH);
+  let simsOn = false; // `simsReady` at the start of the running refresh
   // The guild whose member list "Add a character" offers (Blizzard guild roster).
   const guildName = String(env.GUILD_CLOUD_GUILD || 'Room Forty').trim();
   const guildRealm = String(env.GUILD_CLOUD_GUILD_REALM || "Zul'jin").trim();
@@ -656,14 +657,17 @@ export const createCharacterProfiles = ({
     const base = `/profile/wow/character/${encodeURIComponent(realmSlug(realm))}/${encodeURIComponent(name.toLowerCase())}`;
     const summary = await armoryGet(base, signal);
     if (!summary) return { notFound: true };
+    // SimC can be gone from its path for a while: who has sim data keeps it up
+    // to date, so the weekly run still knows new gear when SimC is back.
+    const forSims = simsOn || Boolean(env.GUILD_CLOUD_SIMC_PATH && previous?.sim);
     const [equipment, mplus, talents] = await Promise.all([
       armoryGet(`${base}/equipment`, signal),
       armoryGet(`${base}/mythic-keystone-profile`, signal),
       // Only for our own sims; without it the rest of the refresh still counts.
       // undefined: it failed, which is not the same as Blizzard having none (null).
-      simsOn ? armoryGet(`${base}/specializations`, signal).catch(() => undefined) : null,
+      forSims ? armoryGet(`${base}/specializations`, signal).catch(() => undefined) : null,
     ]);
-    const sim = simsOn ? parseSimCharacter(summary, equipment, talents) : null;
+    const sim = forSims ? parseSimCharacter(summary, equipment, talents) : null;
     if (sim && talents === undefined && previous?.sim?.specId === sim.specId) sim.talents = previous.sim.talents;
     // When the armory first showed this gear; null when it was already worn the first time we looked.
     if (sim) sim.since = !previous?.sim ? null : wornOf(previous.sim) === wornOf(sim) ? (previous.sim.since ?? null) : now();
@@ -831,6 +835,7 @@ export const createCharacterProfiles = ({
     const started = now();
     running = (async () => {
       await load();
+      simsOn = simsReady();
       // Characters without a realm can take it from the guild's member list.
       if (armoryOn && list.some((c) => !c.realm)) await guildMembers({ signal: control.signal });
       const stats = { armory: 0, raiderio: 0, errors: 0, armoryFail: 0, raiderioFail: 0, armoryTried: 0, raiderioTried: 0 };

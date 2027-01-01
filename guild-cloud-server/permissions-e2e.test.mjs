@@ -403,6 +403,22 @@ test('aura sounds: an officer writes a rule, a raider cannot, and it reaches the
   }
 });
 
+test('without planView the planner routes are refused, the boss debuffs too', { timeout: 60000 }, async () => {
+  const { call, stop } = await startServer();
+  try {
+    const boss = '?encounterId=3182&difficultyId=16';
+    const routes = ['/plans', '/plans/bosses', `/plans/roster${boss}`, `/plans/debuffs${boss}`, `/plans/timeline${boss}`];
+    const answers = () => Promise.all(routes.map(async (route) => [route, (await call('GET', `${G}${route}`, { who: alice })).status]));
+    // No pulls yet, so there is no timeline to give.
+    assert.deepEqual(await answers(), routes.map((route) => [route, route.startsWith('/plans/timeline') ? 404 : 200]));
+    const denied = await call('PUT', `${G}/permissions/members/${ALICE}/overrides`, { who: owner, body: { overrides: { planView: false } } });
+    assert.equal(denied.status, 200);
+    assert.deepEqual(await answers(), routes.map((route) => [route, 403]));
+  } finally {
+    await stop();
+  }
+});
+
 test('CORS lets the app send its version', { timeout: 60000 }, async () => {
   const { stop, base } = await startServer();
   try {

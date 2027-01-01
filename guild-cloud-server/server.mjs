@@ -1625,7 +1625,7 @@ const planInfo = createPlanInfo({ pullDesk: () => pullDesk, members, savedIds: (
 // Item names, icons and use spells for plan lines (plan-items.mjs).
 const planItems = createPlanItems({ journal: () => pullDesk.lootJournal?.journal });
 // The roster's report, refresh and characters routes (roster.mjs).
-const roster = createRoster({ collab, pullDesk: () => pullDesk, members, hub, env: process.env, storage: STORAGE });
+const roster = createRoster({ collab, pullDesk: () => pullDesk, members, hub, env: process.env, storage: STORAGE, simsReady: () => simQueue.available() });
 // Raid attendance from our logs (attendance.mjs).
 const attendance = createAttendance({ storage: STORAGE, collab, pullDesk: () => pullDesk, members });
 // Loot: wishlists, sims, the ledger and the loot table (loot.mjs).

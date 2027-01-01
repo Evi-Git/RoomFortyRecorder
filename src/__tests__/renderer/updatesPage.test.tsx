@@ -224,6 +224,79 @@ describe('App card', () => {
   });
 });
 
+describe('Test versions', () => {
+  const owner = { owner: true, viewAs: null };
+  const answer = (found: unknown) => {
+    const before = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (channel: string, ...rest: unknown[]) =>
+      channel === 'findTestVersion' ? found : before(channel, ...rest),
+    );
+  };
+  const asked = (channel: string) =>
+    invoke.mock.calls.filter(([c]) => c === channel).length;
+
+  test('only the owner sees the switch, and not while viewing as a rank', async () => {
+    window.localStorage.setItem('rf-updates-test-versions', '1');
+    for (const perms of [
+      null,
+      { owner: false, viewAs: null },
+      { owner: true, viewAs: 'raider' },
+    ]) {
+      permsMock.current = perms;
+      const { view, card } = await open();
+      expect(card('app')).not.toContain('test version');
+      view.unmount();
+    }
+    expect(asked('findTestVersion')).toBe(0);
+  });
+
+  test('off until switched on; then offers one, downloads on a click only', async () => {
+    permsMock.current = owner;
+    answer({ ok: true, version: '1.9.204' });
+    const { view, card } = await open();
+    const toggle = view.getByLabelText('Offer me test versions');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(asked('findTestVersion')).toBe(0);
+
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(card('app')).toContain('Test version v1.9.204');
+    expect(asked('downloadTestVersion')).toBe(0);
+
+    await act(async () => {
+      fireEvent.click(view.getByText('Download'));
+    });
+    expect(asked('downloadTestVersion')).toBe(1);
+
+    act(() =>
+      push('updateStatus', {
+        state: 'downloading',
+        version: '1.9.204',
+        percent: 3,
+      }),
+    );
+    expect(view.queryByText('Download')).toBeNull();
+    act(() => push('updateStatus', { state: 'ready', version: '1.9.204' }));
+    expect(view.getByText('Restart to update to v1.9.204')).toBeTruthy();
+  });
+
+  test('remembers the switch; none newer, and GitHub not answering', async () => {
+    permsMock.current = owner;
+    window.localStorage.setItem('rf-updates-test-versions', '1');
+    answer({ ok: true, version: null });
+    const { view, card } = await open();
+    expect(card('app')).toContain('There is no newer test version.');
+    expect(view.queryByText('Download')).toBeNull();
+
+    answer({ ok: false });
+    await act(async () => {
+      fireEvent.click(view.getByText('Check for updates'));
+    });
+    expect(card('app')).toContain("Couldn't look for test versions.");
+  });
+});
+
 describe('Addon card', () => {
   test('up to date: the version and Check now, no install button', async () => {
     const { view, card } = await open();
