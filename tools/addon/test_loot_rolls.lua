@@ -433,6 +433,16 @@ test("6.2 rolls: nobody passes on trust where the leader was saved to the boss (
   assertEqual(said(raider, "may get no roll"), 2)
 end)
 
+test("6.2 rolls: a leader trusted when it dropped is trusted, whatever comes in the same frame", function()
+  local w, old, _, raider, _, all = savedRaid()
+  drop(all, 1, RING)
+  for _, c in ipairs(all) do c.fire("READY_CHECK") end -- forgets who said that they roll
+  old.env.C_ChatInfo.SendAddonMessage = function() return 3 end -- and no word of the roll comes
+  W.advance(w, 1)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
+end)
+
 test("6.2 rolls: a drop of a boss we don't know waits for word while the leader is saved to any (#378 C3)", function()
   local w, old, _, raider, _, all = savedRaid()
   drop(all, 1, RING)

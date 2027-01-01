@@ -473,9 +473,10 @@ local function passAtOnce(rollID, r, info)
   end
   after(0, function()
     if open[rollID] ~= r or r.done or rolled[rollID] or Loot.Running() then return end
-    trusted, noRoll = Loot.LeaderRuns(dropBoss()) -- the boss may be known only now
-    if not trusted then
-      if noRoll then tellNoRoll(rollID, r) end
+    -- The boss may be known only now. Trusted when it dropped is enough otherwise.
+    noRoll = select(2, Loot.LeaderRuns(dropBoss()))
+    if noRoll then
+      tellNoRoll(rollID, r)
       return passWhatWeMay()
     end
     r.done = true
