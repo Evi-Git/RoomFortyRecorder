@@ -1,5 +1,6 @@
 -- [RoomForty_Auras] The three displays: Blizzard's aura containers, how their
--- buttons look, and when a changed look can be applied.
+-- buttons look, and when a changed look can be applied. Healers.lua draws with the
+-- same parts.
 --
 -- A button belongs to Blizzard. While auras are secret we can't touch it, and its
 -- size, place, text and shown state are secret: nothing here reads them.
@@ -36,18 +37,22 @@ Display.LIST = {
 local previewing = false
 local noTemplate = false
 
-local function number(key, fallback, min, max)
+--- A whole number from the settings, kept between `min` and `max`.
+function Display.Number(key, fallback, min, max)
   local v = tonumber(RF.Profile.Get(key)) or fallback
   return math.max(min, math.min(max, math.floor(v + 0.5)))
 end
+local number = Display.Number
 
---- Everything about how a display looks, from the settings.
+--- Everything about how a display looks, from the settings. `d.style` is for one that
+--- can't be changed, `d.ownName` for bars that name the raider and not the spell.
 function Display.Look(d)
   local key = d.key
   local grow = RF.Profile.Get(key .. "Grow")
   if grow ~= "LEFT" and grow ~= "UP" and grow ~= "DOWN" then grow = "RIGHT" end
   local look = {
-    style = RF.Profile.Get(key .. "Style") == "bars" and "bars" or "icons",
+    style = (d.style or RF.Profile.Get(key .. "Style")) == "bars" and "bars" or "icons",
+    ownName = d.ownName,
     size = number(key .. "Size", d.size, 16, 72),
     barW = number(key .. "BarWidth", 200, 100, 400),
     max = number(key .. "Max", 6, 1, 10),
@@ -72,9 +77,39 @@ end
 
 -- ---- One button ------------------------------------------------------------
 
+--- Four lines along the inside of `parent`'s edges.
+function Display.MakeEdges(parent, layer)
+  local lines = {}
+  for i, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
+    { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+    local line = parent:CreateTexture(nil, layer)
+    line:SetPoint(side[1], parent, side[1], 0, 0)
+    line:SetPoint(side[2], parent, side[2], 0, 0)
+    lines[i] = line
+  end
+  return lines
+end
+
+function Display.SizeEdges(lines, width)
+  for i, line in ipairs(lines) do
+    line:SetTexture(WHITE)
+    if i <= 2 then line:SetHeight(width) else line:SetWidth(width) end
+  end
+end
+
+--- Blizzard colors `lines` by the debuff's dispel type and shows them: only for a debuff
+--- that can be dispelled, or with `always` for each one. No colors of ours in the
+--- options: if they came back without their methods, Blizzard's code would throw before
+--- it shows the aura.
+function Display.ColorByType(button, lines, always)
+  for _, line in ipairs(lines) do
+    button:AddDispelTypeTexture(line, { style = PRESERVE_ASSET, showWithoutDispelType = always == true })
+  end
+end
+
 --- Every part both looks need, as children of `button`.
 function Display.MakeParts(button)
-  local parts = { border = {}, dispel = {} }
+  local parts = {}
   parts.icon = button:CreateTexture(nil, "ARTWORK")
   parts.cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
   parts.cooldown:SetAllPoints(parts.icon)
@@ -96,17 +131,9 @@ function Display.MakeParts(button)
   parts.name:SetWordWrap(false)
   parts.time = top:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   parts.count = top:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  for i, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
-    { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
-    -- Our own dark edge, and over it the one Blizzard colors and hides.
-    for list, layer in pairs({ border = "BORDER", dispel = "ARTWORK" }) do
-      local line = top:CreateTexture(nil, layer)
-      line:SetPoint(side[1], top, side[1], 0, 0)
-      line:SetPoint(side[2], top, side[2], 0, 0)
-      if i <= 2 then line:SetHeight(1) else line:SetWidth(1) end
-      parts[list][i] = line
-    end
-  end
+  -- Our own dark edge, and over it the one Blizzard colors and hides.
+  parts.border = Display.MakeEdges(top, "BORDER")
+  parts.dispel = Display.MakeEdges(top, "ARTWORK")
   return parts
 end
 
@@ -157,19 +184,17 @@ function Display.Style(button, parts, look)
   end
 
   local edge = RF.Theme.GetColor("borderOuter")
+  Display.SizeEdges(parts.border, 1)
+  Display.SizeEdges(parts.dispel, 1)
   for _, line in ipairs(parts.border) do
-    line:SetTexture(WHITE)
     line:SetVertexColor(edge[1], edge[2], edge[3], 1)
     line:Show()
   end
-  for _, line in ipairs(parts.dispel) do
-    line:SetTexture(WHITE)
-    line:Hide()
-  end
+  for _, line in ipairs(parts.dispel) do line:Hide() end
 end
 
--- Style a live button and hand its parts to Blizzard.
-local function dress(button, parts, look)
+--- Style a live button and hand its parts to Blizzard.
+function Display.Dress(button, parts, look)
   button:ClearIcon()
   button:ClearDurationCooldown()
   button:ClearDurationText()
@@ -185,24 +210,48 @@ local function dress(button, parts, look)
   if look.style == "bars" then
     local direction = Enum and Enum.StatusBarTimerDirection
     button:SetDurationBar(parts.bar, { direction = direction and direction.RemainingTime or 1 })
-    button:SetSpellName(parts.name)
+    if not look.ownName then button:SetSpellName(parts.name) end
   end
-  if look.dispel then
-    -- Only a debuff that can be dispelled stands out: Blizzard hides these for the
-    -- others. No colors of ours in the options: if they came back without their
-    -- methods, Blizzard's code would throw before it shows the aura.
-    for _, line in ipairs(parts.dispel) do
-      button:AddDispelTypeTexture(line, { style = PRESERVE_ASSET, showWithoutDispelType = false })
-    end
-  end
+  if look.dispel then Display.ColorByType(button, parts.dispel) end
 end
+local dress = Display.Dress
 
 -- ---- One container ---------------------------------------------------------
 
-local function report(d, err)
+--- Say once that `d` failed.
+function Display.Report(d, err)
   if d.reported then return end
   d.reported = true
   RF.PrintError(d.label .. " failed: " .. tostring(err))
+end
+local report = Display.Report
+
+--- The filter and candidate filters for "all", "boss" or "dispel".
+function Display.Filter(which)
+  local candidates = { isFromPlayerOrPlayerPet = false, excludeSpellIDs = SKIP }
+  if which == "boss" then candidates.isBossOrRoleAura = true end
+  return which == "dispel" and "HARMFUL|RAID_PLAYER_DISPELLABLE" or "HARMFUL", candidates
+end
+
+--- Shortest time left first.
+function Display.SortMethod()
+  return AuraContainerSortMethod and AuraContainerSortMethod.ExpirationOnly or 5
+end
+
+--- One of Blizzard's containers in `parent`, switched off. Nil, and said once, on a game
+--- without them.
+function Display.NewContainer(parent)
+  if noTemplate then return nil end
+  local ok, container = pcall(function()
+    local c = CreateFrame("AuraContainer", nil, parent, TEMPLATE)
+    c:SetEditModePreviewEnabled(false) -- or Edit Mode fills it with made-up auras
+    c:SetEnabled(false)
+    return c
+  end)
+  if ok and container then return container end
+  noTemplate = true
+  RF.PrintError("Aura displays need World of Warcraft 12.1.")
+  return nil
 end
 
 local function filtersFor(d)
@@ -211,9 +260,7 @@ local function filtersFor(d)
       { key = "big", filter = "HELPFUL|BIG_DEFENSIVE|!EXTERNAL_DEFENSIVE" } }, ""
   end
   local which = RF.Profile.Get(d.key .. "Which") or d.which
-  local candidates = { isFromPlayerOrPlayerPet = false, excludeSpellIDs = SKIP }
-  if which == "boss" then candidates.isBossOrRoleAura = true end
-  local filter = which == "dispel" and "HARMFUL|RAID_PLAYER_DISPELLABLE" or "HARMFUL"
+  local filter, candidates = Display.Filter(which)
   return { { key = "debuffs", filter = filter, candidates = candidates } }, which
 end
 
@@ -244,20 +291,14 @@ local function create(d)
     d.frame:SetFrameStrata("MEDIUM")
     if previewing then d.frame:Hide() end
   end
-  local ok, container = pcall(CreateFrame, "AuraContainer", nil, d.frame, TEMPLATE)
-  if not ok or not container then
-    noTemplate = true
-    RF.PrintError("Aura displays need World of Warcraft 12.1.")
-    return false
-  end
+  local container = Display.NewContainer(d.frame)
+  if not container then return false end
   d.container = container
   d.buttons, d.parts = {}, setmetatable({}, { __mode = "k" })
   d.look = Display.Look(d)
   d.frame:SetSize(d.look.width, d.look.height)
   RF.Mover.RegisterAnchor(d.anchorKey, d.frame, { point = d.default.point, relPoint = d.default.relPoint,
     x = d.default.x, y = d.default.y, savePoint = "TOPLEFT" })
-  container:SetEditModePreviewEnabled(false) -- or Edit Mode fills it with made-up auras
-  container:SetEnabled(false)
   if d.unit then container:SetUnit(d.unit) end
   place(d, d.look)
 
@@ -273,13 +314,12 @@ local function create(d)
     if not fine then report(d, err) end
   end
 
-  local sort = AuraContainerSortMethod and AuraContainerSortMethod.ExpirationOnly or 5
   local groups, which = filtersFor(d)
   for _, group in ipairs(groups) do
     if not container:HasAuraGroup(group.key) then -- a second add throws
       container:AddAuraGroup(group.key, group.filter, {
         maxFrameCount = d.look.max, initializeFrame = initializeFrame, candidateFilters = group.candidates,
-        sortMethod = sort, layout = groupLayout(d.look),
+        sortMethod = Display.SortMethod(), layout = groupLayout(d.look),
       })
     end
   end
