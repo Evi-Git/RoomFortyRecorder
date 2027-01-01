@@ -955,3 +955,43 @@ test('sim gear remembers the refresh that first showed it', async () => {
   assert.equal((await p.simOf(list[0].key)).lastLogin, 123);
   await p.close();
 });
+
+test('sim data stays up to date while SimC is gone from its path, and goes with the setting', async () => {
+  const storage = tmp();
+  const net = fakeNet();
+  let ilvl = 700;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('/specializations')) return reply({ specializations: [{ specialization: { id: 65 }, loadouts: [{ is_active: true, talent_loadout_code: 'CODE' }] }] });
+    const res = await net.fetchImpl(url);
+    const body = await res.json();
+    if (body.equipped_items) body.equipped_items[0].level.value = ilvl;
+    return reply(body, res.status);
+  };
+  let time = Date.now();
+  let there = true;
+  const list = chars('Evi');
+  const refreshed = async (p) => {
+    time += 3600000;
+    await p.refreshNow(list);
+    return (await p.simOf(list[0].key)).sim;
+  };
+  const options = { storage, simsReady: () => there, now: () => time };
+  const { p } = make({ fetchImpl }, { ...options, env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' } });
+  await refreshed(p);
+  ilvl = 720;
+  const { since } = await refreshed(p);
+  assert.equal(since, time);
+
+  there = false;
+  const kept = await refreshed(p);
+  assert.deepEqual([kept?.since, kept?.talents], [since, 'CODE']);
+  // Not just the old answer: new gear shows, with its own date.
+  ilvl = 730;
+  const newer = await refreshed(p);
+  assert.deepEqual([newer.gear[0].ilvl, newer.since], [730, time]);
+  await p.close();
+
+  const { p: off } = make({ fetchImpl }, options);
+  assert.equal(await refreshed(off), null);
+  await off.close();
+});

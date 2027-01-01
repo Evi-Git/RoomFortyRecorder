@@ -251,8 +251,9 @@ send `lootSimQueue` `{ cid }` to `lootEdit` holders.
   Raidbots parser. `sameIlvl(record, character)` there compares a saved sim's
   `charIlvl` with the armory gear. Imports are saved with `ilvlRule: 2`; only
   older ones also match the earlier two-hander count.
-- Gear, race, level and talents come from the armory and are kept only when
-  `GUILD_CLOUD_SIMC_PATH` points to SimC.
+- Gear, race, level and talents come from the armory, and only once
+  `GUILD_CLOUD_SIMC_PATH` points to SimC. If SimC is gone from that path later,
+  characters that have them stay up to date. They go when the setting does.
 - Not simmed: healers, a one-hand or off-hand drop while wearing a two-hander,
   crafted gear. The armory is not known to give the Omnium talents.
 

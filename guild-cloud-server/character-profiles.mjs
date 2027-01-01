@@ -657,14 +657,17 @@ export const createCharacterProfiles = ({
     const base = `/profile/wow/character/${encodeURIComponent(realmSlug(realm))}/${encodeURIComponent(name.toLowerCase())}`;
     const summary = await armoryGet(base, signal);
     if (!summary) return { notFound: true };
+    // SimC can be gone from its path for a while: who has sim data keeps it up
+    // to date, so the weekly run still knows new gear when SimC is back.
+    const forSims = simsOn || Boolean(env.GUILD_CLOUD_SIMC_PATH && previous?.sim);
     const [equipment, mplus, talents] = await Promise.all([
       armoryGet(`${base}/equipment`, signal),
       armoryGet(`${base}/mythic-keystone-profile`, signal),
       // Only for our own sims; without it the rest of the refresh still counts.
       // undefined: it failed, which is not the same as Blizzard having none (null).
-      simsOn ? armoryGet(`${base}/specializations`, signal).catch(() => undefined) : null,
+      forSims ? armoryGet(`${base}/specializations`, signal).catch(() => undefined) : null,
     ]);
-    const sim = simsOn ? parseSimCharacter(summary, equipment, talents) : null;
+    const sim = forSims ? parseSimCharacter(summary, equipment, talents) : null;
     if (sim && talents === undefined && previous?.sim?.specId === sim.specId) sim.talents = previous.sim.talents;
     // When the armory first showed this gear; null when it was already worn the first time we looked.
     if (sim) sim.since = !previous?.sim ? null : wornOf(previous.sim) === wornOf(sim) ? (previous.sim.since ?? null) : now();
