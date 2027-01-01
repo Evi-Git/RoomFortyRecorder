@@ -37,11 +37,17 @@ Text has no control characters.
 - **Ops:** `set` / `del` a whole rule, `set` one field, `del` an optional field.
   No `inc`. One refused op refuses the whole batch.
 - **A picture must fit** after each op: `look` is set before `show` and removed
-  after it, and a `unit` the picture can't be on is refused. To change both, `set`
+  after it, and a `unit` the picture can't be on is refused. To change both, `del`
+  the `show` first and set a new one last; without a sound `show` can't go, so `set`
   the whole rule. So an older Toolkit can't break or drop a picture by editing the
   rule's other fields. A `look` without `show` is allowed and not sent. Neither is a
   picture that doesn't fit, which only a rollback to an older server can leave behind;
   the rule stays editable.
+- **Two officers on one rule.** The page sends single fields, so two people can change
+  different ones, and Ctrl+Z only takes back one's own. Two changes write the whole
+  rule: taking a sound off or putting one on, and, without a sound, going to or from
+  "anyone in the raid". What someone else changed in that moment is lost, and Ctrl+Z
+  puts the whole rule back, also when they deleted it since.
 - **Who:** `planView` may open a document; every change needs `planEditAll`.
 
 ## List

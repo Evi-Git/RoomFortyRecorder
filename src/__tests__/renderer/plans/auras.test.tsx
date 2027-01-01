@@ -1165,6 +1165,43 @@ test('whose debuff: a picture that does not fit there becomes one that does', as
   expect(shows()).toEqual(both);
 });
 
+/** Another officer's batch: on the server, and live on this page. */
+const theirs = async (...ops: object[]) => {
+  const { applyOps } = jest.requireActual('../../../renderer/plans/sync');
+  const doc = docs['3182'];
+  docs['3182'] = { version: doc.version + 1, data: applyOps(doc.data, ops) };
+  const data = {
+    type: 'auras',
+    id: '3182',
+    version: doc.version + 1,
+    opId: `theirs-${doc.version}`,
+    ops,
+  };
+  await act(async () => listeners.forEach((fn) => fn({ event: 'doc', data })));
+};
+
+test.each(['raid', 'boss'])(
+  "whose debuff, onto the %s: Ctrl+Z leaves another officer's changes alone",
+  async (unit) => {
+    const both = { ...RULE, ...PICTURE };
+    await openPictures({ rules: { uaaa000001: both } });
+    const at = ['rules', 'uaaa000001'];
+    const undo = () => fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    await change(() => pick(card(), 'Whose debuff', unit));
+    await theirs({ op: 'set', path: [...at, 'who'], value: ['healer'] });
+    await change(undo);
+    expect(docs['3182'].data).toEqual({
+      rules: { uaaa000001: { ...both, who: ['healer'] } },
+    });
+    // A rule they deleted stays deleted.
+    await change(() => pick(card(), 'Whose debuff', unit));
+    await theirs({ op: 'del', path: at });
+    undo();
+    await settle();
+    expect(docs['3182'].data).toEqual({ rules: {} });
+  },
+);
+
 test('a server from before pictures: none offered, and it says so', async () => {
   stored({ ...RULE, ...PICTURE });
   docs['3182'].data = {
