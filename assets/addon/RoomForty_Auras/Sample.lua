@@ -2,7 +2,7 @@
 -- live buttons.
 
 local RF = _G.RoomForty
-local Display, Healers = RF.Auras.Display, RF.Auras.Healers
+local Display, Healers, Pictures = RF.Auras.Display, RF.Auras.Healers, RF.Auras.Pictures
 
 local ICONS = {
   "Interface\\Icons\\Spell_Shadow_ShadowWordPain", "Interface\\Icons\\Spell_Fire_Immolation",
@@ -130,7 +130,56 @@ local function raidGroup(d)
   }
 end
 
+-- ---- The guild's pictures: two of each kind -------------------------------------
+
+local WORDS = { "Spread", "Stack" }
+
+local function pictureGroup(kind)
+  local rows = { { kind = "slider", key = kind.key .. "Size", label = kind.as == "bar" and "Bar height" or "Size",
+    min = kind.min, max = kind.max, step = kind.as == "ring" and 4 or 2 } }
+  if kind.as == "bar" then
+    rows[#rows + 1] = { kind = "slider", key = "auras.picBarWidth", label = "Bar width", min = 100, max = 400, step = 4 }
+  end
+  rows[#rows + 1] = { kind = "toggle", key = "auras.pictures", label = "Show the guild's pictures" }
+
+  return {
+    id = "auras_pic_" .. kind.as, anchorKey = kind.anchorKey, label = kind.label, page = "auras",
+    needs = { "modules.Auras.enabled", "auras.pictures" },
+    width = kind.size, height = kind.size, savePoint = kind.savePoint, default = kind.default, rows = rows,
+    build = function(stage, samples)
+      for i = 1, #WORDS do
+        local sample = CreateFrame("Frame", nil, stage)
+        sample.parts = Pictures.MakeParts(sample, kind.as)
+        samples[i] = sample
+      end
+    end,
+    layout = function(stage, samples)
+      local look = Pictures.Look(kind)
+      stage:SetSize(look.width, look.height)
+      for i, sample in ipairs(samples) do
+        local parts = sample.parts
+        Pictures.Style(sample, parts, look, WORDS[i])
+        sample:ClearAllPoints()
+        sample:SetPoint("TOPLEFT", stage, "TOPLEFT", Pictures.PlaceAt(i, kind, look))
+        if parts.name then parts.name:SetText(NAMES[i]) end
+        if parts.icon then fill(parts, i, i, look) end
+      end
+      return RF.Preview.StackRect(stage, #samples, look.width, look.height, look.spacing, kind.down and "DOWN" or "RIGHT")
+    end,
+    update = function(samples, t)
+      for i, sample in ipairs(samples) do
+        local left, part = RF.Preview.GetSampleCountdown(t, i * 2, 8)
+        local parts = sample.parts
+        parts.time:SetText(tostring(math.ceil(left)))
+        if parts.bar then parts.bar:SetValue(part) end
+        if parts.ring then parts.ring:SetRemaining(left, 8) end
+      end
+    end,
+  }
+end
+
 if RF.IsWoW and RF.Preview then
   for _, d in ipairs(Display.LIST) do RF.Preview.RegisterGroup(group(d)) end
   if Healers then RF.Preview.RegisterGroup(raidGroup(Healers.OVERVIEW)) end -- see Core.lua
+  for _, kind in ipairs(Pictures and Pictures.KINDS or {}) do RF.Preview.RegisterGroup(pictureGroup(kind)) end
 end

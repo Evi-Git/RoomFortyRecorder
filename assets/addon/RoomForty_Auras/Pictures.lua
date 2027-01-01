@@ -61,12 +61,13 @@ local function candidatesFor(look)
   return candidates
 end
 
---- What `entries` (as Rules.Pictures gives them) come to, as `{ me, cotank, raid, by,
---- left }`: a list of pictures for each unit, first the ones for every boss, then boss by
---- boss; all by their sign; and the docs of rules that are one too many for their boss.
---- `isMine(rule)` says which rules count, `perBoss` how many on one boss. Pure.
+--- What `entries` (as Rules.Pictures gives them) come to: `single`, the pictures on me and
+--- my co-tank, and `raid`, both in the order they get a place: the ones for every boss,
+--- then boss by boss, so an old one never pushes out this week's. `by` has all by their
+--- sign. `left` has the docs of rules that are one too many for their boss, and `out` their
+--- ids. `isMine(rule)` says which rules count, `perBoss` how many on one boss. Pure.
 function Pictures.Plan(entries, isMine, perBoss)
-  local plan = { me = {}, cotank = {}, raid = {}, by = {}, left = {} }
+  local plan = { single = {}, raid = {}, by = {}, left = {}, out = {} }
   local docs, rules = {}, {}
   for _, entry in ipairs(entries) do
     if isMine(entry.rule) then
@@ -87,6 +88,7 @@ function Pictures.Plan(entries, isMine, perBoss)
           room = room - 1
           if room < 0 then
             plan.left[#plan.left + 1] = doc
+            plan.out[rule.id] = true
           else
             local sign = signature(rule)
             local picture = plan.by[sign]
@@ -94,7 +96,7 @@ function Pictures.Plan(entries, isMine, perBoss)
               picture = { sign = sign, as = rule.show.as, unit = unit, words = wordsOf(rule),
                 candidates = candidatesFor(rule.look), docs = {}, doc = doc }
               plan.by[sign] = picture
-              table.insert(plan[unit], picture)
+              table.insert(unit == "raid" and plan.raid or plan.single, picture)
             end
             picture.docs[doc] = true
           end
@@ -105,15 +107,21 @@ function Pictures.Plan(entries, isMine, perBoss)
   return plan
 end
 
+local function leaveOut(plan, picture)
+  plan.left[#plan.left + 1] = picture.doc
+  plan.out[picture.sign] = true
+end
+
 -- What the guild's rules can ever need, whoever I play: the same until the next /reload,
 -- so what is kept free for it doesn't change either.
 local whole = {}
 local function everything()
   local entries = Rules.Pictures()
   if whole.entries ~= entries then
-    local plan = Pictures.Plan(entries, function() return true end, math.huge)
-    whole = { entries = entries, single = math.min(MAX_SINGLE, #plan.me + #plan.cotank), raid = #plan.raid,
-      containers = (plan.me[1] and 1 or 0) + (plan.cotank[1] and 1 or 0) }
+    local plan, units = Pictures.Plan(entries, function() return true end, math.huge), {}
+    for _, picture in ipairs(plan.single) do units[picture.unit] = true end
+    whole = { entries = entries, single = math.min(MAX_SINGLE, #plan.single), raid = #plan.raid,
+      containers = (units.me and 1 or 0) + (units.cotank and 1 or 0) }
   end
   return whole
 end
@@ -396,19 +404,17 @@ end
 -- Every picture a place of its own. True when one waits for the lock to end.
 local function assign(locked)
   local waits = false
-  for _, unit in ipairs({ "me", "cotank" }) do
-    for _, picture in ipairs(plan[unit]) do
-      if not placeFor(picture) then
-        local free = freePlace(picture)
-        if free and not locked then
-          give(free, picture)
-        elseif #places < everything().single then
-          newPlace(picture)
-        elseif free then
-          waits = true
-        else
-          plan.left[#plan.left + 1] = picture.doc
-        end
+  for _, picture in ipairs(plan.single) do
+    if not placeFor(picture) then
+      local free = freePlace(picture)
+      if free and not locked then
+        give(free, picture)
+      elseif #places < everything().single then
+        newPlace(picture)
+      elseif free then
+        waits = true
+      else
+        leaveOut(plan, picture)
       end
     end
   end
@@ -427,7 +433,7 @@ local function assignGlows(locked)
   for i = 1, math.max(#plan.raid, #glows) do
     glows[i] = i <= room and plan.raid[i] or nil
   end
-  for i = room + 1, #plan.raid do plan.left[#plan.left + 1] = plan.raid[i].doc end
+  for i = room + 1, #plan.raid do leaveOut(plan, plan.raid[i]) end
   return false
 end
 
@@ -459,28 +465,27 @@ local function applyLooks(locked)
   return waits
 end
 
+-- Their container gets its unit before the pull, and again when the raid changes.
 local function findCoTank()
   local container = containers.cotank
-  if not container then return false end
+  if not container then return end
   local had = coTank
   local group, me = Auras.Units.ReadRaid()
   coTank = Auras.Units.CoTank(group, me, had)
-  if not coTank then return false end
   -- The same unit can be another player now, so by name; a hidden name (nil) is never the
   -- same.
-  if not had or not had.name or had.name ~= coTank.name or had.unit ~= coTank.unit then
+  if coTank and (not had or not had.name or had.name ~= coTank.name or had.unit ~= coTank.unit) then
     container:SetUnit(coTank.unit)
     container:UpdateAllAuras()
   end
-  return true
 end
 
 -- On or off, and where: the ones that are on stand side by side, mine first.
 local function switch()
   local count, any = {}, {}
   for _, unit in ipairs({ "me", "cotank" }) do
-    for _, picture in ipairs(plan and plan[unit] or {}) do
-      local place = placeFor(picture)
+    for _, picture in ipairs(plan and plan.single or {}) do
+      local place = picture.unit == unit and placeFor(picture)
       if place and not place.broken and Pictures.IsOn(picture) then
         local as = picture.as
         count[as] = (count[as] or 0) + 1
@@ -500,9 +505,7 @@ local function switch()
     end
   end
   for unit, container in pairs(containers) do
-    local on = any[unit] == true
-    if unit == "cotank" and on then on = findCoTank() end
-    container:SetEnabled(on)
+    container:SetEnabled(any[unit] == true and (unit ~= "cotank" or coTank ~= nil))
   end
 end
 
@@ -531,6 +534,7 @@ local function apply()
   local placesWait = assign(locked)
   local glowsWait = assignGlows(locked)
   pending = looksWait or placesWait or glowsWait
+  findCoTank()
   switch()
   tell()
 end
@@ -538,6 +542,11 @@ end
 local function update()
   local ok, err = pcall(apply)
   if not ok then Display.Report(FEATURE, err) end
+end
+
+--- Whether a rule is for me, and there is no room for its picture.
+function Pictures.IsLeftOut(rule)
+  return wanted and plan ~= nil and (plan.out[rule.id] or plan.out[signature(rule)]) == true
 end
 
 --- Look at the rules, the settings and who I am again. `active` is false while Auras is off
