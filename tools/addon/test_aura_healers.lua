@@ -903,6 +903,8 @@ end)
 
 test("aura healers: Move on screen puts a sample glow on my own raid frame", function()
   healer(3, function(G)
+    local desc = G.RF.Profile.GetItem("auras.glow").desc
+    assertTrue(string.find(desc, "Move on screen shows it only while your own raid frame is visible.", 1, true) ~= nil)
     local function sample()
       for _, f in ipairs(G.made) do
         if f._allPointsTarget == G.frames[1] and f._parent == _G.UIParent and f:IsShown() then return f end
@@ -920,6 +922,10 @@ test("aura healers: Move on screen puts a sample glow on my own raid frame", fun
     assertEqual(f.edges[1]._h, 5)
     G.RF.Preview.Exit()
     assertEqual(sample(), nil)
+    G.frameState[1].hidden = true -- alone in town, for example
+    G.RF.Preview.Enter()
+    assertEqual(sample(), nil)
+    G.RF.Preview.Exit()
   end)
 end)
 
