@@ -74,7 +74,7 @@ const inTurns = (pulls) => {
 
 /**
  * @param {object} options
- * @param {() => object} options.pullDesk the pull desk: ready, busy, pullsFor, withoutPace, readPace, paceLine
+ * @param {() => object} options.pullDesk the pull desk: ready, busy, pullsFor, withoutPace, addPace, paceLine
  * @param {() => void} [options.onChange] the bundle's `pace` is not what it was
  * @param {number} [options.pauseMs]
  * @param {number} [options.waitMs]
@@ -146,7 +146,7 @@ export const createPace = ({ pullDesk, onChange = () => {}, pauseMs = PAUSE_MS, 
       while (!closed && desk.busy()) await sleep(waitMs);
       if (closed) return;
       // eslint-disable-next-line no-await-in-loop -- one pull at a time
-      await desk.readPace(next.id);
+      await desk.addPace(next.id);
       // eslint-disable-next-line no-await-in-loop -- one pull at a time
       await sleep(pauseMs);
     }

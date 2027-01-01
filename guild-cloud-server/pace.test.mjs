@@ -2,6 +2,8 @@
 // from, and the one-time read of older pulls. Made-up fights, except one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -12,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { analyzePull, PACE_MAX_POINTS, PACE_STEP, readPace } from './pulldesk-analyze.mjs';
 import { createPace, MAX_BUNDLE_KEYS, pickPulls } from './pace.mjs';
 import { createPullDesk, PREP_VERSION } from './pulldesk.mjs';
-import { until } from './test-helpers.mjs';
+import { freePort, stopChild, until } from './test-helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const contract = JSON.parse(fs.readFileSync(path.join(here, '../tools/addon/pace-contract.json'), 'utf8'));
@@ -424,7 +426,7 @@ test('a pull that is coming in goes first', async () => {
   try {
     // Tonight's pull ended: its log is on the way.
     const claim = await s.call('POST', ['claim'], { encounterId: 3540, encounterName: 'Test Boss', difficultyId: 16, duration: 24, result: false });
-    const { busy, readPace: read } = s.desk;
+    const { busy, addPace } = s.desk;
     let looks = 0;
     let reads = 0;
     Object.assign(s.desk, {
@@ -432,9 +434,9 @@ test('a pull that is coming in goes first', async () => {
         looks += 1;
         return busy();
       },
-      readPace: (id) => {
+      addPace: (id) => {
         reads += 1;
-        return read(id);
+        return addPace(id);
       },
     });
     const run = s.pace.catchUp();
@@ -468,7 +470,7 @@ test('a newer log that arrives while its pull is being read is taken, and has th
       }
       return rename(from, to);
     });
-    const reading = s.desk.readPace(id);
+    const reading = s.desk.addPace(id);
     await until(() => writing, 'the report to be written');
     const put = await s.call('PUT', ['pulls', id, 'log'], zlib.gzipSync(fight(steady(1000, 0, 24), { seconds: 24, kill: true }) + METERS(2)), '?rules=2');
     await reading;
@@ -491,10 +493,10 @@ test('a restart goes on where it stopped; a log that cannot be read stops nothin
   asOldServer(first.dir);
   fs.writeFileSync(path.join(first.dir, 'pulldesk', 'logs', `${sent[0]}.log.gz`), 'damaged');
   const s = await setup({ storage: first.dir });
-  const real = s.desk.readPace;
+  const { addPace } = s.desk;
   let read = 0;
-  s.desk.readPace = async (id) => {
-    await real(id);
+  s.desk.addPace = async (id) => {
+    await addPace(id);
     read += 1;
     if (read === 22) s.pace.close();
   };
@@ -536,5 +538,50 @@ test('back to 1.9.202 and forward again: a report it made anew is not used until
     assert.deepEqual(Object.keys((await t.pace.bundlePart())['3540-16']), ['npc', 'best']);
   } finally {
     await t.close();
+  }
+});
+
+test('the real server reads its older pulls with the clean-up and puts them in the bundle', { timeout: 60000 }, async () => {
+  const first = await setup();
+  await sendContract(first);
+  await first.close(true);
+  asOldServer(first.dir);
+  const harness = path.join(here, '../tools/harness');
+  const discord = path.join(first.dir, 'discord.json');
+  const owner = '100000000000000001';
+  fs.writeFileSync(discord, JSON.stringify({ roles: [], members: { [owner]: [] } }));
+  const secret = 'pace-test-secret-value-long-enough-0123';
+  const port = await freePort();
+  const child = spawn(process.execPath, ['--import', path.join(harness, 'aws-stub.mjs'), '--import', path.join(harness, 'discord-stub.mjs'), path.join(here, 'server.mjs')], {
+    env: {
+      PATH: process.env.PATH,
+      RF_HARNESS_AWS_STUB: '1',
+      RF_HARNESS_DISCORD_FIXTURE: discord,
+      GUILD_CLOUD_DISCORD_BOT_TOKEN: 'stub',
+      GUILD_CLOUD_DISCORD_GUILD_ID: '1234',
+      GUILD_CLOUD_HOST: '127.0.0.1',
+      GUILD_CLOUD_PORT: String(port),
+      GUILD_CLOUD_STORAGE_PATH: first.dir,
+      GUILD_CLOUD_SECRET: secret,
+      GUILD_CLOUD_ADMIN_SECRET: 'pace-test-admin-secret',
+      GUILD_CLOUD_GUILD: 'Room Forty',
+      GUILD_CLOUD_OWNER_IDS: owner,
+      GUILD_CLOUD_CLEANUP_DELAY_MS: '200',
+    },
+    stdio: 'ignore',
+  });
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const body = Buffer.from(JSON.stringify({ action: 'session', guild: 'Room Forty', discordId: owner, userName: 'Officer', iat: now, exp: now + 3600 })).toString('base64url');
+    const headers = { Authorization: `Bearer ${body}.${crypto.createHmac('sha256', secret).update(body).digest('base64url')}` };
+    const bundle = async () => (await fetch(`http://127.0.0.1:${port}/api/guild/Room%20Forty/addon/bundle`, { headers })).json();
+    const { pace } = await until(async () => {
+      const got = await bundle();
+      return Object.keys(got.pace).length === 2 && got.pace['3540-16'].kill && got;
+    }, 'the older pulls in the bundle', 40000);
+    assert.deepEqual(pace, contract.pace);
+  } finally {
+    await stopChild(child);
+    await fsp.rm(first.dir, { recursive: true, force: true });
   }
 });

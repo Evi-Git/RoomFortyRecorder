@@ -388,7 +388,7 @@ const paceReader = () => {
 // The pull's length in seconds, as the report gives it.
 const lengthOf = (start, end) => Math.round((end.fightMs > 0 ? end.fightMs / 1000 : (end.ms - start.ms) / 1000) * 10) / 10;
 
-const ON_AN_ENEMY = /  (?:SPELL|RANGE|SWING)_(?:PERIODIC_|BUILDING_)?DAMAGE(?:_LANDED)?,[^,]*,(?:"[^"]*"|[^,]*),[^,]*,[^,]*,(?:Creature|Vehicle)-/;
+const ON_AN_ENEMY = / {2}(?:SPELL|RANGE|SWING)_(?:PERIODIC_|BUILDING_)?DAMAGE(?:_LANDED)?,[^,]*,(?:"[^"]*"|[^,]*),[^,]*,[^,]*,(?:Creature|Vehicle)-/;
 
 /**
  * Only the report's `pace`, for reports from before it existed: the same answer

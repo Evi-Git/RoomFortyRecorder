@@ -44,7 +44,7 @@ const WCL_EXTRAS_VERSION = 3;
 // Bump to recheck old pulls (with logs still kept) for new report fields.
 export const PREP_VERSION = 4;
 // Reports from this version on have the boss's finer health line (`pace`). One
-// from the version before gets only that, when the server is idle (readPace).
+// from the version before gets only that, when the server is idle (addPace).
 const PACE_SINCE = 4;
 // The index is saved after this many of them, so a restart goes on from there.
 const PACE_SAVE_EVERY = 20;
@@ -1077,14 +1077,14 @@ export const createPullDesk = (options) => {
   const lacksPace = (pull) =>
     pull.status === 'ready' && pull.hasLog && pull.source !== 'wcl' && pull.prepVersion === PACE_SINCE - 1 && !paceFailed.has(pull.id);
 
-  const patching = new Map(); // pull id -> readPace writing its report
+  const patching = new Map(); // pull id -> addPace writing its report
   let paceUnsaved = 0;
   /**
    * Reads the line out of one older pull's log into its report; the rest of the
    * report stays as it is. Takes no lock, so an upload never has to wait or is
    * turned away: an analysis of the same pull writes its report after this.
    */
-  const readPace = async (id) => {
+  const addPace = async (id) => {
     const pull = index.pulls.find((p) => p.id === id);
     if (!pull || !lacksPace(pull)) return;
     try {
@@ -2763,7 +2763,7 @@ export const createPullDesk = (options) => {
     analyze: runAnalysis,
     pullsFor,
     withoutPace,
-    readPace,
+    addPace,
     paceLine,
     allPulls,
     rosterOf,
