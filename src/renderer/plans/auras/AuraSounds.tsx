@@ -8,6 +8,7 @@ import {
   ErrorState,
   LoadingState,
 } from '../../components/States/States';
+import { subscribeLive } from '../../liveEvents';
 import { allows, usePermissions } from '../../usePermissions';
 import { TabContext } from '../../tabs/tabs';
 import { getDoc, listAuraDocs, PlanBoss } from '../api';
@@ -61,6 +62,15 @@ const AuraSounds = ({
   const docId = encounterId === null ? ALWAYS : String(encounterId);
 
   const [listed, setListed] = React.useState<Listed>({ status: 'loading' });
+  const [asked, setAsked] = React.useState(0);
+  // The server may have been updated while this was open.
+  React.useEffect(
+    () =>
+      subscribeLive(({ event }) => {
+        if (event === 'resync') setAsked((n) => n + 1);
+      }),
+    [],
+  );
   React.useEffect(() => {
     let live = true;
     listAuraDocs().then((r) => {
@@ -68,21 +78,26 @@ const AuraSounds = ({
       if (!r.ok && r.status === 404) setListed({ status: 'old' });
       // Any other failure only costs the counts; the document says why.
       else
-        setListed({
-          status: 'ready',
-          counts: new Map(
-            r.ok ? r.data.docs.map((d) => [d.id, d.rules ?? 0]) : [],
-          ),
-          broken: r.ok
-            ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
-            : [],
-          failed: !r.ok,
-        });
+        setListed((was) =>
+          // A list that is here already is better than none.
+          !r.ok && was.status === 'ready' && !was.failed
+            ? was
+            : {
+                status: 'ready',
+                counts: new Map(
+                  r.ok ? r.data.docs.map((d) => [d.id, d.rules ?? 0]) : [],
+                ),
+                broken: r.ok
+                  ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
+                  : [],
+                failed: !r.ok,
+              },
+        );
     });
     return () => {
       live = false;
     };
-  }, [docId]);
+  }, [docId, asked]);
 
   // The other lists' rules, for the count of the game's sound places.
   // `missing`: the ones that couldn't be read.

@@ -31,7 +31,7 @@ export const useSimQueue = (enabled: boolean, active: boolean) => {
         if (mine !== asked.current) return;
         setFailed(!r.ok && r.status !== 404);
         if (r.ok) setAnswer(r.data);
-        else if (r.status === 404) setAnswer({ available: false });
+        else if (r.status === 404) setAnswer({ available: false, old: true });
       })
       .catch(() => {});
   }, []);
