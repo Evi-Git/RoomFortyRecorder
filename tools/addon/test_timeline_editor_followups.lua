@@ -327,6 +327,29 @@ return function(env)
       assertEqual(times()["1:00"], nil)
     end)
 
+    editorTest("#351 A1: with the highlight off, the preview's last seconds look like the live ones", function()
+      local function border(on)
+        open()
+        MRF.Profile.SetOverride("reminders.iconGlow", on)
+        addAt(90)
+        typeIn("text", "Soak")
+        ed().drops.display:SetValue("icon")
+        local p = ed().preview
+        local early = table.concat(p.icon._bdColor, " ")
+        S.clock = S.clock + 6.5
+        p:Fire("OnUpdate", 0.02)
+        local late = table.concat(p.icon._bdColor, " ")
+        press(ed().cancelBtn)
+        press(ed().discardBtn)
+        return early, late
+      end
+      local early, late = border(false)
+      assertEqual(late, early)
+      early, late = border(true)
+      assertTrue(late ~= early)
+      MRF.Profile.ResetToGuildDefault("reminders.iconGlow")
+    end)
+
     editorTest("6.1b editor: the preview follows the style and color, loops, and stops with the editor", function()
       open()
       addAt(90)

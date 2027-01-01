@@ -29,6 +29,8 @@ local LINK_TRIES = 5
 local GROUP_TRIES = 5 -- looks, a second apart, at a group that hasn't loaded yet
 local ROSTER_TRIES, ROSTER_WAIT = 6, 5 -- after a /reload, before saved drops are given up
 local MAX_LINK = 200
+local DEAD_AGE = 12 * 3600 -- a boss killed this long ago was another raid's
+local WORD_WAIT = 5 -- seconds a raider waits for the word of a leader who may get no roll
 
 local open = {} -- rollID -> { id, l, expires, done, mine, b, d } for every roll still up
 local unread = {} -- rollID -> until when a window whose item we can't read (yet) stops every pass
@@ -42,6 +44,7 @@ local first, last = nil, nil -- the gathering window
 local rosterTries = 0 -- left, for drops saved before a /reload
 local flushEra, era = 0, 0
 local saidPug = false -- once per raid is enough
+local saidNoRoll = false -- the same, once per boss: no word that the leader rolls on it
 local active = false
 local hooked = false
 local frame = nil
@@ -157,6 +160,20 @@ local function recentKill()
   local kill = saved().kill
   if kill and RF.ServerTime() - kill.at <= KILL_AGE then return kill end
   return nil
+end
+
+--- The boss a drop is from, or nil: loot can show before the end of its fight is told.
+local function dropBoss()
+  local bus = RF.EncounterBus and RF.EncounterBus.GetState()
+  if bus and bus.inEncounter then return bus.encounterId end
+  local kill = recentKill()
+  return kill and kill.id or nil
+end
+
+--- Did this raid kill that boss with us? Then it can't drop anything here again.
+function Rolls.DiedHere(encounterId, difficulty)
+  local dead = active and saved().dead or {}
+  return dead[encounterId .. "-" .. difficulty] ~= nil
 end
 
 -- ---- The leader: gather what we won, then say so and open ------------------
@@ -433,12 +450,35 @@ local function passWhatWeMay()
   end
 end
 
+--- A window left alone is a pass, and maybe nobody rolls for the guild: say so, unless
+--- the leader's word came after all, for this drop or another of this boss.
+local function tellNoRoll(rollID, r)
+  if r.asked then return end
+  r.asked = true
+  after(WORD_WAIT, function()
+    if saidNoRoll or open[rollID] ~= r or r.done or rolled[rollID] then return end
+    saidNoRoll = true
+    RF.Print("No word that the loot leader rolled here. They may get no roll on a boss they already killed this week. Your addon doesn't pass its loot: roll yourself on what you can use.")
+  end)
+end
+
 --- The leader's addon takes care of this one: pass it without waiting for word. A frame
 --- later, so the game's own window has opened and closes with it.
 local function passAtOnce(rollID, r, info)
-  if not forCouncil(r.l, info.quality) or not Loot.LeaderRuns() then return false end
+  if not forCouncil(r.l, info.quality) then return false end
+  local trusted, noRoll = Loot.LeaderRuns(dropBoss())
+  if not trusted then
+    if noRoll then tellNoRoll(rollID, r) end
+    return false
+  end
   after(0, function()
     if open[rollID] ~= r or r.done or rolled[rollID] or Loot.Running() then return end
+    -- The boss may be known only now. Trusted when it dropped is enough otherwise.
+    noRoll = select(2, Loot.LeaderRuns(dropBoss()))
+    if noRoll then
+      tellNoRoll(rollID, r)
+      return passWhatWeMay()
+    end
     r.done = true
     if type(RollOnLoot) == "function" then pcall(RollOnLoot, rollID, PASS) end
   end)
@@ -447,6 +487,7 @@ end
 
 local function leaderRolled(roll)
   if not active or roll.by == RF.GetPlayerKey() then return end
+  saidNoRoll = true -- they do get rolls here
   local t = tally(roll.itemString)
   t.word, t.wordAt = t.word + roll.count, RF.ServerTime()
   passWhatWeMay()
@@ -623,6 +664,11 @@ local function recover()
   for mark, at in pairs(store.proven) do
     if RF.ServerTime() - at > KILL_AGE then store.proven[mark] = nil end
   end
+  -- Outside, the raid may have been reset: then the same bosses live again in there.
+  if notOurs() or not (type(IsInGroup) == "function" and IsInGroup()) then store.dead = nil end
+  for boss, at in pairs(store.dead or {}) do
+    if RF.ServerTime() - at > DEAD_AGE then store.dead[boss] = nil end
+  end
   if #store.pending > 0 and not first then
     first, last = RF.Now(), RF.Now()
     scheduleFlush()
@@ -651,7 +697,10 @@ local EVENTS = {
   LOOT_HISTORY_UPDATE_DROP = findProof,
   MAIN_SPEC_NEED_ROLL = findProof,
   PLAYER_ENTERING_WORLD = lookAgain,
-  GROUP_LEFT = function() saidPug = false end, -- the next raid is another one
+  GROUP_LEFT = function() -- the next raid is another one
+    saidPug = false
+    saved().dead = nil
+  end,
 }
 
 -- ---- /tk loot add ----------------------------------------------------------
@@ -718,7 +767,7 @@ local function stop()
   if not next(db.lootRolls) then db.lootRolls = nil end
   open, rolled, unread, retry, cantWin = {}, {}, {}, {}, {}
   shut, unproven = {}, {}
-  settledAt, saidPug = 0, false
+  settledAt, saidPug, saidNoRoll = 0, false, false
 end
 
 local function followSwitch()
@@ -737,8 +786,11 @@ end)
 RF.RegisterCallback("LOOT_LEADER_ROLLED", Rolls, function(_, roll) leaderRolled(roll) end)
 RF.RegisterCallback("ENCOUNTER_ENDED", Rolls, function(_, info)
   if not active or not info or not info.success or not int(info.encounterId) then return end
-  cantWin = {}
-  saved().kill = { id = info.encounterId, d = int(info.difficultyId) or 0, at = RF.ServerTime() }
+  cantWin, saidNoRoll = {}, false
+  local store, d = saved(), int(info.difficultyId) or 0
+  store.kill = { id = info.encounterId, d = d, at = RF.ServerTime() }
+  store.dead = store.dead or {}
+  store.dead[info.encounterId .. "-" .. d] = RF.ServerTime()
 end)
 
 if RF.IsWoW then

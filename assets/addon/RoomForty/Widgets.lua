@@ -1318,9 +1318,10 @@ function Widgets.CreateDropdown(parent, opts)
     local options, child, rowH = menu._matches or {}, menu.scrollWrap.child, MENU_ROW_H
     local first = math.floor((menu.scrollWrap.scroll:GetVerticalScroll() or 0) / rowH)
     local pal = RF.Theme.GetPalette()
-    for i = 1, math.max(#menu._rows, math.min(#options, visibleRows() + 1)) do
+    local inView = visibleRows() + 1
+    for i = 1, math.max(#menu._rows, math.min(#options, inView)) do
       local at = first + i
-      if options[at] == nil then
+      if i > inView or options[at] == nil then -- a list with ticks is longer, and shares its rows
         if menu._rows[i] then
           menu._rows[i]:Hide()
         end
