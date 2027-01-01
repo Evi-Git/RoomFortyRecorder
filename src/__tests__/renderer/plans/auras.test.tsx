@@ -18,6 +18,7 @@ let knowsPictures = false;
 /** The debuffs by difficulty, instead of the usual ones. */
 let seenNow: Record<number, unknown[]> | null = null;
 let failing: string[] = [];
+let listFails = false;
 let held: ((encounterId: number) => Promise<void>) | null = null;
 let listed: unknown[] = [];
 let docs: Record<string, { version: number; data: unknown }> = {};
@@ -75,13 +76,15 @@ window.electron = {
             ],
           },
         };
-      if (req.action === 'auraList')
+      if (req.action === 'auraList') {
+        if (listFails) return { ok: false, error: 'Server error', status: 500 };
         return oldServer
           ? gone
           : {
               ok: true,
               data: { docs: listed, ...(knowsPictures && { pictures: true }) },
             };
+      }
       if (req.action === 'planDebuffs') {
         if (noDebuffs) return gone;
         if (held) await held(req.encounterId as number);
@@ -247,6 +250,7 @@ beforeEach(() => {
   noDebuffs = false;
   knowsPictures = false;
   seenNow = null;
+  listFails = false;
   failing = [];
   held = null;
   docs = {};
@@ -936,16 +940,24 @@ test('each trait narrows it, and the last one stays', async () => {
     { op: 'set', path: at, value: { maxDur: 2.5 } },
   ]);
   expect(mixUpLine()).toBe('Only this one, as far as our pulls show.');
-  expect(screen.getByRole('alert').textContent).toBe(
+  expect(card().getByRole('status').textContent).toBe(
     'That is longer than 2.5 s, so the picture may never show for Synthetic Brand.',
   );
-  // Not a length, and no trait left: both go back to what it was.
+  // Not a length: it goes back to what it was.
   sent.length = 0;
-  for (const text of ['soon', '0', '601', '']) type(card(), length, text);
+  for (const text of ['soon', '0', '601']) type(card(), length, text);
   await settle();
   expect(sent).toEqual([]);
   expect((card().getByLabelText(length) as HTMLInputElement).value).toBe('2.5');
 
+  // A picture has to go by something: without a length, that is the boss.
+  expect(await change(() => type(card(), length, ''))).toEqual([
+    { op: 'set', path: at, value: { boss: true } },
+  ]);
+  await change(() => type(card(), length, '8'));
+  await change(() =>
+    fireEvent.click(card().getByLabelText('Boss debuffs only')),
+  );
   await change(() => pick(card(), 'Dispel type', 'Magic'));
   expect(await change(() => type(card(), length, ''))).toEqual([
     { op: 'set', path: at, value: { dispel: 'Magic' } },
@@ -1089,11 +1101,25 @@ test('a server from before pictures: none offered, and it says so', async () => 
   expect(screen.queryByTestId('mix-ups')).toBeNull();
   // The sound is changed on its own, so the picture stays in the document.
   pick(card(), 'When', 'fade');
+  pick(card(), 'Whose debuff', 'raid');
   await settle();
+  expect(sent.flat().map((o) => (o as { path: string[] }).path[2])).toEqual([
+    'on',
+    'unit',
+  ]);
   expect(docs['3182'].data).toMatchObject({
-    rules: { uaaa000001: { ...RULE, ...PICTURE, on: 'fade' } },
+    rules: { uaaa000001: { ...RULE, ...PICTURE, on: 'fade', unit: 'raid' } },
     pictures: { uaaa000002: { show: { as: 'icon' } } },
   });
+});
+
+test("the list of bosses didn't load: rules with only a picture are still shown", async () => {
+  listFails = true;
+  await openPictures({
+    rules: {},
+    pictures: { uaaa000001: { ...WITHOUT_SOUND, ...PICTURE } },
+  });
+  expect(pictureCard().getByLabelText('Picture')).toBeTruthy();
 });
 
 test('more pictures than the addon shows on one boss', async () => {

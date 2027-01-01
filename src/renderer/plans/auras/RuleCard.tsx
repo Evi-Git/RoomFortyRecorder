@@ -145,7 +145,12 @@ const RuleCard = ({
             className={FIELD}
             disabled={!canEdit}
             value={rule.unit}
-            onChange={(e) => send(setUnit(id, rule, e.target.value))}
+            onChange={(e) =>
+              // A server from before pictures takes one field, not the picture.
+              pictures
+                ? send(setUnit(id, rule, e.target.value))
+                : set('unit', e.target.value)
+            }
           >
             <Options
               labels={

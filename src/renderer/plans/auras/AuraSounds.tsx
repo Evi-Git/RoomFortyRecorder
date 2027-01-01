@@ -49,7 +49,7 @@ type Listed =
       broken: string[];
       /** The list of docs itself couldn't be loaded. */
       failed: boolean;
-      /** The server knows pictures; an older one doesn't say. */
+      /** An older server doesn't say so. Not asked (`failed`): taken as yes, so no rule is hidden. */
       pictures: boolean;
     };
 
@@ -89,7 +89,7 @@ const AuraSounds = ({
             ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
             : [],
           failed: !r.ok,
-          pictures: r.ok && r.data.pictures === true,
+          pictures: !r.ok || r.data.pictures === true,
         });
     });
     return () => {
@@ -282,9 +282,7 @@ const AuraSounds = ({
         phases: a rule plays whenever it happens, for at most 5 seconds.
         {pictures && ' A rule can also show a picture, or only a picture.'}
         {canEdit
-          ? !pictures &&
-            !listed.failed &&
-            ' For pictures, the guild server needs an update.'
+          ? !pictures && ' For pictures, the guild server needs an update.'
           : ' Only officers can change them.'}
       </p>
 

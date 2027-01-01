@@ -39,7 +39,9 @@ Text has no control characters.
 - **A picture must fit** after each op: `look` is set before `show` and removed
   after it, and a `unit` the picture can't be on is refused. To change both, `set`
   the whole rule. So an older Toolkit can't break or drop a picture by editing the
-  rule's other fields. A `look` without `show` is allowed and not sent.
+  rule's other fields. A `look` without `show` is allowed and not sent. Neither is a
+  picture that doesn't fit, which only a rollback to an older server can leave behind;
+  the rule stays editable.
 - **Who:** `planView` may open a document; every change needs `planEditAll`.
 
 ## List

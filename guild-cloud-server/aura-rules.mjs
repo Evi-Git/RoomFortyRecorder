@@ -174,7 +174,8 @@ export const authorizeAuraOp = async (person, op, doc, ctx) => {
     if (!exists) return op.op === 'set' ? "That sound rule isn't there any more" : true;
     const next = { ...rules[id], [field]: op.value };
     if (op.op === 'del') delete next[field];
-    return pictureProblem(next) ?? true;
+    // One that didn't fit before (a server from before pictures took the change) stays editable.
+    return (pictureProblem(rules[id]) === null && pictureProblem(next)) || true;
   }
   if (op.op !== 'set' || exists) return true;
   if (Object.hasOwn(others, id)) return MSG.twice;
@@ -207,10 +208,10 @@ export const registerAuraType = (collab) => {
 
 const inOrder = (value, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(value, k)).map((k) => [k, value[k]]));
 
-/** A rule as the addon gets it. A `look` without its picture is left out. */
+/** A rule as the addon gets it: without a picture that doesn't fit, or a `look` left without one. */
 const bundleRule = (id, rule) => {
   const sent = { id, ...inOrder(rule, Object.keys(FIELDS).filter((k) => k !== 'off')) };
-  if (isPlain(sent.show) && isPlain(sent.look)) {
+  if (isPlain(sent.show) && isPlain(sent.look) && !pictureProblem(sent)) {
     sent.show = inOrder(sent.show, SHOW_KEYS);
     sent.look = inOrder(sent.look, LOOK_KEYS);
   } else {

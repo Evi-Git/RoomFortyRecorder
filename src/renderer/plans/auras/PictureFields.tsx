@@ -76,7 +76,9 @@ const PictureFields = ({
     if (Object.keys(next).length) send(setRuleField(id, 'look', next, section));
   };
   const setLength = (text: string) => {
-    if (!text) return setLook({ maxDur: undefined });
+    // It has to go by something.
+    if (!text)
+      return setLook({ maxDur: undefined, ...(onlyOne && { boss: true }) });
     const seconds = Math.round(Number(text.replace(',', '.')) * 10) / 10;
     const [min, max] = PICTURE_LIMITS.maxDur;
     return seconds >= min && seconds <= max && setLook({ maxDur: seconds });
@@ -165,7 +167,7 @@ const PictureFields = ({
         </p>
       )}
       {seen && mixUps(rule, seen).missesOwn && (
-        <p role="alert" className="m-0 text-xs text-warning num">
+        <p role="status" className="m-0 text-xs text-warning num">
           That is longer than {look.maxDur} s, so the picture may never show for{' '}
           {rule.name}.
         </p>

@@ -275,6 +275,22 @@ test('pictures: auraBundle gives the contract’s auraRules, in any order', () =
   assert.equal(JSON.stringify(auraBundle(docs.reverse().map(([id, data]) => [id, turned(data)]))), JSON.stringify(got));
 });
 
+test('pictures: one that an older server let go wrong is not sent, and can be put right', async () => {
+  const { collab, post, get, storage } = setup();
+  const wrong = { ...RULE, unit: 'raid', show: ICON.show, look: ICON.look };
+  fs.mkdirSync(path.join(storage, 'docs', 'auras'), { recursive: true });
+  fs.writeFileSync(path.join(storage, 'docs', 'auras', '3009.json'), JSON.stringify({ version: 1, data: { rules: { uabc1234: wrong } } }));
+  assert.deepEqual(auraBundle([['3009', { rules: { uabc1234: wrong } }]]), { 3009: [{ id: 'uabc1234', ...RULE, unit: 'raid' }] });
+  const at = (field) => ['rules', 'uabc1234', field];
+  // An older Toolkit can still change the sound; the picture is changed by a newer one.
+  for (const op of [set(at('sound'), 'Clear'), set(at('show'), { as: 'glow' })]) {
+    assert.equal((await post('officer', '3009', [op])).status, 200, JSON.stringify(op));
+  }
+  assert.equal((await post('officer', '3009', [set(at('unit'), 'me')])).status, 403);
+  assert.deepEqual((await get('officer', '3009')).body.data.rules.uabc1234, { ...wrong, sound: 'Clear', show: { as: 'glow' } });
+  await collab.close();
+});
+
 test('pictures: what servers and Toolkits up to 1.9.202 read always has a sound', () => {
   for (const { rules } of Object.values(PICS.sample.docs)) {
     for (const rule of Object.values(rules)) assert.equal(typeof rule.sound, 'string');
