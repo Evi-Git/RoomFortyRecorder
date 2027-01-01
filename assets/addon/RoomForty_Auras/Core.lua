@@ -129,8 +129,7 @@ end)
 -- The boss says which pictures show. ENCOUNTER_RECOVERED comes after a /reload in a fight.
 local function onBoss()
   pictures("OnBoss")
-  healers("OnFightStart")
-  Auras.WatchPending()
+  healers("OnBoss")
 end
 for _, event in ipairs({ "ENCOUNTER_STARTED", "ENCOUNTER_RECOVERED", "ENCOUNTER_ENDED" }) do
   RF.RegisterCallback(event, Auras, onBoss)

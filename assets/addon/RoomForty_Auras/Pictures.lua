@@ -26,13 +26,13 @@ local CO_TANK = "Co-tank"
 -- One place on the screen for each kind. The next one stands beside or under it.
 Pictures.KINDS = {
   { as = "text", key = "auras.picText", anchorKey = "aurasPicText", label = "Guild big text", size = 32, min = 16, max = 72,
-    down = true, savePoint = "TOP", default = { point = "TOP", relPoint = "CENTER", x = 0, y = 150 } },
+    down = true, savePoint = "TOP", default = { point = "TOP", relPoint = "CENTER", x = 0, y = 160 } },
   { as = "ring", key = "auras.picRing", anchorKey = "aurasPicRing", label = "Guild rings", size = 96, min = 48, max = 240,
-    savePoint = "TOPLEFT", default = { point = "TOPLEFT", relPoint = "CENTER", x = -48, y = 54 } },
+    savePoint = "TOPLEFT", default = { point = "TOPLEFT", relPoint = "CENTER", x = -48, y = 80 } },
   { as = "icon", key = "auras.picIcon", anchorKey = "aurasPicIcon", label = "Guild icons", size = 44, min = 24, max = 72,
-    savePoint = "TOPLEFT", default = { point = "TOPLEFT", relPoint = "CENTER", x = -144, y = 30 } },
+    savePoint = "TOPLEFT", default = { point = "TOPLEFT", relPoint = "CENTER", x = -144, y = 56 } },
   { as = "bar", key = "auras.picBar", anchorKey = "aurasPicBar", label = "Guild bars", size = 24, min = 16, max = 48,
-    down = true, savePoint = "TOPLEFT", default = { point = "TOPLEFT", relPoint = "CENTER", x = -110, y = -42 } },
+    down = true, savePoint = "TOPLEFT", default = { point = "TOPLEFT", relPoint = "CENTER", x = -110, y = -18 } },
 }
 local KIND = {}
 for _, kind in ipairs(Pictures.KINDS) do KIND[kind.as] = kind end

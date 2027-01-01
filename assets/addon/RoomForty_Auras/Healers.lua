@@ -384,8 +384,14 @@ end
 
 -- ---- Raid frames ---------------------------------------------------------------
 
--- Hang each glow on its raid frame, and switch on the ones for now. True when a frame
--- wasn't found.
+-- The pictures for this boss and for every one.
+local function switchPictures(seat)
+  for i, picture in ipairs(pictures) do
+    guard(seat, PICTURE, show, seat, "pic" .. i, seat.target ~= nil and Auras.Pictures.IsOn(picture))
+  end
+end
+
+-- Hang each glow on its raid frame. True when one wasn't found.
 local function hangGlows()
   local missing = false
   for _, seat in ipairs(seats) do
@@ -400,9 +406,7 @@ local function hangGlows()
         seat.above = frame
       end
       guard(seat, GLOW, show, seat, "glow", glowOn and seat.target ~= nil)
-      for i, picture in ipairs(pictures) do
-        guard(seat, PICTURE, show, seat, "pic" .. i, seat.target ~= nil and Auras.Pictures.IsOn(picture))
-      end
+      switchPictures(seat)
       missing = missing or not seat.target
     end
   end
@@ -472,7 +476,7 @@ local function setGlow(seat)
   end
 end
 
--- A button for each picture. Its filter only changes with the list, never in a fight.
+-- A button for each picture. Its filter only changes with the list.
 local function setPictures(seat)
   for i, picture in ipairs(pictures) do
     local key = "pic" .. i
@@ -603,10 +607,16 @@ function Healers.Later(newSpec)
   end)
 end
 
---- A fight starts: the last moment to catch a raid frame that was moved or remade. A boss
---- fight starts or ends: other pictures show.
+--- A fight starts: the last moment to catch a raid frame that was moved or remade.
 function Healers.OnFightStart()
   if (glowOn or pictures[1]) and hangGlows() then pending = true end
+end
+
+--- A boss fight starts or ends: other pictures show.
+function Healers.OnBoss()
+  for _, seat in ipairs(seats) do
+    if seat.person then switchPictures(seat) end
+  end
 end
 
 function Healers.IsPending()
