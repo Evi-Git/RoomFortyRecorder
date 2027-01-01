@@ -193,6 +193,22 @@ test("Jobs: a word another addon has stays theirs", function()
   end)
 end)
 
+test("Jobs: a hidden value among the slash words is not looked into (#365 A1)", function()
+  local HIDDEN, lower = "\1hidden", string.lower
+  string.lower = function(s)
+    if s == HIDDEN then error("touched a hidden value") end
+    return lower(s)
+  end
+  local ok, err = pcall(game, { before = function()
+    _G.SLASH_SECRET1 = HIDDEN
+    _G.issecretvalue = function(v) return v == HIDDEN end
+  end }, function()
+    assertEqual(_G.SLASH_ROOMFORTYPULL1, "/pull")
+  end)
+  string.lower = lower
+  if not ok then error(err, 0) end
+end)
+
 test("Jobs: with a boss mod we take neither word", function()
   game({ before = bigWigs }, function()
     assertEqual(_G.SLASH_ROOMFORTYPULL1, nil)
