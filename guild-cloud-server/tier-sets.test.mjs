@@ -247,9 +247,9 @@ test('two seasons share the file, and `again` does not wait for the next day', a
   w.api.season(2055);
   const tiers = w.make();
   await tiers.of(ABYSS);
-  assert.equal(missingPieces((await tiers.of(CORE)).sets), 'every class');
+  assert.equal(missingPieces((await tiers.of(CORE)).sets), 'any class');
   w.api.season(2116);
-  assert.equal(missingPieces((await tiers.of(CORE)).sets), 'every class');
+  assert.equal(missingPieces((await tiers.of(CORE)).sets), 'any class');
   // What simc-check.mjs finds is there for the server at once.
   assert.equal(missingPieces((await w.make().of(CORE, { again: true })).sets), '');
   assert.equal(missingPieces((await tiers.of(CORE)).sets), '');

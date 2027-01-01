@@ -67,10 +67,10 @@ const seasonOf = (raids) => TIER_SEASONS.findLastIndex((season) => raids.some((r
 /** Ids of the raids of the seasons before these raids' own: what they gave is last season's. */
 export const pastRaids = (raids) => new Set(TIER_SEASONS.slice(0, Math.max(seasonOf(raids), 0)).flatMap((season) => season.raids));
 
-/** What `sets` lacks, for a person: "Mage, Priest (head, legs)", or '' when nothing. */
+/** What `sets` lacks, to follow "none for": "Mage, Priest (head, legs)", "any class", or '' when nothing. */
 export const missingPieces = (sets) => {
   const missing = CLASSES.map((cls) => [cls, SLOTS.filter((slot) => !isId(sets?.[cls]?.[slot]))]).filter(([, slots]) => slots.length);
-  if (missing.length === CLASSES.length && missing.every(([, slots]) => slots.length === SLOTS.length)) return 'every class';
+  if (missing.length === CLASSES.length && missing.every(([, slots]) => slots.length === SLOTS.length)) return 'any class';
   return missing
     .map(([cls, slots]) => (slots.length === SLOTS.length ? CLASS_NAMES[cls] : `${CLASS_NAMES[cls]} (${slots.map((s) => SLOT_NAMES[s]).join(', ')})`))
     .join(', ');
