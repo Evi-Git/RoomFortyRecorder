@@ -842,16 +842,23 @@ test('parseSimCharacter keeps what the report drops', () => {
   assert.equal(parseSimCharacter(null, null, null).talents, null);
 });
 
-test('sim gear and talents are asked for and saved only with SimC set up', async () => {
+test('sim gear and talents are asked for and saved only when our own sims can run', async () => {
   const stored = (storage) => Object.values(JSON.parse(fs.readFileSync(path.join(storage, 'roster', 'profiles.json'), 'utf8')).chars)[0].armory.data;
-  for (const [env, simsOn] of [[KEYS, false], [{ ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, true]]) {
+  for (const simsOn of [false, true]) {
     const net = fakeNet();
     const storage = tmp();
-    const { p } = make(net, { env, storage });
-    const list = chars('Evi');
+    let asked = 0;
+    const simsReady = () => {
+      asked += 1;
+      return simsOn;
+    };
+    // A path alone is not enough: it may be wrong.
+    const { p } = make(net, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/no/such/simc' }, storage, simsReady });
+    const list = chars('Evi', 'Bob', 'Cat');
     await p.refreshNow(list);
     assert.equal(net.log.some((l) => l.endsWith('/specializations')), simsOn);
     assert.equal(Boolean(stored(storage).sim), simsOn);
+    assert.equal(asked, 1, 'once, not per character');
     // The report stays as it was.
     assert.equal('sim' in (await p.report(list)).characters[0], false);
     await p.close();
@@ -860,7 +867,7 @@ test('sim gear and talents are asked for and saved only with SimC set up', async
 
 test('simOf gives what our own sims read from the last armory answer', async () => {
   const net = fakeNet();
-  const { p } = make(net, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' } });
+  const { p } = make(net, { simsReady: () => true });
   const list = chars('Evi');
   assert.equal(await p.simOf(list[0].key), null);
   await p.refreshNow(list);
@@ -876,7 +883,7 @@ test('a failed talent answer keeps the last talents of the same spec', async () 
   const net = fakeNet();
   let answer = () => reply({ specializations: [{ specialization: { id: 65 }, loadouts: [{ is_active: true, talent_loadout_code: 'CODE' }] }] });
   const fetchImpl = async (url) => (String(url).includes('/specializations') ? answer() : net.fetchImpl(url));
-  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => (time += 3600000) });
+  const { p } = make({ fetchImpl }, { simsReady: () => true, storage, now: () => (time += 3600000) });
   let time = Date.now();
   const list = chars('Evi');
   const talents = async () => {
@@ -907,7 +914,7 @@ test("a failed talent answer doesn't keep another spec's talents", async () => {
     return reply(body, res.status);
   };
   let time = Date.now();
-  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => (time += 3600000) });
+  const { p } = make({ fetchImpl }, { simsReady: () => true, storage, now: () => (time += 3600000) });
   const list = chars('Evi');
   const sim = async () => {
     await p.refreshNow(list);
@@ -932,7 +939,7 @@ test('sim gear remembers the refresh that first showed it', async () => {
     return reply(body, res.status);
   };
   let time = Date.now();
-  const { p } = make({ fetchImpl }, { env: { ...KEYS, GUILD_CLOUD_SIMC_PATH: '/opt/simc' }, storage, now: () => time });
+  const { p } = make({ fetchImpl }, { simsReady: () => true, storage, now: () => time });
   const list = chars('Evi');
   const since = async () => {
     time += 3600000;
