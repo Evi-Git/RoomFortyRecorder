@@ -178,3 +178,49 @@ test("a pull that cuts a plan and the message over it starts both again", functi
   for _, first in pairs(heard) do n = n + 1; assertEqual(first, 1) end
   assertEqual(n, 2)
 end)
+
+test("Combat N7: messages that wait out a pull set no timers until it is over", function()
+  local w, lead, _, run, _, after = raid()
+  local Comms, timers, locked = lead.RF.Comms, 0, true
+  local real = lead.env.C_Timer.After
+  lead.env.C_Timer.After = function(...) timers = timers + 1; return real(...) end
+  lead.env.C_ChatInfo.InChatMessagingLockdown = function() return locked end
+  run(2)
+  Comms.SetInEncounter(true)
+  Comms.Send("L_STATE", { n = 1 })
+  run(2)
+  timers = 0
+  run(60)
+  assertEqual(timers, 0)
+  assertTrue(Comms.GetQueueLength() > 0)
+  -- The pull is over, but the game says no for a moment longer.
+  local over = w.clock
+  Comms.SetInEncounter(false)
+  run(3)
+  assertTrue(Comms.GetQueueLength() > 0)
+  locked = false
+  run(2)
+  assertEqual(Comms.GetQueueLength(), 0)
+  assertTrue(after("L_STATE", over) < 6, "sent after " .. after("L_STATE", over))
+end)
+
+test("a message refused halfway on trash starts over before the others forget it (#356 A1)", function()
+  local w, lead, _, run, _, after = raid()
+  local other = w.clients[2]
+  local Comms, refused = lead.RF.Comms, false
+  lead.env.C_ChatInfo.InChatMessagingLockdown = function() return false end
+  local send = lead.env.C_ChatInfo.SendAddonMessage
+  lead.env.C_ChatInfo.SendAddonMessage = function(...) return refused and 11 or send(...) end
+  Comms.OnRestrictionChanged(0, 1) -- combat
+  Comms.Send("L_STATE", { blob = string.rep("x", 6000) })
+  run(3)
+  refused = true
+  run(35)
+  other.RF.Comms.Send("VER_REQ", { n = 1 }) -- whoever hears this clears out old halves
+  run(1)
+  refused = false
+  local free = w.clock
+  run(60)
+  assertEqual(Comms.GetQueueLength(), 0)
+  assertTrue(after("L_STATE", free) < math.huge, "heard whole")
+end)

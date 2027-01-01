@@ -17,6 +17,9 @@ local ROLL_AGE = 60
 local HAND_OVER_AGE = 12 * 3600 -- never into the next raid night
 local SYNC_AGAIN = 20 -- seconds before the same asker is answered again
 local SEND_TRIES = 3
+local MAX_SAVED_BOSSES = 40
+local HELD_WAIT = 5 -- seconds until we look again whether this is the raid something waits for
+local GROUP_WAIT = 5 -- seconds after a login by which the game knows our group
 -- Changes others must hear: saved until they leave. L_SYNC and L_STATE are
 -- asked for afresh instead.
 local SAVED = {
@@ -30,16 +33,21 @@ local KINDS = { "L_OPEN", "L_ITEM", "L_ANS", "L_VOTE", "L_AWARD", "L_ITEMSTATE",
 local early = {} -- { at, sid, fn }
 local earlyLead = {} -- hand-overs we can't accept yet
 local outbox, outOrder, queued, inflight = {}, {}, {}, nil
-local outScheduled, outSeq, outN = false, 0, 0
+local outDue, outSeq, outN = nil, 0, 0 -- outDue: when `pump` looks again by itself
 local lastReply = {} -- asker key -> when we last took up their L_SYNC
 local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
 local replyEra = 0 -- bumped when `replies` is forgotten: older timers are void
 local asked = false
 local registered = false
-local runs = {} -- council key -> their addon said it rolls for the raid (L_RUN): true, or "flex"
-local saidRun = false -- the same about ours, as this group last heard it
+-- Council key -> what their addon said about rolling for the raid (L_RUN): `{ saved }`, the
+-- bosses they may get no roll on, without it from 0.2.14 and older. Nil: it doesn't roll.
+local runs = {}
+local saidRun = nil -- the same about ours, as this group last heard it: the ids, or nil
 local runMsg = nil -- our last L_RUN, while Comms may still hold it
 local runSoon = false
+local heardLead = nil -- the raid leader's key when their name doesn't load here (`inOurGroup`)
+local heardOn = nil -- the channel of the message in hand
+local GROUP_CHANNELS = { RAID = true, PARTY = true, INSTANCE_CHAT = true }
 
 local function db()
   return RF.Profile.GetDB()
@@ -179,20 +187,24 @@ local function units()
   return list
 end
 
---- Members by character key, and whether every name has loaded.
+--- Members by character key, whether every name has loaded, and whether the group
+--- leader's is the only one that hasn't.
 local function roster()
-  local members, complete = {}, true
+  local members, nameless, leadNameless = {}, 0, false
   local raid = type(IsInRaid) == "function" and IsInRaid()
+  local function noName(name) return not name or RF.IsSecret(name) or name == UNKNOWNOBJECT end
   local function add(unit)
     local name, realm = UnitName(unit)
-    if not name or RF.IsSecret(name) or name == UNKNOWNOBJECT then
-      complete = false
+    local leader = UnitIsGroupLeader and UnitIsGroupLeader(unit) and true or false
+    -- The leader's place while we lead: that is us.
+    if noName(name) and leader and UnitIsGroupLeader("player") then name, realm = UnitName("player") end
+    if noName(name) then
+      nameless, leadNameless = nameless + 1, leader
       return
     end
     if not realm or RF.IsSecret(realm) or realm == "" then
       realm = GetNormalizedRealmName and GetNormalizedRealmName() or ""
     end
-    local leader = UnitIsGroupLeader and UnitIsGroupLeader(unit) and true or false
     local _, class = nil, nil
     if type(UnitClass) == "function" then _, class = UnitClass(unit) end
     members[RF.AddonKey(name, realm)] = {
@@ -203,7 +215,7 @@ local function roster()
     }
   end
   for _, unit in ipairs(units()) do add(unit) end
-  return members, complete
+  return members, nameless == 0, nameless == 1 and leadNameless
 end
 
 --- The sender's character key, or nil. Same-realm senders may come bare.
@@ -219,8 +231,18 @@ end
 
 local function inOurGroup(sender)
   local key = senderKey(sender)
-  if key and roster()[key] then return key end
-  return nil
+  if not key then return nil end
+  local members, _, onlyLead = roster()
+  if members[key] then return key end
+  -- Someone else on the council whom we can't find, and only the raid leader has no name
+  -- here: that is them, and their name may never load. Only for what the group alone can
+  -- send: a guild message may come from anywhere.
+  if not (onlyLead and GROUP_CHANNELS[heardOn] and Setup.IsCouncil(key)) or key == RF.GetPlayerKey() then return nil end
+  if heardLead ~= key then
+    heardLead = key
+    Loot.TellRunSoon() -- it isn't us who leads loot, then
+  end
+  return key
 end
 
 local function councilSender(sender)
@@ -230,7 +252,9 @@ end
 
 local function leadSender(sender)
   local key = councilSender(sender)
-  return key and RF.Comms.IsAuthorizedOfficerSender(sender) and key or nil
+  if not key then return nil end
+  -- Not in the roster, yet in our group: the raid leader without a name (`inOurGroup`).
+  return (RF.Comms.IsAuthorizedOfficerSender(sender) or not roster()[key]) and key or nil
 end
 
 --- True when we may open, award and ask again: on the council, with assist. Never
@@ -271,11 +295,12 @@ function Loot.LootLeader()
   if #Setup.Council() == 0 then
     return nil, Setup.Reason() or "Nobody is on the loot council"
   end
-  local members = roster()
+  local members, _, onlyLead = roster()
   local hand = handOver()
   if hand and hand.c and Setup.IsCouncil(hand.c) and members[hand.c] and members[hand.c].assist then
     return hand.c, "handed over"
   end
+  if onlyLead and heardLead and not members[heardLead] then return heardLead, "group leader" end
   local first
   for key, m in pairs(members) do
     if Setup.IsCouncil(key) then
@@ -344,12 +369,18 @@ end
 
 local pump, post
 
-local function schedulePump()
-  if outScheduled then return end
-  outScheduled = after(1, function()
-    outScheduled = false
+--- Look again in `seconds`, unless we do so sooner. Not in a pull: nothing leaves then,
+--- and its end calls `pump`.
+local function schedulePump(seconds)
+  local at = RF.Now() + seconds
+  if RF.Comms.InPull() or outDue and outDue <= at then return end
+  outDue = at
+  local set = after(seconds, function()
+    if outDue ~= at then return end -- a sooner look took its place
+    outDue = nil
     pump()
   end)
+  if not set then outDue = nil end
 end
 
 local function enqueue(key)
@@ -404,6 +435,34 @@ local function stale(entry)
       and not (handOver() and handOver().q == entry.data.q and handOver().c == entry.data.c))
 end
 
+--- What a pull held back until after we left its raid (an answer, an award) waits for
+--- that raid, or the next of ours: a party, LFR or a pug would swallow it, and sent is
+--- gone. What we do after the raid is for the group we do it in. After a relog a party
+--- can be there before we know that we left: so what was done in a raid never goes to one.
+local function waitsForRaid(entry)
+  local s = entry.data.s and db().lootSessions[entry.data.s]
+  if not s or not s.raid then return false end
+  if not inRaid() then return entry.left == true or entry.raid == true end
+  return entry.left == true and not Loot.IsGuildRaid()
+end
+
+--- The place in line of the first message that may go out in this group, or nil.
+local function nextOut()
+  for n, key in ipairs(outOrder) do
+    local entry = outbox[key]
+    if not entry or stale(entry) or not waitsForRaid(entry) then return n end
+  end
+end
+
+--- We are in no group: what still waits was for the one we left. What we do after this
+--- is for the raid we are in then.
+local function markLeft()
+  local me = RF.GetPlayerKey()
+  for _, entry in pairs(db().lootOutbox) do
+    if entry.by == me then entry.left = true end
+  end
+end
+
 --- Why the others would no longer take an award from us, or nil. A roster without
 --- ourselves (a loading screen) says nothing.
 local function lostRight()
@@ -443,7 +502,10 @@ local function takeBackUnsent()
   local waiting = {}
   for _, key in ipairs(outOrder) do
     local entry = outbox[key]
-    if entry and entry.kind == "L_AWARD" then waiting[#waiting + 1] = { key = key, entry = entry } end
+    -- Rights in this group say nothing about one that waits for our raid.
+    if entry and entry.kind == "L_AWARD" and not waitsForRaid(entry) then
+      waiting[#waiting + 1] = { key = key, entry = entry }
+    end
   end
   local flying = inflight and inflight.entry.kind == "L_AWARD" and inflight or nil
   if not (flying or waiting[1]) then return end
@@ -475,9 +537,15 @@ end
 --- it is out, as Comms forgets its queue on /reload and can drop from it.
 pump = function()
   if registered and inGroup() then takeBackUnsent() end
-  while registered and inGroup() and (inflight or outOrder[1]) do
+  while registered and inGroup() do
+    local n = not inflight and nextOut()
+    if not (inflight or n) then
+      -- Held for our raid, and this may be it: after a relog the guild loads without a word.
+      if outOrder[1] and inRaid() then schedulePump(HELD_WAIT) end
+      return
+    end
     if RF.Comms.IsLockedDown() or RF.Comms.GetQueueLength() > 0 then
-      schedulePump()
+      schedulePump(1)
       return
     end
     if inflight then
@@ -488,13 +556,13 @@ pump = function()
         was.entry.tries = was.tries
         queued[was.key] = true
         table.insert(outOrder, 1, was.key)
-        schedulePump()
+        schedulePump(1)
         return
       end
       forget(was.key, was.entry)
       settle(was.entry)
     else
-      local key = table.remove(outOrder, 1)
+      local key = table.remove(outOrder, n)
       queued[key] = nil
       local entry = outbox[key]
       if entry and stale(entry) then
@@ -513,6 +581,8 @@ pump = function()
     end
   end
 end
+
+RF.RegisterCallback("COMMS_PULL_OVER", Loot, function() pump() end)
 
 --- Keep the saved outbox bounded by dropping what has waited longest.
 local function trimSaved()
@@ -540,7 +610,7 @@ post = function(key, kind, data, prev)
   outN = outN + 1
   local entry = {
     kind = kind, data = data, prev = prev, by = me, at = RF.ServerTime(),
-    n = outbox[key] and outbox[key].n or outN,
+    n = outbox[key] and outbox[key].n or outN, raid = inRaid() or nil,
   }
   outbox[key] = entry
   if SAVED[kind] then
@@ -612,6 +682,7 @@ local function openSession(sid, m, q, by)
   local isNew = s == nil
   if isNew then
     s = Session.New(sid, m.t)
+    s.raid = inRaid() or nil
     store[sid] = s
   elseif s.x then
     return
@@ -807,7 +878,14 @@ end
 function handle.L_RUN(data, sender)
   local by = inOurGroup(sender)
   if not by or not Setup.IsCouncil(by) then return end
-  runs[by] = data.on == 1 and (data.f == 1 and "flex" or true) or nil
+  local told = type(data.x) == "table"
+  local run = (told or data.on == 1) and { saved = told and {} or nil } or nil
+  for i = 1, told and MAX_SAVED_BOSSES or 0 do
+    local boss = int(data.x[i], 1, 1000000)
+    if not boss then break end
+    run.saved[boss] = true
+  end
+  runs[by] = run
 end
 
 -- ---- Catching up: L_SYNC and L_STATE ---------------------------------------
@@ -1063,8 +1141,9 @@ end
 --- Drop what was meant for the group we left. Saved changes stay for later;
 --- L_SYNC and L_STATE would only reach strangers.
 local function forgetGroup()
+  markLeft()
   replies, lastReply, early, earlyLead = {}, {}, {}, {}
-  runs, saidRun = {}, false
+  runs, saidRun, heardLead = {}, nil, nil
   replyEra = replyEra + 1
   for key, entry in pairs(outbox) do
     if not SAVED[entry.kind] then outbox[key] = nil end
@@ -1085,6 +1164,8 @@ end
 
 function Loot.OnRosterUpdate()
   if not registered then return end
+  -- Found in the roster after all, so they weren't the leader without a name.
+  if heardLead and roster()[heardLead] then heardLead = nil end
   if inGroup() and next(runs) then
     -- Who left or went offline may come back with their addon off.
     local members, complete = roster()
@@ -1174,6 +1255,7 @@ function Loot.Open(spec)
   local sid = newSessionId(t)
   local store = db().lootSessions
   local s = Session.New(sid, t)
+  s.raid = not spec.x and inRaid() or nil
   store[sid] = s
   if spec.x then Loot.TouchTest(sid) end
   local open = { b = spec.b or 0, d = spec.d or 0, t = t, n = #items, x = spec.x and 1 or nil, e = spec.e }
@@ -1328,12 +1410,19 @@ Loot.InRaid = inRaid
 --- then pass the moment a drop shows (Evi, 12-30), without waiting for each roll.
 function Loot.TellRun(again)
   if not registered or not inRaid() then return end
-  local on = Loot.Running() and (Loot.IsGuildRaid())
-  if on == saidRun and not (on and again and not RF.Comms.IsWaiting(runMsg)) then return end
-  saidRun = on
+  -- While the game can't say what we killed this week, we may get no roll: say nothing of
+  -- rolling yet, and they wait for the word of each roll.
+  local bosses = Loot.Running() and (Loot.IsGuildRaid()) and Loot.SavedBosses and Loot.SavedBosses() or nil
+  local x = bosses and {}
+  for i, boss in ipairs(bosses or {}) do x[i] = boss.id end
+  local run = x and table.concat(x, " ") or nil
+  if run == saidRun and not (run and again and not RF.Comms.IsWaiting(runMsg)) then return end
+  saidRun = run
   -- Not through the outbox: that waits for the plan a ready check sends, and is gone when
   -- loot is switched off. Comms lets this one go first and keeps it through a fight.
-  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = on and 1 or 0, f = 1 }) -- f: in flex Mythic too
+  -- x: we roll, but maybe not on these. 0.2.14 and older know only `on` (and `f`, flex
+  -- Mythic too) and would pass those as well, so to them we don't roll while there are any.
+  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = run == "" and 1 or 0, f = 1, x = x })
   runMsg = msg
 end
 
@@ -1346,19 +1435,15 @@ function Loot.TellRunSoon()
   end)
 end
 
--- The game's own number: 0.2.13 and older don't roll on 233, whatever their L_RUN says.
-local function inFlexMythic()
-  if type(GetInstanceInfo) ~= "function" then return false end
-  local _, _, difficulty = GetInstanceInfo()
-  return not RF.IsSecret(difficulty) and difficulty == 233
-end
-
 --- Is the loot leader there, with an addon that said it rolls for the raid? Not for the
---- leader. Offline or far from the boss, they get no roll of their own.
-function Loot.LeaderRuns()
+--- leader. Offline or far from the boss, they get no roll of their own. Nor, maybe, on a
+--- boss they killed before (`boss`: whose drop it is, if we know), and 0.2.14 and older
+--- don't say which those are: then also returns true.
+function Loot.LeaderRuns(boss)
   local key = Loot.LootLeader()
-  if not registered or not key or key == RF.GetPlayerKey() or not runs[key] then return false end
-  if runs[key] ~= "flex" and inFlexMythic() then return false end
+  local run = key and runs[key]
+  if not registered or not run or key == RF.GetPlayerKey() then return false end
+  if not run.saved or next(run.saved) and not (boss and not run.saved[boss]) then return false, true end
   local m = roster()[key]
   if not m or not m.online then return false end
   -- No answer, or a hidden one, is no yes: then we wait for word of each roll.
@@ -1381,6 +1466,7 @@ end
 function Loot.SetItemState(sid, i, state)
   local s = actOn(sid, i)
   if not s or not STATES[state] or not (s.x or Loot.AmLead()) then return false end
+  if s.x then Loot.TouchTest(sid) end -- asked again by hand, so its window may open by itself
   local q = nextQ()
   Session.ApplyState(s, i, state, q, RF.GetPlayerKey())
   -- Keyed by state too: a waiting "ask again" must not be replaced by "done".
@@ -1423,16 +1509,29 @@ function Loot:OnEnable()
   if registered then return end
   registered = true
   for _, kind in ipairs(KINDS) do
-    RF.Comms.RegisterHandler(kind, Loot, function(_, data, sender)
-      if type(data) == "table" and not RF.IsSecret(data) then handle[kind](data, sender) end
+    RF.Comms.RegisterHandler(kind, Loot, function(_, data, sender, channel)
+      if type(data) ~= "table" or RF.IsSecret(data) then return end
+      heardOn = channel
+      local ok, err = pcall(handle[kind], data, sender)
+      heardOn = nil
+      if not ok then error(err, 0) end
     end)
   end
   if eventFrame then
     eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
     eventFrame:RegisterEvent("READY_CHECK")
+    eventFrame:RegisterEvent("UPDATE_INSTANCE_INFO")
+    -- The game's raid frame asks at each zone-in, so this is for a switch-on later.
+    if type(RequestRaidInfo) == "function" then pcall(RequestRaidInfo) end
   end
   Session.Prune(db().lootSessions, RF.ServerTime())
-  if not inGroup() then db().lootLead = nil end
+  if not inGroup() then
+    db().lootLead = nil
+    -- After a relog the game tells of our group only in a moment.
+    after(GROUP_WAIT, function()
+      if registered and not inGroup() then markLeft() end
+    end)
+  end
   loadOutbox()
   pump()
   Loot.MaybeSync()
@@ -1446,13 +1545,14 @@ function Loot:OnDisable()
   if not registered then return end
   if saidRun and inRaid() then RF.Comms.Send("L_RUN", { on = 0 }) end
   registered = false
-  runs, saidRun = {}, false
+  runs, saidRun = {}, nil
   for _, kind in ipairs(KINDS) do
     RF.Comms.UnregisterHandler(kind, Loot)
   end
   if eventFrame then
     eventFrame:UnregisterEvent("GROUP_ROSTER_UPDATE")
     eventFrame:UnregisterEvent("READY_CHECK")
+    eventFrame:UnregisterEvent("UPDATE_INSTANCE_INFO")
   end
   early, earlyLead, replies, lastReply, asked = {}, {}, {}, {}, false
   replyEra = replyEra + 1
@@ -1477,7 +1577,11 @@ if RF.IsWoW then
       -- Everyone says it anew: a leader who took the addon off the game's list and did a
       -- /reload never told us. A moment later, so it can't come before we forget.
       runs = {}
+      pump() -- the guild may have loaded since the last look at who is here
       return Loot.TellRunSoon()
+    elseif event == "UPDATE_INSTANCE_INFO" then
+      Loot.locksKnown = true -- which bosses we already killed
+      return Loot.TellRun()
     end
     Loot.OnRosterUpdate()
   end)

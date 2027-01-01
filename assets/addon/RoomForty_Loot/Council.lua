@@ -384,9 +384,10 @@ local function shown(frame, on)
   if on then frame:Show() else frame:Hide() end
 end
 
-local function button(parent, label, width, height, onClick, variant)
+-- `fixed`: as wide as its place, whatever it says.
+local function button(parent, label, width, height, onClick, variant, fixed)
   return RF.Widgets.CreateButton(parent,
-    { label = label, width = width, height = height, onClick = onClick, variant = variant })
+    { label = label, width = width, height = height, onClick = onClick, variant = variant, fixed = fixed })
 end
 
 local function itemTooltip(frame)
@@ -530,11 +531,11 @@ local function createTile(n)
   t.icon = t:CreateTexture(nil, "ARTWORK")
   t.icon:SetSize(38, 38)
   t.icon:SetPoint("LEFT", t, "LEFT", 7, 0)
-  t.copies = text(t, 11, "textPrimary")
+  t.copies = text(t, 12, "textPrimary")
   t.copies:SetPoint("BOTTOMRIGHT", t.icon, "BOTTOMRIGHT", 3, -3)
-  t.name = text(t, 12.5, "textPrimary", TILE_W - 62)
+  t.name = text(t, 13.5, "textPrimary", TILE_W - 62)
   t.name:SetPoint("TOPLEFT", t, "TOPLEFT", 54, -11)
-  t.status = text(t, 11.5, "textSecondary", TILE_W - 62)
+  t.status = text(t, 12.5, "textSecondary", TILE_W - 62)
   t.status:SetPoint("TOPLEFT", t.name, "BOTTOMLEFT", 0, -4)
   t:SetScript("OnClick", function(self)
     select_(self.i)
@@ -543,6 +544,16 @@ local function createTile(n)
   itemTooltip(t)
   ui.tile[n] = t
   return t
+end
+
+-- One text in the middle of the row, or two around it: what stands alone lines up with
+-- the answer and the vote.
+local function stack(row, x, upper, lower)
+  local both = (upper:GetText() or "") ~= "" and (lower:GetText() or "") ~= ""
+  upper:ClearAllPoints()
+  lower:ClearAllPoints()
+  upper:SetPoint(both and "BOTTOMLEFT" or "LEFT", row, "LEFT", x, both and 1 or 0)
+  lower:SetPoint(both and "TOPLEFT" or "LEFT", row, "LEFT", x, both and -3 or 0)
 end
 
 local function createRow(n)
@@ -555,27 +566,23 @@ local function createRow(n)
   r.mark:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
   r.mark:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
   r.line = r:CreateTexture(nil, "BORDER")
-  r.line:SetHeight(1)
+  r.line:SetHeight(RF.Theme.Pixel(r))
   r.line:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
   r.line:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 0, 0)
   local hair = RF.Theme.GetColor("divider")
   r.line:SetColorTexture(hair[1], hair[2], hair[3], hair[4])
   r.name = text(r, 13)
-  r.name:SetPoint("TOPLEFT", r, "TOPLEFT", COL.raider, -11)
-  r.spec = text(r, 11.5, "textSecondary")
+  r.spec = text(r, 12.5, "textSecondary")
   r.spec:SetPoint("LEFT", r.name, "RIGHT", 8, 0)
-  r.note = text(r, 11.5, "textSecondary", COL.answer - COL.raider - 10)
-  r.note:SetPoint("TOPLEFT", r, "TOPLEFT", COL.raider, -31)
+  r.note = text(r, 12.5, "textSecondary", COL.answer - COL.raider - 10)
   r.dot = r:CreateTexture(nil, "ARTWORK")
   r.dot:SetSize(8, 8)
   r.dot:SetPoint("LEFT", r, "LEFT", COL.answer, 0)
-  r.answer = text(r, 12.5, "textPrimary", COL.worn - COL.answer - 18)
+  r.answer = text(r, 13.5, "textPrimary", COL.worn - COL.answer - 18)
   r.answer:SetPoint("LEFT", r.dot, "RIGHT", 7, 0)
-  r.gain = text(r, 12.5, "textPrimary", COL.last - COL.worn - 8)
-  r.gain:SetPoint("TOPLEFT", r, "TOPLEFT", COL.worn, -11)
-  r.worn = text(r, 11.5, "textSecondary", COL.last - COL.worn - 8)
-  r.worn:SetPoint("TOPLEFT", r, "TOPLEFT", COL.worn, -31)
-  r.last = text(r, 12.5, "textSecondary", COL.votes - COL.last - 8)
+  r.gain = text(r, 13.5, "textPrimary", COL.last - COL.worn - 8)
+  r.worn = text(r, 12.5, "textSecondary", COL.last - COL.worn - 8)
+  r.last = text(r, 13.5, "textSecondary", COL.votes - COL.last - 8)
   r.last:SetPoint("LEFT", r, "LEFT", COL.last, 0)
   r.vote = button(r, "0", 80, 28, function()
     local s = session()
@@ -585,7 +592,7 @@ local function createRow(n)
       Loot.Vote(s.id, state.item, r.key, not on)
       schedule()
     end
-  end)
+  end, nil, true)
   r.vote:SetPoint("LEFT", r, "LEFT", COL.votes, 0)
   r:SetScript("OnClick", function(self)
     state.who = self.key
@@ -600,7 +607,7 @@ local function createFold(kind)
   local f = button(ui.list.child, "", LIST_W - 10, FOLD_H, function()
     state.unfolded[kind] = not state.unfolded[kind]
     schedule()
-  end, "ghost")
+  end, "ghost", true)
   ui.fold[kind] = f
   return f
 end
@@ -629,10 +636,10 @@ local function build()
   end
   local body = f.body
 
-  ui.progress = text(f.header, 12.5, "textSecondary", nil, "RIGHT")
+  ui.progress = text(f.header, 13.5, "textSecondary", nil, "RIGHT")
   ui.progress:SetPoint("RIGHT", f.header, "RIGHT", -48, 0)
 
-  ui.lead = text(body, 11.5, "textSecondary", 600)
+  ui.lead = text(body, 12.5, "textSecondary", 600)
   ui.lead:SetPoint("TOPLEFT", body, "TOPLEFT", 14, -8)
 
   local tiles = box(body, "bgSidebar", "borderHairline")
@@ -647,7 +654,7 @@ local function build()
   footer:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", 0, 0)
   footer:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
   ui.footer = footer
-  ui.footnote = text(footer, 11.5, "textSecondary", 520)
+  ui.footnote = text(footer, 12.5, "textSecondary", 520)
   ui.footnote:SetPoint("LEFT", footer, "LEFT", 14, 0)
   ui.trades = button(footer, "Trades", 80, 30, function()
     if Loot.Trades and Loot.Trades.Open then Loot.Trades.Open() end
@@ -669,28 +676,28 @@ local function build()
   ui.side = p
   p.name = text(side, 15, "textPrimary", SIDE - 32)
   p.name:SetPoint("TOPLEFT", side, "TOPLEFT", 16, -14)
-  p.sub = text(side, 11.5, "textSecondary", SIDE - 32)
+  p.sub = text(side, 12.5, "textSecondary", SIDE - 32)
   p.sub:SetPoint("TOPLEFT", p.name, "BOTTOMLEFT", 0, -4)
-  p.note = text(side, 12.5, "textPrimary", SIDE - 32)
+  p.note = text(side, 13.5, "textPrimary", SIDE - 32)
   p.note:SetWordWrap(true)
   p.note:SetPoint("TOPLEFT", side, "TOPLEFT", 16, -60)
   p.facts = {}
   for n, label in ipairs({ "Worn at pull", "Wishlist note", "This season", "Voted" }) do
-    local dt = text(side, 12.5, "textSecondary")
+    local dt = text(side, 13.5, "textSecondary")
     dt:SetPoint("TOPLEFT", side, "TOPLEFT", 16, -104 - (n - 1) * 36)
     dt:SetText(label)
-    local dd = text(side, 12.5, "textPrimary", SIDE - 124)
+    local dd = text(side, 13.5, "textPrimary", SIDE - 124)
     dd:SetWordWrap(true)
     dd:SetPoint("TOPLEFT", side, "TOPLEFT", 108, -104 - (n - 1) * 36)
     p.facts[n] = { dt = dt, dd = dd }
   end
-  p.message = text(side, 12.5, "textSecondary", SIDE - 32)
+  p.message = text(side, 13.5, "textSecondary", SIDE - 32)
   p.message:SetWordWrap(true)
   p.message:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 16, 60)
   p.award = button(side, "Award", SIDE - 32, 38, function()
     local s = session()
     if s and state.item then award(s, state.item, state.who) end
-  end, "accent")
+  end, "accent", true)
   p.award:SetPoint("BOTTOM", side, "BOTTOM", 0, 14)
   p.undo = button(side, "Undo", SIDE - 32, 28, function()
     local s, i, copy, key = session(), state.item, p.undo.copy, p.undo.key
@@ -705,7 +712,7 @@ local function build()
     else
       go()
     end
-  end)
+  end, nil, true)
   p.frame = side
 
   local head = CreateFrame("Frame", nil, body)
@@ -714,13 +721,13 @@ local function build()
   ui.head = head
   ui.itemName = text(head, 13.5, "textPrimary", 320)
   ui.itemName:SetPoint("TOPLEFT", head, "TOPLEFT", 16, -10)
-  ui.itemKind = text(head, 11.5, "textSecondary", 320)
+  ui.itemKind = text(head, 12.5, "textSecondary", 320)
   ui.itemKind:SetPoint("TOPLEFT", ui.itemName, "BOTTOMLEFT", 0, -4)
   ui.itemHover = CreateFrame("Button", nil, head)
   ui.itemHover:SetSize(320, 36)
   ui.itemHover:SetPoint("TOPLEFT", head, "TOPLEFT", 16, -8)
   itemTooltip(ui.itemHover)
-  ui.counts = text(head, 11.5, "textSecondary", 440, "RIGHT")
+  ui.counts = text(head, 12.5, "textSecondary", 440, "RIGHT")
   ui.counts:SetPoint("TOPRIGHT", head, "TOPRIGHT", -16, -12)
   local track = head:CreateTexture(nil, "BACKGROUND")
   track:SetSize(170, 4)
@@ -734,7 +741,7 @@ local function build()
   ui.bar:SetColorTexture(cyan[1], cyan[2], cyan[3], 1)
   local columns = {}
   for key, label in pairs({ raider = "Raider", answer = "Answer", worn = "Worn at pull", last = "Wishlist", votes = "Votes" }) do
-    columns[key] = text(head, 11.5, "textSecondary")
+    columns[key] = text(head, 12.5, "textSecondary")
     columns[key]:SetPoint("BOTTOMLEFT", head, "BOTTOMLEFT", COL[key], 6)
     columns[key]:SetText(label)
   end
@@ -744,7 +751,7 @@ local function build()
   well:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, 0)
   well:SetPoint("BOTTOMRIGHT", side, "BOTTOMLEFT", 0, 0)
   ui.list = RF.Widgets.CreateScrollContainer(well, { childWidth = LIST_W - 10, fixedChildWidth = true, wheelStep = ROW_H })
-  ui.empty = text(ui.list.child, 12.5, "textSecondary", LIST_W - 40)
+  ui.empty = text(ui.list.child, 13.5, "textSecondary", LIST_W - 40)
   ui.empty:SetPoint("TOPLEFT", ui.list.child, "TOPLEFT", 16, -14)
 end
 
@@ -878,6 +885,8 @@ local function drawRow(n, row, y, lastText)
   r.gain:SetText(row.gain and string.format("%+d", row.gain) or "")
   themed(r.gain, (row.gain or 0) >= 10 and "statusGreen" or "textPrimary")
   r.worn:SetText(row.worn or "")
+  stack(r, COL.raider, r.name, r.note)
+  stack(r, COL.worn, r.gain, r.worn)
   r.last:SetText(lastText)
   local label
   if row.votes == nil then
@@ -1209,7 +1218,8 @@ end)
 RF.RegisterCallback("MODULE_TOGGLED", Council, function() redraw() end)
 RF.RegisterCallback("PROFILE_CHANGED", Council, function() redraw() end)
 RF.RegisterCallback("SETTING_CHANGED", Council, function(_, key)
-  if key == "modules.Loot.enabled" or key == "loot.hideVotes" then redraw() end
+  -- Another font: the buttons at the bottom have new widths, and stand by them.
+  if key == "modules.Loot.enabled" or key == "loot.hideVotes" or key == "core.font" then redraw() end
 end)
 local function pullStarted()
   encounter = true
