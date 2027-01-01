@@ -208,6 +208,23 @@ return function(env)
       E.SetSimSpeed(1)
     end)
 
+    test("simulate: changing the speed reads the clock once, so no moment gets lost (#355 A4)", function()
+      setUp(3420)
+      E.SetSimSpeed(1)
+      assertTrue(E.StartSimulation(3420, 16, 0))
+      local now, moved = MRF.Now, 0
+      MRF.Now = function()
+        moved = moved + 0.25
+        return now() + moved
+      end
+      E.SetSimSpeed(10)
+      MRF.Now = now
+      local sim = E.GetRuntime().sim
+      assertEqual(sim.at, sim.real, "at 1x until now, so both clocks agree")
+      E.CancelTest()
+      E.SetSimSpeed(1)
+    end)
+
     test("simulate: numbers only at 1x, the voice up to 2x, sound files always", function()
       setUp(3420)
       _G.RoomForty_Data.plans[1].cds = {

@@ -629,7 +629,8 @@ end
 function Engine.SetSimSpeed(speed, now)
   local sim = runtime.sim
   if sim then
-    sim.at, sim.real = Engine.Clock(now), now or RF.Now()
+    local t = now or RF.Now() -- one reading: a second would be a moment later
+    sim.at, sim.real = Engine.Clock(t), t
   end
   simSpeed = tonumber(speed) or 1
 end

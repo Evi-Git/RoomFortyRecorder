@@ -603,10 +603,14 @@ end
 
 -- What the audio settings come to: what plays, how early, and both in a sentence.
 local function heard()
+  if not RF.Audio.IsAudioAllowed("Reminders") then
+    return "off in /tk", "", "You hear nothing: sound is off in /tk."
+  end
   local c, base = draft.cur, draft.fixed.base or {}
   local sound = c.sound ~= NO_SOUND and (c.sound ~= "" and c.sound or base.soundName) or nil
   local clip = sound and RF.Sounds and RF.Sounds.VoiceClip(sound)
-  local voice = c.voice and (not sound or (not clip and setting("audio.ttsOverSound", false)))
+  local spoken = c.voice and setting("audio.ttsEnabled", true)
+  local voice = spoken and (not sound or (not clip and setting("audio.ttsOverSound", false)))
   local label = sound and (RF.Sounds and RF.Sounds.Label(sound) or sound)
   local what = voice and "voice" or label or c.sound == NO_SOUND and "off" or "raid warning sound"
   local early = tonumber(RF.Trim(c.early)) or tonumber(base.ttsTimer) or 0
@@ -617,11 +621,15 @@ local function heard()
     whole = "You hear nothing when it's due."
   else
     whole = "You hear the " .. (voice and "voice" or label and "sound " .. label or what)
-      .. (sound and c.voice and not voice and " instead of the voice" or "")
+      .. (sound and spoken and not voice and " instead of the voice" or "")
       .. (early > 0 and " " .. early .. " s before it's due." or " when it's due.")
   end
-  if from >= 1 and early >= from then
-    whole = whole .. " No countdown: it would come after that."
+  if c.voice and not spoken and not sound then
+    whole = whole .. " The voice is off in /tk."
+  end
+  if from >= 1 and early >= from and setting("audio.countdownEnabled", true) then
+    whole = whole .. " No " .. (setting("audio.warnStyle", "countdown") == "sound" and "warning sound" or "countdown")
+      .. ": it would come after that."
   end
   return what, when, whole
 end
