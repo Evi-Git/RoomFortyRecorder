@@ -244,7 +244,7 @@ test('at most 40 entries, the bosses we pulled last, in a fixed order', () => {
 
 const quiet = () => {};
 const METERS = (rules) => `ROOMFORTY_METERS ${JSON.stringify({ v: 4, rules, source: 'app', bucketSeconds: 5, duration: 24, damage: [], healing: [], taken: [], mitigation: [] })}\n`;
-const setup = async ({ storage = null, runsOf, log = quiet } = {}) => {
+const setup = async ({ storage = null, runsOf, wcl = { configured: false }, log = quiet } = {}) => {
   const dir = storage ?? (await fsp.mkdtemp(path.join(os.tmpdir(), 'pd-pace-')));
   let pace = null;
   const told = [];
@@ -257,7 +257,7 @@ const setup = async ({ storage = null, runsOf, log = quiet } = {}) => {
     journal: { configured: false, talents: async () => null, spells: async () => ({ spells: {} }) },
     botToken: '',
     env: { GUILD_CLOUD_PULLDESK_LOG_DAYS: '36500' },
-    wcl: { configured: false },
+    wcl,
     runsOf,
     onPace: () => pace?.changed(),
   });
@@ -400,6 +400,32 @@ test('pickup groups and imports are never compared with, and a pull that turns o
     assert.deepEqual(Object.keys((await after.pace.bundlePart())['3540-16']), ['npc', 'best']);
   } finally {
     await after.close();
+  }
+});
+
+test('an import that makes a hidden pull ours tells the addon', async () => {
+  const now = Math.floor(Date.now() / 1000) - 7200;
+  const report = {
+    code: 'aBcD1234EfGh5678',
+    startTime: now * 1000,
+    title: 'Night',
+    fights: [{ id: 1, encounterID: 3540, name: 'Test Boss', difficulty: 4, startTime: 0, endTime: 30000, kill: false, fightPercentage: 50, friendlyPlayers: [1] }],
+    masterData: { actors: [{ id: 1, name: 'Someone' }], abilities: [] },
+  };
+  const s = await setup({
+    wcl: { configured: true, query: async () => ({ reportData: { report } }) },
+    runsOf: async (pulls) => new Map(pulls.map((p) => [p.id, 'personal'])),
+  });
+  try {
+    await s.send(now, steady(1000, 500, 30), { seconds: 30, difficultyId: 15 });
+    await s.pace.changed();
+    assert.deepEqual(await s.pace.bundlePart(), {});
+    const done = await s.call('POST', ['import'], { reports: [report.code] });
+    assert.equal(done.body.results[0].skipped, 1, JSON.stringify(done.body));
+    await until(() => s.told.length === 1, 'the addon to be told');
+    assert.equal((await s.pace.bundlePart())['3540-15'].best.at, now);
+  } finally {
+    await s.close();
   }
 });
 

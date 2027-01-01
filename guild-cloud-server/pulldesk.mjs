@@ -816,6 +816,7 @@ export const createPullDesk = (options) => {
       renumber(encounterId, difficultyId);
     });
     index.pulls.sort((a, b) => a.createdAt - b.createdAt);
+    tellPace();
     await persist();
     // Then consumables and avoidable hits for the new ones.
     queueWclExtras((pull) => (pull.wclExtras || 0) < WCL_EXTRAS_VERSION, true);
