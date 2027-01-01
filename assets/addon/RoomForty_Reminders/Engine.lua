@@ -135,6 +135,22 @@ local function compilePlan(plan, timeline, bossKey, identity, db)
   })
 end
 
+-- Plans load before the pull: make the frames their lines need then, not in the fight.
+local function prepare(lines)
+  if #lines == 0 or not RF.IsModuleEnabled("Reminders") then
+    return
+  end
+  if Reminders.Display and Reminders.Display.Prepare then
+    Reminders.Display.Prepare(#lines)
+  end
+  for i = 1, RF.Glow and getSetting("reminders.glowUnits", true) ~= false and #lines or 0 do
+    if lines[i].glowUnits and lines[i].isMine then
+      RF.Glow.Prepare()
+      return
+    end
+  end
+end
+
 --- Load a boss plan (e.g. on zone-in, boss preview, `/tk boss`, or encounter start).
 function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit)
   -- Loading a boss takes the runtime back, so a simulation ends first.
@@ -160,6 +176,7 @@ function Engine.LoadBoss(encounterId, difficultyId, identityOverride, isExplicit
   runtime.staticLines = staticLines
   runtime.assignments = assignments
   runtime.pasteInfo = Reminders.PlanMerge.GetActivePasteInfo(bossKey, plan)
+  prepare(compiled)
   -- Reminder ids can disappear with the old plan; the next tick restarts live glows.
   stopGlows()
   -- An officer's ready-check push lands after the ready check opened.

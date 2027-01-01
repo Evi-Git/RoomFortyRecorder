@@ -237,6 +237,16 @@ local function acquireItem(idx)
   return w
 end
 
+--- Make the rows for `count` reminders at once now, rather than in the first pull.
+function Display.Prepare(count)
+  if not RF.IsWoW then
+    return
+  end
+  for i = #itemPool + 1, math.min(count, tonumber(getSetting("reminders.maxVisible", 6)) or 6) do
+    acquireItem(i):Hide()
+  end
+end
+
 local function positionItem(widget, anchorFrame, groupIdx, width, height, growth, gap, extraVertical, centerH)
   local step = groupIdx - 1
   local g = gap or 6

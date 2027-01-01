@@ -144,6 +144,75 @@ test("Audit F2: no countdown numbers after an early cue", function()
   end)
 end)
 
+test("Combat N1: the first reminders and the first glow of a pull make no new frames", function()
+  fight({ plans = twoCues() }, function(g)
+    _G.CompactRaidFrame2 = { unit = "raid2", IsVisible = function() return true end }
+    g.Rem.LivePush.ApplyPastedNote("EncounterID:3429;Difficulty:Mythic;\ntime:5;tag:everyone;glowunit:Officer;text:PI;", false)
+    local before = #g.frames
+    g.start()
+    g.run(4)
+    local glowing = next(g.rt.activeGlows)
+    assertTrue(glowing ~= nil and #g.rt.activeVisible == 2)
+    assertEqual(#g.frames, before)
+    assertTrue(g.RF.Glow.IsActive(glowing))
+    _G.CompactRaidFrame2 = nil
+  end)
+end)
+
+test("Combat N1: looking raiders up for a glow makes next to no garbage", function()
+  fight({}, function(g)
+    local Glow = g.RF.Glow
+    _G.UnitName = function(u)
+      local i = tonumber(string.match(u, "^raid(%d+)$"))
+      return i and "Raider" .. i or u == "player" and "Raider1" or nil
+    end
+    _G.GetNumGroupMembers = function() return 40 end
+    local frames = {}
+    for i = 1, 40 do
+      frames[i] = { unit = "raid" .. i, IsVisible = function() return true end }
+      _G["CompactRaidFrame" .. i] = frames[i]
+    end
+    g.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(Glow.FindFrame(Glow.FindUnit("Raider40")), frames[40])
+    collectgarbage("collect")
+    collectgarbage("stop")
+    local before = collectgarbage("count")
+    for _ = 1, 100 do Glow.FindFrame(Glow.FindUnit("Raider40")) end
+    local grown = collectgarbage("count") - before
+    collectgarbage("restart")
+    assertTrue(grown < 100, string.format("%.0f KB for 100 lookups", grown))
+    for i = 1, 40 do _G["CompactRaidFrame" .. i] = nil end
+  end)
+end)
+
+test("Combat N1: the group isn't read on every change for glows that can't show", function()
+  fight({}, function(g)
+    local names, reads = _G.UnitName, 0
+    _G.UnitName = function(u)
+      if u == "raid2" then reads = reads + 1 end
+      return names(u)
+    end
+    local function update()
+      reads = 0
+      g.fire("GROUP_ROSTER_UPDATE")
+      return reads
+    end
+    local usual = update()
+    g.RF.Profile.SetOverride("reminders.glowUnits", false)
+    local without = update()
+    assertTrue(without < usual, without .. " of " .. usual)
+    -- Switched on in the middle of a raid: who is who is known before names are hidden.
+    reads = 0
+    g.RF.Profile.SetOverride("reminders.glowUnits", true)
+    assertTrue(reads > 0)
+    g.RF.SetModuleEnabled("Reminders", false)
+    assertEqual(update(), without)
+    reads = 0
+    g.RF.SetModuleEnabled("Reminders", true)
+    assertTrue(reads > 0)
+  end)
+end)
+
 test("Combat N2: no frame ticks while there is no pull, countdown, test or break", function()
   fight({ plans = twoCues() }, function(g)
     local function ticking()
