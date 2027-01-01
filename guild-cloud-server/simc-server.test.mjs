@@ -9,6 +9,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { alive, character, fakeSimc, gearOf } from './simc-test-data.mjs';
 import { freePort, stopChild, until } from './test-helpers.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -124,6 +125,55 @@ test('the roster asks the armory for talents only while the SimC path is a file'
   } finally {
     await server.stop();
     armory.stop();
+    fs.rmSync(storage, { recursive: true, force: true });
+  }
+});
+
+/** simc-fake.mjs as a program of its own, which the SimC path must be. */
+const fakeProgram = () => {
+  const fake = fakeSimc();
+  fs.writeFileSync(fake.path, `#!${process.execPath}\n${fs.readFileSync(fake.path, 'utf8')}`);
+  fs.chmodSync(fake.path, 0o755);
+  return fake;
+};
+const noScripts = process.platform === 'win32' && 'Windows starts no script as a program';
+
+test('the flush before an update stops the running sim, which waits in the queue', { timeout: 60000, skip: noScripts }, async () => {
+  const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-simc-server-'));
+  const write = (file, value) => {
+    fs.mkdirSync(path.join(storage, path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(storage, file), JSON.stringify(value));
+  };
+  const at = Date.now();
+  const raid = { id: 1320, name: 'Test Vault' };
+  write('journal/instance-1320.json', { at, instance: { ...raid, encounters: [{ id: 500, name: 'Warden' }] } });
+  write('journal/raw-500.json', { name: 'Warden', instance: raid, items: [{ item: { id: 200, name: 'Item 200' } }] });
+  write('journal/items.json', { 200: { name: 'Item 200', slot: 'NECK', itemClass: 4, subclass: 0, mainStats: [] } });
+  const sim = character(66, [gearOf('MAIN_HAND', 100, { inv: 'WEAPON' }), gearOf('NECK', 101)]);
+  write('roster/profiles.json', { v: 1, chars: { 'aaa-area52': { armory: { at, data: { gear: [], sim } } } } });
+  const fake = fakeProgram();
+  fake.mode({ hang: true });
+  const server = await startServer(storage, { GUILD_CLOUD_SIMC_PATH: fake.path });
+  let pid = null;
+  try {
+    await server.edit('roster/team', [PLAYER, char('haaaaaa1', 'Aaa')]);
+    await server.edit('loot/settings', [
+      [['seasons', 'smid2'], { label: 'Season 2', startAt: 1700000000000, raids: [raid.id] }],
+      [['simLevels', String(raid.id)], { ilvl: 700 }],
+    ]);
+    const { body: asked } = await server.call('POST', '/loot/simc', { cids: ['haaaaaa1'], content: 'raid-myth' });
+    assert.equal(asked.queued?.length, 1, JSON.stringify(asked));
+    ({ pid } = await until(() => fake.calls()[0], 'the sim to start'));
+
+    const flushed = await (await fetch(`${server.base}/internal/flush`, { method: 'POST' })).json();
+    assert.equal(flushed.ok, true, JSON.stringify(flushed));
+    assert.ok(!alive(pid), 'stopped');
+    const { body: after } = await server.call('GET', '/loot/simc');
+    assert.deepEqual([after.running, after.queue.map((j) => j.cid), after.blocked?.kind], [null, ['haaaaaa1'], 'restart']);
+  } finally {
+    await server.stop();
+    if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
+    fs.rmSync(path.dirname(fake.path), { recursive: true, force: true });
     fs.rmSync(storage, { recursive: true, force: true });
   }
 });
