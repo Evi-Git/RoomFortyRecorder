@@ -175,7 +175,15 @@ return function(env)
           local under = gid == "icons" and 14 or 0 -- the name below it
           assertTrue(item:GetTop() - item:GetHeight() - under >= bottom, name .. ": bottom")
         end
-        assertTrue(af.tag:GetTop() - af.tag:GetHeight() >= t, "the name stands above it")
+        local tagTop, tagLeft = af.tag:GetTop(), af.tag:GetLeft()
+        assertTrue(tagTop - af.tag:GetHeight() >= t or tagTop <= bottom, gid .. " " .. grow .. ": the name stands outside")
+        -- Growing another way, these boxes lie on top of each other: no corner may be free.
+        for _, other in ipairs(grow == "DOWN" and { "bars", "icons", "text", "circles" } or {}) do
+          local o = MRF.Preview.GetAnchorFrame(other).box
+          local apart = tagTop - af.tag:GetHeight() >= o:GetTop() or tagTop <= o:GetTop() - o:GetHeight()
+            or tagLeft >= o:GetLeft() + o:GetWidth() or tagLeft + af.tag:GetWidth() <= o:GetLeft()
+          assertTrue(apart, gid .. " " .. grow .. ": its name covers " .. other)
+        end
       end
       MRF.Preview.Exit()
     end
@@ -427,11 +435,11 @@ return function(env)
       Theme.StyleFontString(fs, 12, "textPrimary", context)
       return set[#set]
     end
-    assertEqual(used("window"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\PTSansNarrow.ttf")
-    assertEqual(used("hud"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\MontserratNarrow.ttf")
+    assertEqual(used("window"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\Outfit.ttf")
+    assertEqual(used("hud"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\Outfit.ttf")
     P.SetOverride("core.hudFont", "Friz Quadrata TT")
     assertEqual(used("hud"), "Fonts\\FRIZQT__.TTF")
-    assertTrue(string.find(used("window"), "PTSansNarrow", 1, true) ~= nil)
+    assertTrue(string.find(used("window"), "Outfit", 1, true) ~= nil)
     P.SetOverride("core.hudFont", nil)
     missing = true -- a /reload where a restart was needed
     assertEqual(used("hud"), "Fonts\\FRIZQT__.TTF")
@@ -445,7 +453,7 @@ return function(env)
       assertEqual(n[name], nil, name .. " twice")
       n[name] = i
     end
-    assertTrue(n["Montserrat Narrow"] == 1 and n["Friz Quadrata TT"] and n.Naowh == #list)
+    assertTrue(n.Outfit == 1 and n["Friz Quadrata TT"] and n.Naowh == #list)
     assertEqual(Theme.GetFont("Naowh"), "Interface\\Naowh.ttf")
     _G.LibStub = realStub
     -- Every one of ours is really there, with its license.
@@ -459,7 +467,7 @@ return function(env)
         handle:close()
       end
     end
-    assertEqual(ours, 16)
+    assertEqual(ours, 18)
     local handle = io.open("assets/addon/RoomForty/Media/Fonts/OFL.txt", "rb")
     local license = handle:read("*a")
     handle:close()

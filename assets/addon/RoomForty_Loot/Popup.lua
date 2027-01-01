@@ -324,13 +324,13 @@ local function createCard(parent)
   card.badge:SetSize(22, 15)
   card.badge:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", 5, -5)
   RF.Theme.ApplyBackdrop(card.badge, "bgShell", "borderHairline")
-  card.badge.text = fontString(card.badge, 11, "textPrimary", "CENTER")
+  card.badge.text = fontString(card.badge, 12, "textPrimary", "CENTER")
   card.badge.text:SetPoint("CENTER")
 
   card.name = fontString(card, 13, "textPrimary")
-  card.sub = fontString(card, 11.5, "textSecondary")
-  card.top = fontString(card, 12.5, "textPrimary", "RIGHT") -- won, asked again, or our answer
-  card.wish = fontString(card, 11.5, "textSecondary", "RIGHT")
+  card.sub = fontString(card, 12.5, "textSecondary")
+  card.top = fontString(card, 13.5, "textPrimary", "RIGHT") -- won, asked again, or our answer
+  card.wish = fontString(card, 12.5, "textSecondary", "RIGHT")
 
   card.hover = CreateFrame("Button", nil, card)
   card.hover:SetPoint("TOPLEFT", card, "TOPLEFT", CARD_PAD, -CARD_PAD)
@@ -340,7 +340,7 @@ local function createCard(parent)
   card.hover:SetScript("OnHide", hideTooltip)
 
   card.change = RF.Widgets.CreateButton(card, {
-    label = "Change", width = 68, height = 28, fontSize = 12.5,
+    label = "Change", width = 68, height = 28, fontSize = 13.5,
     onClick = function()
       local e = card.entry
       editing[e.key] = true
@@ -369,7 +369,7 @@ end
 local function noteBox(card)
   if card.noteBox then return card.noteBox end
   local box = RF.Widgets.CreateEditBox(card, {
-    width = INNER_W, height = BUTTON_H, fontSize = 12.5, placeholder = "Note for the council",
+    width = INNER_W, height = BUTTON_H, fontSize = 13.5, placeholder = "Note for the council",
     onTextChanged = function(text, userInput)
       if userInput then drafts[card.entry.key] = text end
     end,
@@ -390,7 +390,7 @@ local function answerButton(card, n)
   if b then return b end
   b = CreateFrame("Button", nil, card, "BackdropTemplate")
   RF.Theme.ApplyBackdrop(b, "bgButton", "borderHairline")
-  b.label = fontString(b, 12.5, "textPrimary", "CENTER")
+  b.label = fontString(b, 13.5, "textPrimary", "CENTER")
   b.label:SetPoint("CENTER")
   local function paint(self, lift)
     local c = self.color
@@ -446,7 +446,7 @@ local function fillCard(card, e, view)
       wish = "Not on your wishlist"
     end
   end
-  RF.Theme.StyleFontString(card.top, 12.5, color, "window")
+  RF.Theme.StyleFontString(card.top, 13.5, color, "window")
   card.top:SetText(top)
   card.wish:SetText(wish)
   card.top:ClearAllPoints()
@@ -554,7 +554,7 @@ local function build()
     savePosition(f)
   end)
 
-  f.time = fontString(f.header, 12.5, "statusAmber", "RIGHT")
+  f.time = fontString(f.header, 13.5, "statusAmber", "RIGHT")
   f.time:SetPoint("RIGHT", f.header, "RIGHT", -46, 0)
   f.bar = f.body:CreateTexture(nil, "ARTWORK")
   f.bar:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, 0)
@@ -566,7 +566,7 @@ local function build()
     left = 10, right = 2, top = BAR_H, bottom = FOOTER_H, childWidth = CARD_W, fixedChildWidth = true,
   })
 
-  local footer = fontString(f.body, 11.5, "textSecondary")
+  local footer = fontString(f.body, 12.5, "textSecondary")
   footer:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 14, 8)
   footer:SetWidth(WIDTH - 32)
   footer:SetWordWrap(true)
@@ -574,10 +574,10 @@ local function build()
 
   local otherLine = CreateFrame("Frame", nil, list.child)
   otherLine:SetSize(CARD_W, 28)
-  otherLine.text = fontString(otherLine, 12, "textSecondary")
+  otherLine.text = fontString(otherLine, 13, "textSecondary")
   otherLine.text:SetPoint("LEFT", otherLine, "LEFT", 4, 0)
   otherLine.toggle = RF.Widgets.CreateButton(otherLine, {
-    label = "Show", width = 60, height = 24, fontSize = 12,
+    label = "Show", width = 60, height = 24, fontSize = 13,
     onClick = function()
       showOthers = not showOthers
       schedule()

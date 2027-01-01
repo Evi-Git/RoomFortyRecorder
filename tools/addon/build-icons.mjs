@@ -3,7 +3,8 @@
  * [RoomFortyRecorder] Draws `assets/addon/RoomForty/Media/Icons.tga`: the line
  * icons of the `/tk` window, white in one sheet of 32 px cells (tinted in game).
  * Our own drawings, as SVG paths on a 20 x 20 grid. The logo is filled: the 4 and
- * the keyhole of `assets/brand/keyhole-40.svg`.
+ * the keyhole of `assets/brand/keyhole-40.svg`. The disc fills its cell: round
+ * handles, and the ends of a switch.
  *
  * Usage:
  *   node tools/addon/build-icons.mjs          # write the texture
@@ -48,6 +49,10 @@ const ICONS = {
     'M40 29L52 29L56 53L36 53Z',
   ],
   move: 'M10 2v16M2 10h16M10 2L7.5 4.5M10 2l2.5 2.5M10 18l-2.5-2.5M10 18l2.5-2.5M2 10l2.5-2.5M2 10l2.5 2.5M18 10l-2.5-2.5M18 10l-2.5 2.5',
+  close: 'M5 5l10 10M15 5L5 15',
+  down: 'M4.5 7.5L10 13l5.500-5.5',
+  right: 'M7.5 4.5L13 10l-5.5 5.5',
+  disc: { fill: 'M10 0.3a9.7 9.7 0 1 1 0 19.4 9.7 9.7 0 0 1 0-19.4Z' },
 };
 // The mark is about 50 x 39 on a 64 grid: as wide as the cell, in its middle.
 const MARK_SCALE = 19 / 50.15;
@@ -143,6 +148,10 @@ function painter(icon) {
   if (typeof icon === 'string') {
     const lines = flatten(icon);
     return (x, y) => clamp(STROKE / 2 - nearest(x, y, lines) * SCALE + 0.5);
+  }
+  if (!Array.isArray(icon)) {
+    const lines = flatten(icon.fill);
+    return (x, y) => clamp(nearest(x, y, lines) * SCALE * (inside(x, y, lines) ? 1 : -1) + 0.5);
   }
   const shapes = icon.map((d) => flatten(d).map((line) => line.map(markPoint)));
   return (x, y) => Math.max(...shapes.map((s) => clamp(nearest(x, y, s) * SCALE * (inside(x, y, s) ? 1 : -1) + 0.5)));
