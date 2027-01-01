@@ -31,6 +31,7 @@ elsewhere; a part the caller can't see is empty (`[]`, `{}`) or `null`.
   loot: { scope, season, items, chars, setup } | null,           // lootView
   timerOverrides: {},                      // reserved for RoomForty_Timers (PR 6)
   timerLengths: { "<encounterId>-<difficultyId>": Learned },     // planView
+  pace: { "<encounterId>-<difficultyId>": Pace },                // planView
   auraRules: { "<always|encounterId>": Rule[] } }                // planView (AuraRules.md)
 ```
 
@@ -162,6 +163,39 @@ plan. At most 2000 casts (`truncated: true` past that).
 - **Not handled yet:** hand-written notes for Lost Explorers and Ula'tek, where Northern
   Sky and the boss mods divide the fight differently. They need a table per boss.
 
+### `pace`
+
+How much health the boss had in our last kill and in our best pull, for the bar
+that compares them with this pull. Shape, with an example:
+[`pace-contract.json`](../tools/addon/pace-contract.json). Made by
+`guild-cloud-server/pace.mjs` from the line in every pull's report
+([PullDesk.md](PullDesk.md), "The boss's health line").
+
+- **`hp`**: one value every 3 s from the pull on, in tenths of a percent, at most
+  400 (20 minutes). A whole line goes on to the last 3 s of the pull, and a kill's
+  ends at about 0. A shorter one stops where it can't be compared any more: shortly
+  before the boss got a second health bar, or at a hole in the log.
+- **`seconds`** is always there, the pull's length. By it the addon tells a whole line
+  from a cut one: a kill's `hp` must reach to within 6 s of `seconds`. If it ends
+  earlier, the bar stops at that second; if not, it goes on against 0% after the kill.
+- **`at`** is the pull's start, or the server's time at its end if the raider's PC clock
+  was ahead of that.
+- **`kill`** is the newest kill. **`best`** is the wipe with the least health left,
+  then the longest one; `left` says how much. Where the boss gets a second health bar,
+  `left` and the choice go by the percent the app recorded, as on the Dashboard.
+- **Pulls that count:** the guild's own with a log of ours. No imports, pickup
+  groups or resets. Normal, Heroic and Mythic each have their own; flex Mythic (233)
+  is 16.
+- **No entry:** a fight with two or more bosses (another enemy with 30% of the boss's
+  health, at most 3 of its kind); a boss that was not hit in the first 10 s; a boss in
+  `LEFT_OUT` (`pace.mjs`), for one that is not the first boss frame in game.
+- **One odd pull changes nothing.** The longest kill says who the boss is and whether
+  there are several, or before the first kill the longest wipe. Pulls that saw it
+  differently are not compared with.
+- At most 40 entries, the bosses pulled last. No raider names.
+- The hint (`reason: "pace"`) goes out when this part changed: a kill or a better
+  pull, not every pull. An older server sends no `pace`, an older addon ignores it.
+
 ### `roster`
 
 `players: { <pid>: { name, role } }` (no Discord ids or notes),
@@ -237,13 +271,14 @@ must be added to the council by hand; ours needs no setup from anyone.
 
 On the event stream (`/api/guild/:guild/events`), `event: addonBundle`,
 `data: { reason, reasons }` with reasons from `plan`, `auras`, `roster`, `loot`,
-`permissions`. No
+`permissions`, `timers`, `pace`. No
 ids or data: the Toolkit refetches the bundle (an unchanged hash costs a 304).
 Coalesced on the server for 1 s; the Toolkit should still debounce.
 
 | Change | Who is told |
 | --- | --- |
 | Any cooldown plan or aura sound list, the roster team, Loot settings | everyone connected |
+| A new last kill or best pull (`pace`) | everyone connected |
 | A wishlist | its owner and connected lootEdit |
 | Sims or ledger rows | the same people `lootSims` / `lootLedger` go to (owners and lootEdit) |
 | A person's permissions (role, bucket or override) | that person; everyone for a guild-wide change |
@@ -551,6 +586,8 @@ Nothing is sent for it beyond `L_GIVEN`.
   charges of spell 20484; secret values only ever reach widgets. A module adds its
   display to Move on screen with `RF.Preview.RegisterGroup` (see its comment for the
   fields), not with a case in `Preview.lua`.
+- **Pace** (`qol.pace`, off by default) draws the boss's health against
+  `RoomForty_Data.pace`; the game does the sum, the addon never learns the number.
 
 ## The `/tk` window
 

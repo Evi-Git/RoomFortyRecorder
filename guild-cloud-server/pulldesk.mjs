@@ -42,7 +42,12 @@ import { addUploader, mayUploadFor, scanFullLog } from './pull-upload-access.mjs
 const WCL_EXTRAS_VERSION = 3;
 
 // Bump to recheck old pulls (with logs still kept) for new report fields.
-export const PREP_VERSION = 3;
+export const PREP_VERSION = 4;
+// Reports from this version on have the boss's finer health line (`pace`). One
+// from the version before gets only that, when the server is idle (addPace).
+const PACE_SINCE = 4;
+// The index is saved after this many of them, so a restart goes on from there.
+const PACE_SAVE_EVERY = 20;
 const KNOWN_AURAS = new Set(RAID_BUFFS.flatMap((b) => b.ids));
 
 const MAX_LOG_BYTES = 40 * 1024 * 1024; // gzipped upload
@@ -167,6 +172,8 @@ export const splitAtFirstKill = (pulls, killedBefore) => {
  * @param {string} options.botToken       Discord bot token, for channel posts
  * @param {(pulls: object[]) => Promise<Map<string, 'guild'|'personal'>|null>} [options.runsOf]
  *   whose run each pull is (attendance.mjs); without it every pull is ours
+ * @param {() => void} [options.onPace]
+ *   the pulls pace.mjs picks from may have changed
  * @param {object} options.env            process.env
  */
 // Analyze widgets (the app's WidgetSpec): only known fields, sane sizes.
@@ -441,13 +448,16 @@ export const createPullDesk = (options) => {
       }),
     );
 
-  const persist = () => {
-    indexVersion += 1;
+  const save = () => {
     const snapshot = JSON.stringify(index);
     saveQueue = saveQueue
       .then(() => writeJsonSafe(indexFile, snapshot, { backup: true }))
       .catch((error) => console.error('[pulldesk] Failed to save index', error));
     return saveQueue;
+  };
+  const persist = () => {
+    indexVersion += 1;
+    return save();
   };
 
   const bossSettings = (encounterId) => {
@@ -528,6 +538,15 @@ export const createPullDesk = (options) => {
   };
   const countedPulls = () => settledPulls().filter((pull) => !isPersonal(pull));
 
+  // A pull's health line is new, or whose run it is changed (pace.mjs).
+  const tellPace = () => {
+    try {
+      options.onPace?.();
+    } catch (error) {
+      console.warn('[pulldesk] onPace hook failed', error?.message || error);
+    }
+  };
+
   // Pull numbers in time order for one boss and difficulty, per night and
   // overall. Needed after an import fills in earlier pulls.
   const renumber = (encounterId, difficultyId) => {
@@ -577,6 +596,7 @@ export const createPullDesk = (options) => {
         }
         if (!touched.size) return;
         for (const pull of touched.values()) renumber(pull.encounterId, pull.difficultyId);
+        tellPace();
         await persist();
       })
       .catch((error) => console.warn('[pulldesk] Could not tell guild runs from personal ones', error?.message || error));
@@ -796,6 +816,7 @@ export const createPullDesk = (options) => {
       renumber(encounterId, difficultyId);
     });
     index.pulls.sort((a, b) => a.createdAt - b.createdAt);
+    tellPace();
     await persist();
     // Then consumables and avoidable hits for the new ones.
     queueWclExtras((pull) => (pull.wclExtras || 0) < WCL_EXTRAS_VERSION, true);
@@ -1010,6 +1031,7 @@ export const createPullDesk = (options) => {
       delete report.meters;
     }
     report.hasMeters = Boolean(pull.appMeters);
+    await patching.get(pull.id);
     await writeFileAtomic(reportFile(pull.id), JSON.stringify(report));
 
     // Set below, so only a pull whose log was read before has it.
@@ -1019,7 +1041,6 @@ export const createPullDesk = (options) => {
     Object.assign(pull, {
       status: 'ready',
       error: null,
-      prepVersion: PREP_VERSION,
       result: report.result,
       duration: report.duration,
       bossPercent: report.bossPercent,
@@ -1037,7 +1058,76 @@ export const createPullDesk = (options) => {
       console.warn('[pulldesk] onReport hook failed', error?.message || error);
     }
     if (pull.run !== 'guild') await refreshRuns(pull, firstRead);
+    // Only now: a pickup group's pull is never ours for a moment.
+    setPace(pull, report.pace, PREP_VERSION);
+    tellPace();
     return report;
+  };
+
+  // ---- The boss's finer health line (pace.mjs) -----------------------------------
+
+  /** The pull's own note of its report's line: all but the line itself. */
+  const setPace = (pull, { hp, step, ...rest }, version) => {
+    void hp;
+    void step;
+    pull.pace = rest;
+    pull.prepVersion = version;
+  };
+  // Not readable since the start (a damaged log, a locked file): next start again.
+  const paceFailed = new Set();
+  const lacksPace = (pull) =>
+    pull.status === 'ready' && pull.hasLog && pull.source !== 'wcl' && pull.prepVersion === PACE_SINCE - 1 && !paceFailed.has(pull.id);
+
+  const patching = new Map(); // pull id -> addPace writing its report
+  let readingPace = false; // a moment's work: no reason for our own sims to stop (busy)
+  let paceUnsaved = 0;
+  /**
+   * Reads the line out of one older pull's log into its report; the rest of the
+   * report stays as it is. Takes no lock, so an upload never has to wait or is
+   * turned away: an analysis of the same pull writes its report after this.
+   */
+  const addPace = async (id) => {
+    const pull = index.pulls.find((p) => p.id === id);
+    if (!pull || !lacksPace(pull)) return;
+    try {
+      readingPace = true;
+      const { pace } = await analysisPool
+        .run('pace', () => fsp.readFile(logFile(id)))
+        .finally(() => {
+          readingPace = false;
+        });
+      // That analysis brings the line of the newest log.
+      if (!lacksPace(pull) || analysing.has(id) || pullLocks.has(id)) return;
+      const write = (async () => {
+        const report = JSON.parse(await fsp.readFile(reportFile(id), 'utf8'));
+        await writeFileAtomic(reportFile(id), JSON.stringify({ ...report, pace }));
+      })();
+      patching.set(id, write.catch(() => {}));
+      try {
+        await write;
+      } finally {
+        patching.delete(id);
+      }
+      setPace(pull, pace, PACE_SINCE);
+      paceUnsaved += 1;
+    } catch (error) {
+      paceFailed.add(id);
+      console.warn(`[pulldesk] No health line for ${id}: ${error?.message || error}`);
+    }
+    if (paceUnsaved && (paceUnsaved >= PACE_SAVE_EVERY || !index.pulls.some(lacksPace))) {
+      paceUnsaved = 0;
+      // Nothing the summaries show has changed, so they stay cached.
+      await save();
+    }
+  };
+  /** A report's line, or null when it has none. */
+  const paceLine = async (id) => {
+    try {
+      const hp = JSON.parse(await fsp.readFile(reportFile(id), 'utf8'))?.pace?.hp;
+      return typeof hp === 'string' && hp ? hp : null;
+    } catch {
+      return null;
+    }
   };
 
   const runLockedAnalysis = async (pull, gz = null, priority = 'background') => {
@@ -1293,7 +1383,8 @@ export const createPullDesk = (options) => {
 
   const recheckForPrep = () => {
     const pulls = index.pulls.filter(
-      (pull) => pull.status === 'ready' && pull.hasLog && pull.source !== 'wcl' && (pull.prepVersion || 0) < PREP_VERSION,
+      (pull) =>
+        pull.status === 'ready' && pull.hasLog && pull.source !== 'wcl' && (pull.prepVersion || 0) < PREP_VERSION && !lacksPace(pull),
     );
     if (!pulls.length) return 0;
     enqueueBackground('recheck-prep', async () => {
@@ -2561,6 +2652,21 @@ export const createPullDesk = (options) => {
   // boss is given; imported ones never; flex Mythic counts as Mythic), their
   // full logs, and the worker that turns a full log into a timeline.
   const mythicOf = (difficultyId) => (difficultyId === 233 ? 16 : difficultyId);
+  const pullView = (p) => ({
+    id: p.id,
+    encounterId: p.encounterId,
+    encounterName: p.encounterName || '',
+    difficultyId: mythicOf(p.difficultyId),
+    startedAt: p.startedAt || p.createdAt,
+    createdAt: p.createdAt,
+    night: p.night,
+    result: p.result,
+    duration: p.duration,
+    bossPercent: p.bossPercent ?? null,
+    pace: p.pace ?? null,
+    hasFull: Boolean(p.hasFull),
+    reset: isReset(p),
+  });
   const pullsFor = (encounterId = null, difficultyId = null) =>
     countedPulls()
       .filter(
@@ -2569,19 +2675,9 @@ export const createPullDesk = (options) => {
           (encounterId === null || p.encounterId === encounterId) &&
           (difficultyId === null || mythicOf(p.difficultyId) === mythicOf(difficultyId)),
       )
-      .map((p) => ({
-        id: p.id,
-        encounterId: p.encounterId,
-        encounterName: p.encounterName || '',
-        difficultyId: mythicOf(p.difficultyId),
-        startedAt: p.startedAt || p.createdAt,
-        createdAt: p.createdAt,
-        night: p.night,
-        result: p.result,
-        duration: p.duration,
-        hasFull: Boolean(p.hasFull),
-        reset: isReset(p),
-      }));
+      .map(pullView);
+  /** Older pulls whose report lacks the health line, while their log is here. */
+  const withoutPace = () => index.pulls.filter(lacksPace).map(pullView);
   // Every ready pull (including Warcraft Logs imports and personal runs), for
   // attendance.mjs, which tells those apart itself.
   const allPulls = () =>
@@ -2649,7 +2745,7 @@ export const createPullDesk = (options) => {
   // Why our own sims should wait (simc-queue.mjs), or null.
   const busy = () => {
     const pool = analysisPool.stats();
-    if (pool.running || pool.queued || analysing.size) return 'A pull is being analyzed';
+    if ((pool.running && !readingPace) || pool.queued || analysing.size) return 'A pull is being analyzed';
     if (receiving.size) return 'A pull log is being uploaded';
     const now = Date.now();
     if (index.pulls.some((p) => p.status === 'claimed' && now - p.createdAt < STALE_CLAIM_MS)) return 'Waiting for a pull log';
@@ -2673,6 +2769,9 @@ export const createPullDesk = (options) => {
     housekeep,
     analyze: runAnalysis,
     pullsFor,
+    withoutPace,
+    addPace,
+    paceLine,
     allPulls,
     rosterOf,
     prepOf,
