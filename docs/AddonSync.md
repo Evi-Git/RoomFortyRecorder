@@ -603,12 +603,21 @@ Nothing is sent for it beyond `L_GIVEN`.
 
 ## Fonts and windows
 
-- `core.hudFont` ("On screen", default Montserrat Narrow) is for what shows in a
-  fight, `core.font` ("In windows", default PT Sans Narrow) for our windows. A font
+- `core.hudFont` ("On screen") is for what shows in a
+  fight, `core.font` ("In windows") for our windows; both are Outfit by default. A font
   picked before there were two stays on both.
-- Sixteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
+- Eighteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
   what was changed). `Theme.ListFonts` offers ours, the game's, then SharedMedia's; a
   file the game can't find falls back to Friz Quadrata. Never add a commercial font.
+  Outfit has no Cyrillic: such text needs another font, e.g. PT Sans Narrow.
+- `Theme.StyleFontString` remembers every text of our windows, so another font reaches
+  all of them at once (`Theme.CheckWindowFont`). Don't call `SetFont` on one yourself.
+- A raider's font can be much wider than ours. `Widgets.CreateButton` takes `width` as the
+  least and grows with its words: hang the next control on its `RIGHT`, not on a number.
+  `fixed = true` is for a button that fills its place (a list row, a column).
+- What lies under a window or an open list must not show through: `bgShell`, `bgSidebar`
+  and the header colors are solid. Lines are one `Theme.Pixel` thick, or they look uneven
+  at most UI scales.
 - Settings, the timeline and the paste window can be dragged off
   the screen. Opening them again, or a `/reload`, brings them home; `/tk` on moved
   settings brings them back before it closes them. The loot windows remember their

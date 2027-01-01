@@ -1,6 +1,6 @@
 Fonts shipped with the addon. Each is licensed under the SIL Open Font License 1.1, below.
-All but PT Sans Narrow (unchanged) were cut down to Latin and Cyrillic, set to one weight
-and, for Montserrat Narrow, made 16% narrower.
+All but PT Sans Narrow (unchanged) were cut down to Latin and, where the font has it,
+Cyrillic, set to one weight and, for Montserrat Narrow, made 16% narrower.
 
 Montserrat Narrow (MontserratNarrow.ttf)
   Copyright 2024 The Montserrat.Git Project Authors (https://github.com/JulietaUla/Montserrat.git)
@@ -50,6 +50,12 @@ League Spartan (LeagueSpartan.ttf)
 
 Poppins (Poppins.ttf)
   Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
+
+Urbanist (Urbanist.ttf)
+  Copyright 2021 The Urbanist Project Authors (https://github.com/coreyhu/Urbanist)
+
+Outfit (Outfit.ttf)
+  Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

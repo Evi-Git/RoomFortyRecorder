@@ -16,8 +16,8 @@ RF.Profile = Profile
 -- Built-in baseline defaults (overridden by Data.lua guildDefaults when present).
 Profile.DEFAULTS = {
   ["core.theme"] = "glass", -- Single skin: Atmospheric Glass (kept in DEFAULTS for legacy compatibility)
-  ["core.font"] = "PT Sans Narrow",
-  ["core.hudFont"] = "Montserrat Narrow",
+  ["core.font"] = "Outfit",
+  ["core.hudFont"] = "Outfit",
   ["core.fontOutline"] = "OUTLINE",
   ["core.fontShadow"] = true,
   ["core.barTexture"] = "Flat",
@@ -315,7 +315,7 @@ Profile.PAGES = {
       } },
     } },
 
-  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen, and the guild's debuff sounds. Off by default: BigWigs or NSRT can show the same debuffs.",
+  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs, defensives and the guild's debuff sounds. While this is off, BigWigs or NSRT can do it.",
     master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, defensives on you, and the guild's sounds." },
     groups = {
       { "Where and how", {
@@ -660,6 +660,10 @@ local function migrateProfileLegacyFields(p)
   -- 0.2.10 called this default by its old name: the same sound, not a new guild choice.
   if p.guildSnapshot["audio.countdownEnd"] == "Toolkit: Target (low)" then
     p.guildSnapshot["audio.countdownEnd"] = Profile.DEFAULTS["audio.countdownEnd"]
+  end
+  -- Our new default fonts are not the guild's choice: someone with their own font hears nothing.
+  for key, old in pairs({ ["core.font"] = "PT Sans Narrow", ["core.hudFont"] = "Montserrat Narrow" }) do
+    if p.guildSnapshot[key] == old then p.guildSnapshot[key] = Profile.DEFAULTS[key] end
   end
 
   -- Loot is on for everyone since 0.2.12: having it on is no longer a choice of your own.
@@ -1124,12 +1128,13 @@ end
 function Profile.QuerySchema(opts)
   opts = opts or {}
   local query = string.lower(RF.Trim(opts.search or ""))
-  local everywhere = query ~= "" or opts.overridesOnly == true
+  local everywhere = query ~= "" or opts.overridesOnly == true or opts.updatedOnly == true
   local out = {}
   for i = 1, #Profile.SCHEMA do
     local item = Profile.SCHEMA[i]
     if (everywhere or not opts.page or item.page == opts.page)
       and (not opts.overridesOnly or Profile.GetProvenance(item.key) ~= "guild")
+      and (not opts.updatedOnly or Profile.GetProvenance(item.key) == "updated")
       and (query == "" or string.find(item.find, query, 1, true)) then
       out[#out + 1] = item
     end
