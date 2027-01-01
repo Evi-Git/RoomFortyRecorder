@@ -35,6 +35,9 @@ const world = ({ env = GAME_DATA_ENV } = {}) => {
 test("the raid's sets give every class its five pieces, asked for once", async () => {
   const w = world();
   w.api.season(2055);
+  // Blizzard lists a set's items like this inside an item's answer: either way is read.
+  const priest = w.api.answers.get('/data/wow/item-set/2063');
+  priest.items = priest.items.map((item) => ({ item }));
   const tiers = w.make();
   const got = await tiers.of(ABYSS);
   assert.equal(got.name, 'The Venomous Abyss');
@@ -126,6 +129,15 @@ test('a set that is not one class with one piece per slot is not guessed at', as
   w.api.answers.delete('/data/wow/item-set/2067');
   const { sets } = await w.make().of(ABYSS);
   assert.equal(missingPieces(sets), 'Druid (head), Monk, Warrior');
+
+  // A second whole set for a class that has one.
+  const twice = world();
+  twice.api.season(3000);
+  twice.api.season(2055);
+  twice.api.set(2067, Object.values(five(3000, 'PALADIN')));
+  const second = (await twice.make().of(ABYSS)).sets;
+  assert.deepEqual(second.PALADIN, five(2055, 'PALADIN'));
+  assert.equal(missingPieces(second), 'Warrior');
 });
 
 test('Blizzard failing half way stops the look-up; an hour later it goes on where it was', async () => {
@@ -192,7 +204,7 @@ test('an older raid, no raid and no keys ask nothing', async () => {
   assert.equal(w.api.calls.length + noKeys.api.calls.length, 0);
 });
 
-test('a sim waits only so long, or until it is stopped; the look-up goes on', async () => {
+test('a sim waits only so long, or until it is stopped; the look-up goes on', { timeout: 20000 }, async () => {
   const w = world();
   w.api.season(2055);
   let release;
