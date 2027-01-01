@@ -458,6 +458,36 @@ test("Jobs: from one chosen place straight into another is a new visit", functio
   end)
 end)
 
+test("Jobs: a queue straight from one battleground into another is a new visit (#370 A2)", function()
+  for _, kind in ipairs({ { "bg", "pvp" }, { "arena", "arena" } }) do
+    game({}, function(g)
+      choose(g, kind[1])
+      g.map = 726
+      g.go(kind[2])
+      assertTrue(g.log)
+      g.log = false -- /combatlog, in the first match
+      g.fire("ZONE_CHANGED_NEW_AREA")
+      assertFalse(g.log, "off stays off in the same one")
+      g.map = 2106
+      g.go(kind[2])
+      assertTrue(g.log, kind[1])
+    end)
+  end
+end)
+
+test("Jobs: with the log switched off, a slow difficulty sets no timer (#370 A3)", function()
+  game({}, function(g)
+    g.RF.Profile.SetOverride("qol.autoCombatLog", false)
+    g.run(10)
+    local timers = #g.timers
+    g.go("raid", 0)
+    assertEqual(#g.timers, timers)
+    g.RF.Profile.SetOverride("qol.autoCombatLog", true)
+    g.go("raid", 0)
+    assertTrue(#g.timers > timers)
+  end)
+end)
+
 test("Jobs: a choice taken away inside ends the log, no choice records nothing", function()
   game({}, function(g)
     g.go("raid", 15)
