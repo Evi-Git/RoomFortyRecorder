@@ -38,7 +38,7 @@ local function raid()
     return send(prefix, wire)
   end
   local heard = {}
-  for _, kind in ipairs({ "PLAN_PUSH", "L_OPEN", "L_ROLL", "QOL_DROP", "L_STATE" }) do
+  for _, kind in ipairs({ "PLAN_PUSH", "PLAN_MORE", "L_OPEN", "L_ROLL", "QOL_DROP", "L_STATE" }) do
     raider.RF.Comms.RegisterHandler(kind, "test", function(_, data)
       heard[#heard + 1] = { kind = kind, at = w.clock, data = data }
     end)
@@ -60,7 +60,7 @@ local function raid()
   local function plansHeard()
     local ids = {}
     for _, h in ipairs(heard) do
-      if h.kind == "PLAN_PUSH" then ids[#ids + 1] = h.data.encounterId end
+      if h.kind == "PLAN_PUSH" or h.kind == "PLAN_MORE" then ids[#ids + 1] = h.data.encounterId end
     end
     return table.concat(ids, " ")
   end
@@ -99,6 +99,21 @@ test("A6-F7: eight plans in the queue hold up neither loot nor a drop notice", f
   assertEqual(lead.RF.Comms.GetQueueLength(), 0)
 end)
 
+test("plans still to send leave loot the messages the game takes at once", function()
+  local _, lead, Rem, run, plansHeard = raid()
+  local Comms = lead.RF.Comms
+  Rem.LivePush.OnReadyCheck()
+  run(30)
+  Comms.SetInEncounter(true)
+  run(60)
+  Comms.SetInEncounter(false)
+  run(5) -- the plans go on
+  for i = 1, 8 do Comms.Send("L_STATE", { n = i }) end
+  assertEqual(Comms.GetQueueLength(), 0, "all eight are out")
+  run(300)
+  assertEqual(plansHeard(), EIGHT)
+end)
+
 test("A6-F7: a plan held up past the receivers' memory starts over", function()
   local _, lead, Rem, run, plansHeard = raid()
   Rem.LivePush.OnReadyCheck()
@@ -115,7 +130,7 @@ test("A6-F7: a full queue never drops or is filled by a waiting plan", function(
   local sent = false
   local packets = Comms.Send("PLAN_PUSH", { blob = string.rep("x", 6000) }, nil, nil, function() sent = true end, true)
   assertTrue(packets > 20)
-  for i = 1, Comms.MAX_OUTBOUND_QUEUE + 5 do Comms.Send("L_STATE", { n = i }) end
+  for i = 1, Comms.MAX_OUTBOUND_QUEUE + 20 do Comms.Send("L_STATE", { n = i }) end -- some go out at once
   assertEqual(Comms.GetQueueLength(), Comms.MAX_OUTBOUND_QUEUE)
   run(200)
   assertTrue(sent, "every packet of the plan went out")
