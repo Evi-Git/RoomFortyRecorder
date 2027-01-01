@@ -170,7 +170,7 @@ test("aura pictures: the traits become the game's filters, and the spell never d
       assertEqual(f.includeSpellIDs, nil)
       assertEqual(f.isFromPlayerOrPlayerPet, false, "not what raiders do to each other")
       return table.concat({ tostring(f.maxDuration), tostring(f.includeDispelTypes and next(f.includeDispelTypes)),
-        tostring(f.isBossAura) }, " ")
+        tostring(f.isBossOrRoleAura) }, " ")
     end
     assertEqual(look("icon1"), "6.5 nil nil")
     assertEqual(look("bar2"), "nil Poison nil")
@@ -196,7 +196,7 @@ test("aura pictures: the shared fixture's rules draw as it says", function()
     G.pull(3009)
     assertEqual(showing(on(G, "player")) .. " " .. showing(on(G, "raid2")), "text2 bar3")
     local bar = on(G, "raid2").slots.bar3.candidates
-    assertTrue(bar.maxDuration == 8 and bar.isBossAura == true and bar.includeDispelTypes == nil)
+    assertTrue(bar.maxDuration == 8 and bar.isBossOrRoleAura == true and bar.includeDispelTypes == nil)
     assertEqual(on(G, "raid3", true), nil, "the glow is for healers")
     G.over()
     G.pull(3010)
@@ -378,7 +378,7 @@ test("aura pictures: hidden by me, at once in a fight, and it stays when the off
     G.over()
     G.pull(3009)
     assertEqual(showing(me), "icon1")
-    assertEqual(me.slots.icon1.candidates.isBossAura, true, "what the officers changed it to")
+    assertEqual(me.slots.icon1.candidates.isBossOrRoleAura, true, "what the officers changed it to")
     assertEqual(#G.chat, 0)
   end)
 end)

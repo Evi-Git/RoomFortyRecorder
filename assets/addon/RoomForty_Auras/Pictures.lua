@@ -59,7 +59,7 @@ local function candidatesFor(look)
   local _, candidates = Display.Filter("all")
   candidates.maxDuration = look.maxDur
   candidates.includeDispelTypes = look.dispel and { [look.dispel] = true } or nil
-  candidates.isBossAura = look.boss
+  candidates.isBossOrRoleAura = look.boss -- as "Boss debuffs only" on the Auras page
   return candidates
 end
 
