@@ -35,6 +35,15 @@ local function healer(n, fn)
       G.secret = false
       G.fire("PLAYER_REGEN_ENABLED")
     end
+    function G.settle() -- run every timer, and say how many rounds that took
+      local rounds = 0
+      while #G.clock > 0 do
+        rounds = rounds + 1
+        assertTrue(rounds < 10, "looks for ever")
+        G.tick()
+      end
+      return rounds
+    end
     fn(G, env)
   end)
 end
@@ -346,7 +355,7 @@ test("aura healers: a glow follows raid frames that are sorted, hidden or made i
   healer(4, function(G)
     G.clock = {}
     G.both()
-    G.clock = {}
+    G.settle()
     local two, three = seat(G, "raid2"), seat(G, "raid3")
     G.fight()
     G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
@@ -376,17 +385,64 @@ test("aura healers: a glow follows raid frames that are sorted, hidden or made i
     -- Never found: three looks, then only at the next event.
     G.frameState[4].hidden = true
     G.fire("GROUP_ROSTER_UPDATE")
-    local looks = 0
-    while #G.clock > 0 do
-      looks = looks + 1
-      assertTrue(looks < 10)
-      G.tick()
-    end
-    assertEqual(looks, 4)
+    assertEqual(G.settle(), 4)
     G.frameState[4].hidden = nil
     G.peace()
     assertEqual(glowsOn(four), G.frames[4], "the end of the fight is such an event")
     assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: one more look, two seconds later, catches raid frames that are late", function()
+  healer(6, function(G)
+    G.clock = {}
+    G.both()
+    G.settle()
+    local state = G.frameState
+    local function swap() state[4].unit, state[5].unit = state[5].unit, state[4].unit end
+    local function right(when)
+      for _, unit in ipairs({ "raid4", "raid5" }) do
+        assertEqual(glowsOn(seat(G, unit)), G.frames[state[4].unit == unit and 4 or 5], when .. ", " .. unit)
+      end
+    end
+    for _, when in ipairs({ "out of a fight", "in a fight" }) do
+      if when == "in a fight" then G.fight() end
+      G.fire("GROUP_ROSTER_UPDATE")
+      G.tick() -- our look on the next frame
+      swap() -- and the raid-frame addon after it
+      assertEqual(#G.clock, 1, when)
+      assertEqual(G.clock[1][1], 2, when)
+      G.settle()
+      right(when)
+    end
+
+    -- At the end of a fight: one that waited with sorting, and one with a newcomer's frame.
+    G.addFrames(7)
+    state[7].hidden = true
+    G.roster[7] = { "Newman", "DAMAGER", class = "MAGE", group = 2 }
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.settle()
+    G.peace()
+    swap()
+    state[7].hidden = nil
+    G.settle()
+    right("after a fight")
+    assertEqual(glowsOn(seat(G, "raid7")), G.frames[7])
+
+    -- A change while a look is still to come gets one of its own, two seconds after it.
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick()
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick()
+    swap()
+    assertEqual(#G.clock, 1)
+    G.settle()
+    right("after two changes")
+
+    G.set("auras.glow", false)
+    G.settle()
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(G.settle(), 1, "the list alone needs no second look")
   end)
 end)
 

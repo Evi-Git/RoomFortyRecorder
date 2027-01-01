@@ -33,6 +33,7 @@ local perColumn, lastRow = 1, 0
 local wanted, glowOn, listOn = false, false, false
 local previewing, pending, soon = false, false, false
 local tries, waiting, respec = 0, false, false
+local owed = false -- one more look: some raid-frame addons sort a moment after the event
 
 -- A game call's answers, or nil when it fails or they are hidden.
 local function ask(fn, ...)
@@ -484,9 +485,9 @@ end
 local function update()
   local ok, again = pcall(apply)
   if not ok then return Display.Report(BOTH, again) end
-  local after = again and not waiting and LOOK_AGAIN[tries + 1]
+  local after = (again or owed and glowOn) and not waiting and LOOK_AGAIN[tries + 1]
   if not after then return end
-  tries, waiting = tries + 1, true
+  tries, waiting, owed = tries + 1, true, false
   C_Timer.After(after, function()
     waiting = false
     update()
@@ -498,7 +499,7 @@ end
 --- Auras is off or not where it should show. Safe at any time, also in a fight.
 function Healers.Update(active)
   wanted = active == true and (RF.Profile.Get("auras.glow") == true or RF.Profile.Get("auras.overview") == true)
-  tries = 0
+  tries, owed = 0, true
   update()
 end
 
@@ -506,7 +507,7 @@ end
 --- events.
 function Healers.Later(newSpec)
   respec = respec or newSpec == true -- what I can dispel is another set now
-  tries = 0
+  tries, owed = 0, true
   if soon or not wanted then return end
   soon = true
   C_Timer.After(0, function()
@@ -526,7 +527,9 @@ function Healers.IsPending()
 end
 
 function Healers.Retry()
-  if pending and not isLocked() then update() end
+  if not pending or isLocked() then return end
+  tries, owed = 0, true
+  update()
 end
 
 -- Move on screen: the glow on my own raid frame, when I have one.
