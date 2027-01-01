@@ -137,3 +137,365 @@ test('a real log: the boss of two health bars, read both ways', () => {
   assert.deepEqual([pace.bosses, pace.npc, pace.left, pace.healed], [1, 240387, 818, true]);
   assert.equal(pace.hp.slice(0, 31), '1000,980,939,892,843,795,753,71');
 });
+
+// ---- The picks -----------------------------------------------------------------------
+
+const DAY = 86400;
+let made = 0;
+/** One pull as the pull desk's pullsFor() gives it. */
+const pull = (more = {}) => {
+  made += 1;
+  return {
+    id: `p${made}`,
+    encounterId: 3540,
+    difficultyId: 16,
+    startedAt: (1798600000 + made * 600) * 1000,
+    result: 'wipe',
+    duration: 300,
+    bossPercent: null,
+    reset: false,
+    ...more,
+    pace: more.pace === undefined ? { bosses: 1, npc: BOSS, left: 500 } : more.pace,
+  };
+};
+const left = (n, more = {}) => ({ pace: { bosses: 1, npc: BOSS, left: n, ...more } });
+const kill = (more = {}) => pull({ result: 'kill', ...left(0), ...more });
+const ids = (pulls) => pickPulls(pulls).map((p) => [p.key, p.kill?.id ?? null, p.best?.id ?? null]);
+
+test('the last kill is the newest; the best pull has the least left, then the longest', () => {
+  const old = kill();
+  const a = pull(left(124, {}));
+  const b = pull({ ...left(124), duration: 320 });
+  const c = pull({ ...left(125), duration: 900 });
+  const last = kill();
+  assert.deepEqual(ids([c, last, a, old, b]), [['3540-16', last.id, b.id]]);
+  assert.equal(pickPulls([a, b, c])[0].left, 124);
+  assert.deepEqual(ids([a, b, c]), [['3540-16', null, b.id]], 'before the first kill');
+  // The same on every server and after every restart.
+  const twin = pull({ ...left(124), duration: 320 });
+  assert.deepEqual(ids([twin, b]), ids([b, twin]));
+});
+
+test('each difficulty has its own; resets, other difficulties and pulls without a line are out', () => {
+  const heroic = kill({ difficultyId: 15 });
+  const reset = pull({ ...left(1), reset: true });
+  const lfr = kill({ difficultyId: 17 });
+  const bare = kill({ pace: null });
+  const mythic = pull();
+  assert.deepEqual(ids([heroic, reset, lfr, bare, mythic]), [['3540-15', heroic.id, null], ['3540-16', null, mythic.id]]);
+});
+
+test('a fight with two bosses has no entry, whatever a short wipe saw', () => {
+  const two = { pace: { bosses: 2 } };
+  assert.deepEqual(ids([pull(), kill(two), pull()]), []);
+  assert.deepEqual(ids([pull(left(700)), pull(two), pull(left(600))]), [], 'before the first kill too');
+  // The last kill saw the whole fight: one wipe with a second big enemy changes nothing.
+  const one = kill();
+  const wipe = pull();
+  assert.deepEqual(ids([pull(two), one, wipe]), [['3540-16', one.id, wipe.id]]);
+  // No kill has a line: a wipe from before the boss came doesn't stand in.
+  assert.deepEqual(ids([pull(), kill({ pace: { bosses: 0 } })]), []);
+  // Another enemy's line is not compared with.
+  assert.deepEqual(ids([one, pull({ pace: { bosses: 1, npc: 240009, left: 10 } })]), [['3540-16', one.id, null]]);
+});
+
+test('with two health bars the app says how far a pull got', () => {
+  const first = pull({ ...left(300), bossPercent: 65 });
+  const second = pull({ ...left(800, { healed: true }), bossPercent: 40 });
+  assert.deepEqual(ids([first, second]), [['3540-16', null, second.id]]);
+  assert.equal(pickPulls([first, second])[0].left, 400);
+  // With one, the line itself does: the app may have followed an add.
+  const real = pull({ ...left(200), bossPercent: 20 });
+  assert.deepEqual(ids([pull({ ...left(600), bossPercent: 1 }), real]), [['3540-16', null, real.id]]);
+});
+
+test('at most 40 entries, the bosses we pulled last, in a fixed order', () => {
+  const many = Array.from({ length: MAX_BUNDLE_KEYS + 5 }, (_, i) => kill({ encounterId: 4000 - i }));
+  const keys = pickPulls(many).map((p) => p.key);
+  assert.equal(keys.length, MAX_BUNDLE_KEYS);
+  assert.ok(!keys.includes('4000-16') && keys.includes(`${4000 - MAX_BUNDLE_KEYS - 4}-16`));
+  assert.deepEqual(keys, [...keys].sort());
+});
+
+// ---- The real pull desk ----------------------------------------------------------------
+
+const quiet = () => {};
+const METERS = (rules) => `ROOMFORTY_METERS ${JSON.stringify({ v: 4, rules, source: 'app', bucketSeconds: 5, duration: 24, damage: [], healing: [], taken: [], mitigation: [] })}\n`;
+const setup = async ({ storage = null, runsOf, log = quiet } = {}) => {
+  const dir = storage ?? (await fsp.mkdtemp(path.join(os.tmpdir(), 'pd-pace-')));
+  let pace = null;
+  const told = [];
+  const desk = createPullDesk({
+    storage: dir,
+    readBody: async (req) => req.body || {},
+    json: (res, status, body) => Object.assign(res, { status, body }),
+    fail: (res, status, error) => Object.assign(res, { status, body: { error } }),
+    memberRoleNames: async () => ['officer'],
+    journal: { configured: false, talents: async () => null, spells: async () => ({ spells: {} }) },
+    botToken: '',
+    env: { GUILD_CLOUD_PULLDESK_LOG_DAYS: '36500' },
+    wcl: { configured: false },
+    runsOf,
+    onPace: () => pace?.changed(),
+  });
+  pace = createPace({ pullDesk: () => desk, onChange: () => told.push(1), pauseMs: 0, waitMs: 5, log });
+  await desk.ready();
+  await pace.changed();
+  const call = async (method, rest, body, query = '') => {
+    const req = body instanceof Buffer ? Object.assign(Readable.from([body]), { method }) : { method, body };
+    Object.assign(req, { cloudUserId: '1', cloudUserName: 'Uploader' });
+    const res = { writeHead(s) { this.status = s; }, end(d) { this.raw = d; } };
+    await desk.handle(req, res, rest, new URL(`http://x/${query}`));
+    return res;
+  };
+  /** One pull sent by a raider's app. Returns its id. */
+  const send = async (at, hits, { seconds, kill: won = false, encounterId = 3540, difficultyId = 16 }) => {
+    const claim = await call('POST', ['backfill'], { encounterId, encounterName: 'Test Boss', difficultyId, startedAt: at * 1000, duration: seconds, result: won });
+    const put = await call('PUT', ['pulls', claim.body.pullId, 'log'], zlib.gzipSync(fight(hits, { seconds, kill: won, encounterId, difficultyId }) + METERS(1)));
+    assert.equal(put.body?.status, 'ready', JSON.stringify(put.body));
+    return claim.body.pullId;
+  };
+  const close = async (keep = false) => {
+    pace.close();
+    await pace.changed();
+    await desk.idle();
+    await desk.close();
+    await desk.flush();
+    if (!keep) await fsp.rm(dir, { recursive: true, force: true });
+  };
+  return { dir, desk, pace, told, call, send, close };
+};
+const line = (hp) => hp.split(',').map(Number);
+const reportOf = (dir, id) => JSON.parse(fs.readFileSync(path.join(dir, 'pulldesk', 'reports', `${id}.json`), 'utf8'));
+const indexFile = (dir) => path.join(dir, 'pulldesk', 'index.json');
+const indexOf = (dir) => JSON.parse(fs.readFileSync(indexFile(dir), 'utf8'));
+/** Sends the contract's three pulls. */
+const sendContract = async (s) => {
+  const [one, two] = [contract.pace['3540-16'], contract.pace['3541-15']];
+  return [
+    await s.send(one.kill.at, along(line(one.kill.hp), { npc: one.npc }), { seconds: one.kill.seconds, kill: true }),
+    await s.send(one.best.at, along(line(one.best.hp), { npc: one.npc }), { seconds: one.best.seconds }),
+    await s.send(two.best.at, along(line(two.best.hp), { npc: two.npc }), { seconds: two.best.seconds, encounterId: 3541, difficultyId: 15 }),
+  ];
+};
+/** What 1.9.202 leaves of a pull it analyzed: a report without the line, and its own version. */
+const asOldServer = (dir, which = () => true) => {
+  const index = indexOf(dir);
+  for (const p of index.pulls.filter(which)) {
+    p.prepVersion = 3;
+    const { pace, ...report } = reportOf(dir, p.id);
+    void pace;
+    fs.writeFileSync(path.join(dir, 'pulldesk', 'reports', `${p.id}.json`), JSON.stringify({ ...report, kept: p.id }));
+  }
+  fs.writeFileSync(indexFile(dir), JSON.stringify(index));
+};
+
+test('from the logs to the addon: the same as the contract, flex Mythic with Mythic, no raider names', async () => {
+  const s = await setup();
+  try {
+    await sendContract(s);
+    assert.deepEqual(await s.pace.bundlePart(), contract.pace);
+    await s.send(contract.pace['3540-16'].kill.at + 7200, along([1000, 500, 200, 0]), { seconds: 9.4, kill: true });
+    assert.deepEqual(await s.pace.bundlePart(), contract.pace, 'a reset is no kill');
+    const flex = { at: contract.pace['3540-16'].kill.at + 7300, seconds: 12, hp: '1000,700,500,200,0' };
+    await s.send(flex.at, along(line(flex.hp)), { seconds: 12, kill: true, difficultyId: 233 });
+    const part = await s.pace.bundlePart();
+    assert.deepEqual(part['3540-16'].kill, flex);
+    assert.ok(!JSON.stringify(part).includes(RAIDER));
+    assert.ok(!JSON.stringify(indexOf(s.dir).pulls.map((p) => p.pace)).includes(RAIDER));
+  } finally {
+    await s.close();
+  }
+});
+
+test('the addon is told of a new kill and a better pull, not of every pull', async () => {
+  const s = await setup();
+  try {
+    const wipe = (at, end) => s.send(at, steady(1000, end, 30), { seconds: 30 });
+    const now = 1798600000;
+    await wipe(now, 500);
+    await s.pace.changed();
+    assert.equal(s.told.length, 1);
+    const before = JSON.stringify(await s.pace.bundlePart());
+    for (const [i, end] of [700, 510, 900].entries()) await wipe(now + 600 * (i + 1), end);
+    const again = (await s.desk.pullsFor()).at(-1).id;
+    await s.call('POST', ['pulls', again, 'reanalyze'], {});
+    await s.pace.changed();
+    assert.equal(s.told.length, 1);
+    assert.equal(JSON.stringify(await s.pace.bundlePart()), before, 'so the bundle keeps its hash');
+    await wipe(now + 3000, 300);
+    await s.pace.changed();
+    assert.equal(s.told.length, 2);
+    await s.send(now + 3600, steady(1000, 0, 30), { seconds: 30, kill: true });
+    await s.pace.changed();
+    assert.equal(s.told.length, 3);
+  } finally {
+    await s.close();
+  }
+});
+
+test('pickup groups and imports are never compared with, and a pull that turns out ours is', async () => {
+  const runs = new Map();
+  const s = await setup({ runsOf: async (pulls) => new Map(pulls.map((p) => [p.id, runs.get(p.startedAt) ?? 'guild'])) });
+  try {
+    const now = Math.floor(Date.now() / 1000) - 7200;
+    await s.send(now, steady(1000, 500, 30), { seconds: 30 });
+    await s.pace.changed();
+    const ours = await s.pace.bundlePart();
+    runs.set((now + 600) * 1000, 'personal');
+    await s.send(now + 600, steady(1000, 100, 30), { seconds: 30, kill: true });
+    await s.pace.changed();
+    assert.deepEqual(await s.pace.bundlePart(), ours);
+    assert.equal(s.told.length, 1, 'not for a moment either');
+    // Its raiders got their roster cards; the next pull has the older ones looked at again.
+    runs.clear();
+    await s.send(now + 1200, steady(1000, 900, 30), { seconds: 30 });
+    await s.pace.changed();
+    assert.equal(s.told.length, 2);
+    assert.equal((await s.pace.bundlePart())['3540-16'].kill.at, now + 600);
+  } finally {
+    await s.close();
+  }
+  // An import has a report without a line, and no log to read one from.
+  const t = await setup();
+  const [id] = await sendContract(t);
+  await t.close(true);
+  const index = indexOf(t.dir);
+  Object.assign(index.pulls.find((p) => p.id === id), { source: 'wcl', prepVersion: 3 });
+  fs.writeFileSync(indexFile(t.dir), JSON.stringify(index));
+  const u = await setup({ storage: t.dir });
+  try {
+    assert.equal(u.desk.withoutPace().length, 0);
+    assert.deepEqual(Object.keys((await u.pace.bundlePart())['3540-16']), ['npc', 'best']);
+  } finally {
+    await u.close();
+  }
+});
+
+// ---- Older pulls -------------------------------------------------------------------------
+
+test('older pulls get their line from the log once, and nothing else of their report changes', async () => {
+  const first = await setup();
+  const sent = await sendContract(first);
+  await first.close(true);
+  asOldServer(first.dir);
+  const s = await setup({ storage: first.dir });
+  try {
+    await s.desk.idle();
+    assert.deepEqual(await s.pace.bundlePart(), {}, 'nothing to compare with yet, and no error');
+    const before = sent.map((id) => reportOf(s.dir, id));
+    await s.pace.catchUp();
+    assert.deepEqual(await s.pace.bundlePart(), contract.pace);
+    assert.equal(s.told.length > 0, true, 'the addon is told');
+    before.forEach((report, i) => {
+      const { pace, ...rest } = reportOf(s.dir, sent[i]);
+      assert.equal(pace.bosses, 1);
+      assert.deepEqual(rest, report);
+    });
+    assert.deepEqual(indexOf(s.dir).pulls.map((p) => p.prepVersion), [PREP_VERSION, PREP_VERSION, PREP_VERSION], 'saved');
+  } finally {
+    await s.close(true);
+  }
+  const lines = [];
+  const again = await setup({ storage: first.dir, log: (l) => lines.push(l) });
+  try {
+    await again.pace.catchUp();
+    assert.deepEqual(lines, [], 'the next start reads nothing again');
+  } finally {
+    await again.close();
+  }
+});
+
+test('a pull that is coming in goes first, and is not turned away by an older one being read', async () => {
+  const first = await setup();
+  const sent = await sendContract(first);
+  await first.close(true);
+  asOldServer(first.dir);
+  const s = await setup({ storage: first.dir });
+  try {
+    // Tonight's pull ended: its log is on the way.
+    const claim = await s.call('POST', ['claim'], { encounterId: 3540, encounterName: 'Test Boss', difficultyId: 16, duration: 24, result: false });
+    const run = s.pace.catchUp();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(s.desk.withoutPace().length, 3, 'it waits');
+    await until(async () => (await s.call('POST', ['claim'], { encounterId: 3540, difficultyId: 16, duration: 24, result: false })).body.upload, 'the claim window to close');
+    const put = await s.call('PUT', ['pulls', claim.body.pullId, 'log'], zlib.gzipSync(fight(steady(1000, 50, 24), { seconds: 24 })));
+    assert.equal(put.body.status, 'ready');
+    await run;
+    assert.equal(s.desk.withoutPace().length, 0, 'then it goes on');
+    assert.equal((await s.pace.bundlePart())['3540-16'].best.left, 90);
+  } finally {
+    await s.close(true);
+  }
+  // A newer log of the same pull, sent while that pull's old one is being read.
+  asOldServer(first.dir);
+  const t = await setup({ storage: first.dir });
+  try {
+    const reading = t.desk.readPace(sent[0]);
+    const put = await t.call('PUT', ['pulls', sent[0], 'log'], zlib.gzipSync(fight(steady(1000, 0, 24), { seconds: 24, kill: true }) + METERS(2)), '?rules=2');
+    await reading;
+    assert.equal(put.body.status, 'ready');
+    const report = reportOf(t.dir, sent[0]);
+    assert.equal(report.kept, undefined, 'the analysis has the last word');
+    assert.equal(report.pace.hp, '1000,875,750,625,500,375,250,125,0');
+    assert.equal((await t.pace.bundlePart())['3540-16'].kill.hp, report.pace.hp);
+  } finally {
+    await t.close();
+  }
+});
+
+test('a restart goes on where it stopped; a log that cannot be read stops nothing', async () => {
+  const first = await setup();
+  const sent = [];
+  for (let i = 0; i < 25; i += 1) sent.push(await first.send(1798600000 + i * 600, steady(1000, 900 - i, 12), { seconds: 12 }));
+  await first.close(true);
+  asOldServer(first.dir);
+  fs.writeFileSync(path.join(first.dir, 'pulldesk', 'logs', `${sent[0]}.log.gz`), 'damaged');
+  const s = await setup({ storage: first.dir });
+  const real = s.desk.readPace;
+  let read = 0;
+  s.desk.readPace = async (id) => {
+    await real(id);
+    read += 1;
+    if (read === 22) s.pace.close();
+  };
+  await s.pace.catchUp();
+  await s.close(true);
+  assert.equal(read, 22);
+  const t = await setup({ storage: first.dir });
+  try {
+    assert.equal(t.desk.withoutPace().length, 5, 'the first 20 are saved');
+    // The best pulls were read first.
+    assert.equal((await t.pace.bundlePart())['3540-16'].best.at, 1798600000 + 24 * 600);
+    await t.pace.catchUp();
+    assert.equal(t.desk.withoutPace().length, 0, 'the damaged one is not tried again and again');
+    assert.equal(indexOf(t.dir).pulls.filter((p) => p.prepVersion === PREP_VERSION).length, 24);
+  } finally {
+    await t.close();
+  }
+});
+
+test('back to 1.9.202 and forward again: a report it made anew is not used until it is read', async () => {
+  const first = await setup();
+  const sent = await sendContract(first);
+  await first.close(true);
+  // The older server checked the kill against a new plan. Its index keeps what it doesn't know.
+  asOldServer(first.dir, (p) => p.id === sent[0]);
+  assert.ok(indexOf(first.dir).pulls.every((p) => p.pace), 'the stale note is still there');
+  const s = await setup({ storage: first.dir });
+  try {
+    assert.deepEqual(Object.keys((await s.pace.bundlePart())['3540-16']), ['npc', 'best']);
+    await s.pace.catchUp();
+    assert.deepEqual(await s.pace.bundlePart(), contract.pace);
+    // A report that lost its line some other way: the next best stands in.
+    fs.writeFileSync(path.join(s.dir, 'pulldesk', 'reports', `${sent[0]}.json`), '{"v":2}');
+  } finally {
+    await s.close(true);
+  }
+  const t = await setup({ storage: first.dir });
+  try {
+    assert.deepEqual(Object.keys((await t.pace.bundlePart())['3540-16']), ['npc', 'best']);
+  } finally {
+    await t.close();
+  }
+});

@@ -21,6 +21,7 @@ import { registerLootTypes } from '../../guild-cloud-server/loot.mjs';
 import { registerPlanType } from '../../guild-cloud-server/plans.mjs';
 import { createAddonSync } from '../../guild-cloud-server/addon-sync.mjs';
 import { createPersonal } from '../../guild-cloud-server/personal.mjs';
+import { createPace } from '../../guild-cloud-server/pace.mjs';
 import { formatDataLua } from '../../src/main/addon/luaFormat.ts';
 
 const ROOT = path.resolve(
@@ -229,11 +230,37 @@ const buildGeneratedFixture = async () => {
       }),
     };
 
+    // The pulls of tools/addon/pace-contract.json, picked by the real pace.mjs.
+    const paceContract = JSON.parse(
+      fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'pace-contract.json'), 'utf8'),
+    );
+    const pulls = Object.entries(paceContract.pace).flatMap(([key, { npc, kill, best }]) => {
+      const [encounterId, difficultyId] = key.split('-').map(Number);
+      return [[kill, 'kill'], [best, 'wipe']]
+        .filter(([pull]) => pull)
+        .map(([pull, result]) => ({
+          id: `${key}-${result}`,
+          encounterId,
+          difficultyId,
+          startedAt: pull.at * 1000,
+          duration: pull.seconds,
+          result,
+          reset: false,
+          pace: { bosses: 1, npc, left: pull.left ?? 0 },
+          hp: pull.hp,
+        }));
+    });
+    const pace = createPace({
+      pullDesk: () => ({ pullsFor: () => pulls, paceLine: async (id) => pulls.find((p) => p.id === id).hp }),
+      log: () => {},
+    });
+
     const personal = createPersonal({ storage, now: () => NOW, log: () => {} });
     const sync = createAddonSync({
       collab,
       loot,
       bossTimelines,
+      pace,
       hub: null,
       personal,
       canUser,
