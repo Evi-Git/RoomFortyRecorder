@@ -65,7 +65,9 @@ test("next season's sets in the data change nothing until its raid is in the tab
   assert.deepEqual([...pastRaids(ABYSS)], []);
   assert.deepEqual([...pastRaids([{ id: 5 }])], []);
   // The raid's number is from the test realm: its name will do.
-  assert.deepEqual((await tiers.of([{ id: 1331, name: 'The Worldcore' }])).sets.MAGE, five(2116, 'MAGE'));
+  for (const name of ['The Worldcore', 'Worldcore', 'the worldcore']) {
+    assert.deepEqual((await tiers.of([{ id: 1331, name }])).sets.MAGE, five(2116, 'MAGE'), name);
+  }
 
   const early = world();
   early.api.season(2055);
@@ -261,6 +263,21 @@ test('a damaged or strange file is asked for anew, and a folder that cannot be w
   assert.equal(missingPieces((await tiers.of(ABYSS)).sets), '');
   assert.equal(w.api.calls.length, 13 + 65);
   assert.match(w.logs.join('\n'), /Could not save tier-sets\.json/);
+});
+
+test('a date saved while the clock was wrong, and a file of another version, do not hold the question up', async () => {
+  const start = async (v, ahead) => {
+    const w = world();
+    w.api.season(2055);
+    fs.mkdirSync(w.dir, { recursive: true });
+    const entry = { at: w.clock.at, next: w.clock.at + ahead, sets: { MAGE: { ...five(2055, 'ROGUE'), set: 2060 } } };
+    fs.writeFileSync(w.file, JSON.stringify({ v, raids: { '2055-2067': entry } }));
+    const { sets } = await w.make().of(ABYSS);
+    return [w.api.calls.length > 0, sets.MAGE.HEAD === five(2055, 'MAGE').HEAD];
+  };
+  assert.deepEqual(await start(1, DAY), [false, false], 'a day is waited for');
+  assert.deepEqual(await start(1, DAY + 1), [true, false]);
+  assert.deepEqual(await start(2, DAY), [true, true], 'nothing of another version is used');
 });
 
 test('two seasons share the file, and `again` does not wait for the next day', async () => {

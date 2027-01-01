@@ -16,12 +16,14 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { CLASS_TOKEN_OF_ID } from './character-profiles.mjs';
 import { writeJsonSafe } from './safe-json.mjs';
+import { norm } from './season.mjs';
 import { SPECS } from './simc-items.mjs';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 /** How long a sim waits for a look-up: about 80 small requests, one at a time to be polite. */
 const WAIT_MS = 2 * 60 * 1000;
+const VERSION = 1;
 // Limits for one look-up, should the data look different one day.
 const MAX_PIECES = 10;
 const MAX_SETS = 150;
@@ -62,7 +64,7 @@ export const pieceOf = (item) => {
 };
 
 /** The newest season one of these raids belongs to, as its place in TIER_SEASONS, or -1. */
-const seasonOf = (raids) => TIER_SEASONS.findLastIndex((season) => raids.some((r) => season.raids.includes(r.id) || season.name === r.name));
+const seasonOf = (raids) => TIER_SEASONS.findLastIndex((season) => raids.some((r) => season.raids.includes(r.id) || norm(season.name) === norm(r.name)));
 
 /** Ids of the raids of the seasons before these raids' own: what they gave is last season's. */
 export const pastRaids = (raids) => new Set(TIER_SEASONS.slice(0, Math.max(seasonOf(raids), 0)).flatMap((season) => season.raids));
@@ -156,11 +158,11 @@ export const createTierSets = ({ dir, journal, now = Date.now, log = console.war
   const held = new Map(); // key -> what this process last found, should the file not be writable
   const flights = new Map(); // key -> the look-up under way
 
-  // A file that can't be read is one that isn't there: Blizzard is asked again.
+  // A file that can't be read, or is of another version, is one that isn't there: Blizzard is asked again.
   const readAll = async () => {
     try {
-      const { raids } = JSON.parse(await fsp.readFile(file, 'utf8'));
-      return isPlain(raids) ? raids : {};
+      const { v, raids } = JSON.parse(await fsp.readFile(file, 'utf8'));
+      return v === VERSION && isPlain(raids) ? raids : {};
     } catch {
       return {};
     }
@@ -202,7 +204,7 @@ export const createTierSets = ({ dir, journal, now = Date.now, log = console.war
     if (problem) log(`[simc] Tier pieces of ${wanted.name}: Blizzard could not be asked, again in an hour (${problem})`);
     else log(`[simc] Tier pieces of ${wanted.name}: ${missing ? `Blizzard has none for ${missing}` : 'all known'}${which}`);
     try {
-      await writeJsonSafe(file, { v: 1, raids: { ...(await readAll()), [wanted.key]: entry } });
+      await writeJsonSafe(file, { v: VERSION, raids: { ...(await readAll()), [wanted.key]: entry } });
     } catch (error) {
       log(`[simc] Could not save ${path.basename(file)} (${error?.message || error})`);
     }
@@ -221,9 +223,12 @@ export const createTierSets = ({ dir, journal, now = Date.now, log = console.war
     if (!wanted) return { name: null, sets: {}, problem: null };
     let entry = await known(wanted.key);
     let problem = entry.problem ?? null;
+    // More than a day ahead: saved while the clock was wrong.
+    const wait = entry.next - now();
+    const due = again || !(wait > 0 && wait <= DAY);
     const source = journal();
     if (!source?.configured || !source.gameData) problem = 'Blizzard API keys are not set in the server .env.';
-    else if (missingPieces(entry.sets) && (again || !(now() < entry.next))) {
+    else if (due && missingPieces(entry.sets)) {
       if (!flights.has(wanted.key)) {
         flights.set(wanted.key, lookUp(wanted, entry, source.gameData).finally(() => flights.delete(wanted.key)));
       }
