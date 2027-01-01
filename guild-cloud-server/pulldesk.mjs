@@ -2656,9 +2656,7 @@ export const createPullDesk = (options) => {
     result: p.result,
     duration: p.duration,
     bossPercent: p.bossPercent ?? null,
-    // An older server that analyzed the pull again left a report without the
-    // line, and its own lower version here.
-    pace: p.status === 'ready' && p.prepVersion >= PACE_SINCE ? (p.pace ?? null) : null,
+    pace: p.pace ?? null,
     hasFull: Boolean(p.hasFull),
     reset: isReset(p),
   });

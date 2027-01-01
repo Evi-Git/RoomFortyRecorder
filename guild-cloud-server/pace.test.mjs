@@ -86,7 +86,8 @@ test('two bosses: no line, also when the second one comes later', () => {
   assert.deepEqual(paceOf(fight(both(3e8, 40), { seconds: 60 })), { step: 3, bosses: 2 });
   assert.equal(paceOf(fight(both(2.9e8, 40), { seconds: 60 })).bosses, 1, 'under 30% of its health is an add');
   // Two of the same kind, like the bosses of a council sharing an id.
-  assert.deepEqual(paceOf(fight([...steady(1000, 400, 60), ...steady(1000, 400, 60, { copy: 2 })], { seconds: 60 })), { step: 3, bosses: 2 });
+  const council = (size) => Array.from({ length: size }, (_, i) => steady(1000, 400, 60, { copy: i + 1 })).flat();
+  for (const size of [2, 4]) assert.deepEqual(paceOf(fight(council(size), { seconds: 60 })), { step: 3, bosses: size });
 });
 
 test('adds with more health than the boss are never taken for it', () => {
@@ -334,9 +335,15 @@ test('the addon is told of a new kill and a better pull, not of every pull', asy
   }
 });
 
-test('pickup groups and imports are never compared with, and a pull that turns out ours is', async () => {
+test('pickup groups and imports are never compared with, and a pull that turns out ours is', async (t) => {
   const runs = new Map();
-  const s = await setup({ runsOf: async (pulls) => new Map(pulls.map((p) => [p.id, runs.get(p.startedAt) ?? 'guild'])) });
+  let meanwhile = null;
+  const s = await setup({
+    runsOf: async (pulls) => {
+      meanwhile = await s?.pace.bundlePart();
+      return new Map(pulls.map((p) => [p.id, runs.get(p.startedAt) ?? 'guild']));
+    },
+  });
   try {
     const now = Math.floor(Date.now() / 1000) - 7200;
     await s.send(now, steady(1000, 500, 30), { seconds: 30 });
@@ -346,29 +353,31 @@ test('pickup groups and imports are never compared with, and a pull that turns o
     await s.send(now + 600, steady(1000, 100, 30), { seconds: 30, kill: true });
     await s.pace.changed();
     assert.deepEqual(await s.pace.bundlePart(), ours);
-    assert.equal(s.told.length, 1, 'not for a moment either');
-    // Its raiders got their roster cards; the next pull has the older ones looked at again.
+    assert.deepEqual(meanwhile, ours, 'not while the server works out whose run it is either');
+    assert.equal(s.told.length, 1);
+    // Its raiders got their roster cards, and someone opens the Dashboard a minute later.
     runs.clear();
-    await s.send(now + 1200, steady(1000, 900, 30), { seconds: 30 });
-    await s.pace.changed();
-    assert.equal(s.told.length, 2);
+    const clock = Date.now;
+    t.mock.method(Date, 'now', () => clock() + 61000);
+    await s.call('GET', ['pulls'], undefined, '?days=7');
+    await until(() => s.told.length === 2, 'the addon to be told');
     assert.equal((await s.pace.bundlePart())['3540-16'].kill.at, now + 600);
   } finally {
     await s.close();
   }
   // An import has a report without a line, and no log to read one from.
-  const t = await setup();
-  const [id] = await sendContract(t);
-  await t.close(true);
-  const index = indexOf(t.dir);
+  const before = await setup();
+  const [id] = await sendContract(before);
+  await before.close(true);
+  const index = indexOf(before.dir);
   Object.assign(index.pulls.find((p) => p.id === id), { source: 'wcl', prepVersion: 3 });
-  fs.writeFileSync(indexFile(t.dir), JSON.stringify(index));
-  const u = await setup({ storage: t.dir });
+  fs.writeFileSync(indexFile(before.dir), JSON.stringify(index));
+  const after = await setup({ storage: before.dir });
   try {
-    assert.equal(u.desk.withoutPace().length, 0);
-    assert.deepEqual(Object.keys((await u.pace.bundlePart())['3540-16']), ['npc', 'best']);
+    assert.equal(after.desk.withoutPace().length, 0);
+    assert.deepEqual(Object.keys((await after.pace.bundlePart())['3540-16']), ['npc', 'best']);
   } finally {
-    await u.close();
+    await after.close();
   }
 });
 
@@ -406,18 +415,31 @@ test('older pulls get their line from the log once, and nothing else of their re
   }
 });
 
-test('a pull that is coming in goes first, and is not turned away by an older one being read', async () => {
+test('a pull that is coming in goes first', async () => {
   const first = await setup();
-  const sent = await sendContract(first);
+  await sendContract(first);
   await first.close(true);
   asOldServer(first.dir);
   const s = await setup({ storage: first.dir });
   try {
     // Tonight's pull ended: its log is on the way.
     const claim = await s.call('POST', ['claim'], { encounterId: 3540, encounterName: 'Test Boss', difficultyId: 16, duration: 24, result: false });
+    const { busy, readPace: read } = s.desk;
+    let looks = 0;
+    let reads = 0;
+    Object.assign(s.desk, {
+      busy: () => {
+        looks += 1;
+        return busy();
+      },
+      readPace: (id) => {
+        reads += 1;
+        return read(id);
+      },
+    });
     const run = s.pace.catchUp();
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    assert.equal(s.desk.withoutPace().length, 3, 'it waits');
+    await until(() => looks > 3 || reads, 'a few looks at the server');
+    assert.equal(reads, 0, 'it waits');
     await until(async () => (await s.call('POST', ['claim'], { encounterId: 3540, difficultyId: 16, duration: 24, result: false })).body.upload, 'the claim window to close');
     const put = await s.call('PUT', ['pulls', claim.body.pullId, 'log'], zlib.gzipSync(fight(steady(1000, 50, 24), { seconds: 24 })));
     assert.equal(put.body.status, 'ready');
@@ -425,22 +447,39 @@ test('a pull that is coming in goes first, and is not turned away by an older on
     assert.equal(s.desk.withoutPace().length, 0, 'then it goes on');
     assert.equal((await s.pace.bundlePart())['3540-16'].best.left, 90);
   } finally {
-    await s.close(true);
+    await s.close();
   }
-  // A newer log of the same pull, sent while that pull's old one is being read.
+});
+
+test('a newer log that arrives while its pull is being read is taken, and has the last word', async (t) => {
+  const first = await setup();
+  const [id] = await sendContract(first);
+  await first.close(true);
   asOldServer(first.dir);
-  const t = await setup({ storage: first.dir });
+  const s = await setup({ storage: first.dir });
   try {
-    const reading = t.desk.readPace(sent[0]);
-    const put = await t.call('PUT', ['pulls', sent[0], 'log'], zlib.gzipSync(fight(steady(1000, 0, 24), { seconds: 24, kill: true }) + METERS(2)), '?rules=2');
+    // The first write of the report takes longer than the whole analysis.
+    const { rename } = fsp;
+    let writing = false;
+    t.mock.method(fsp, 'rename', async (from, to) => {
+      if (!writing && to.endsWith(`${id}.json`)) {
+        writing = true;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      return rename(from, to);
+    });
+    const reading = s.desk.readPace(id);
+    await until(() => writing, 'the report to be written');
+    const put = await s.call('PUT', ['pulls', id, 'log'], zlib.gzipSync(fight(steady(1000, 0, 24), { seconds: 24, kill: true }) + METERS(2)), '?rules=2');
     await reading;
     assert.equal(put.body.status, 'ready');
-    const report = reportOf(t.dir, sent[0]);
-    assert.equal(report.kept, undefined, 'the analysis has the last word');
+    const report = reportOf(s.dir, id);
+    assert.equal(report.kept, undefined);
     assert.equal(report.pace.hp, '1000,875,750,625,500,375,250,125,0');
-    assert.equal((await t.pace.bundlePart())['3540-16'].kill.hp, report.pace.hp);
+    assert.equal((await s.pace.bundlePart())['3540-16'].kill.hp, report.pace.hp);
+    assert.equal(indexOf(s.dir).pulls.find((p) => p.id === id).metersRules, 2);
   } finally {
-    await t.close();
+    await s.close();
   }
 });
 
