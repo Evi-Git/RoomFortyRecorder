@@ -756,7 +756,7 @@ test("aura healers: someone whose name isn't known yet gets a seat when it is", 
     G.roster[3][1] = "Early"
     G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
     G.clock = {}
-    G.fire("UNIT_NAME_UPDATE")
+    G.fire("UNIT_NAME_UPDATE", "raid3")
     G.tick()
     assertEqual(nameOn(seat(G, "raid3")), "Early")
     assertEqual(glowsOn(seat(G, "raid2")), G.frames[3])
@@ -767,6 +767,28 @@ test("aura healers: someone whose name isn't known yet gets a seat when it is", 
     G.tick()
     assertEqual(nameOn(seat(G, "raid2")), "Early")
     assertEqual(nameOn(seat(G, "raid3")), "Early")
+  end)
+end)
+
+test("aura healers: a new name only counts for someone in the group", function()
+  healer(5, function(G)
+    G.clock = {}
+    G.both()
+    G.settle()
+    for _, unit in ipairs({ "nameplate3", "boss1", "raidpet4", "raid4target", "partypet1", "target", "" }) do
+      G.fire("UNIT_NAME_UPDATE", unit)
+      assertEqual(#G.clock, 0, unit)
+    end
+    G.fire("UNIT_NAME_UPDATE")
+    _G.issecretvalue = function(v) return v == "raid4" end -- a hidden one can't be compared
+    G.fire("UNIT_NAME_UPDATE", "raid4")
+    _G.issecretvalue = nil
+    assertEqual(#G.clock, 0)
+    for _, unit in ipairs({ "player", "raid4", "raid12", "party2" }) do
+      G.fire("UNIT_NAME_UPDATE", unit)
+      assertEqual(#G.clock, 1, unit)
+      G.settle()
+    end
   end)
 end)
 
