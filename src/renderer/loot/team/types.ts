@@ -5,6 +5,8 @@ export type OverviewGain = {
   gain: number;
   pct: number;
   ilvl: number | null;
+  /** A token: the sim is of another boss's drop that gives the same piece. */
+  otherBoss?: true;
 };
 
 export type OverviewChar = {

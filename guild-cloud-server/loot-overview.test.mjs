@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createCollab } from './collab.mjs';
 import { registerRosterTypes } from './roster.mjs';
 import { createLoot, registerLootTypes } from './loot.mjs';
-import { createLootOverview } from './loot-overview.mjs';
+import { createLootOverview, simItemOf } from './loot-overview.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rf-loot-ov-'));
 const set = (p, value) => ({ op: 'set', path: p, value });
@@ -363,7 +363,11 @@ test("a token's row shows the sim of the piece it gives the character's class", 
     }),
     sims: {
       simsOf: async () => ({
-        halice01: sim(66, { '910001': row(1.5), '910003': row(2.5, 347), '910005': row(-1) }),
+        halice01: sim(66, {
+          '910001': { ...row(1.5), journalEncounterId: 1 },
+          '910003': { ...row(2.5, 347), journalEncounterId: 8 },
+          '910005': row(-1),
+        }),
         hbob0001: sim(257, { '910001': row(9), '920001': row(0.5) }),
       }),
     },
@@ -372,7 +376,16 @@ test("a token's row shows the sim of the piece it gives the character's class", 
   const gains = (await overview.build()).bosses[0].items.map((it) => it.entries.map((e) => [e.cid, e.gains['raid-myth']]));
   assert.deepEqual(gains, [
     [['halice01', row(1.5)]],
-    [['halice01', row(2.5, 347)], ['hbob0001', row(0.5)]],
+    [['halice01', { ...row(2.5, 347), otherBoss: true }], ['hbob0001', row(0.5)]],
     [],
   ]);
+});
+
+test('a piece simmed only as a catalyst version says nothing of the token', () => {
+  const pieces = { HEAD: 910001, CHEST: 910003 };
+  const only = { gain: 0, pct: 0, ilvl: 341, catalyst: { gain: 900, pct: 0.9, source: 7 } };
+  const token = (tokenSlot) => ({ id: 800001, classes: [], tokenSlot });
+  assert.equal(simItemOf({ items: { '910001': only } }, token('HEAD'), 1, 'PALADIN', pieces), null);
+  const worse = { gain: -500, pct: -0.5, ilvl: 341 };
+  assert.deepEqual(simItemOf({ items: { '910001': only, '910003': worse } }, token('ANY'), 1, 'PALADIN', pieces), worse);
 });
