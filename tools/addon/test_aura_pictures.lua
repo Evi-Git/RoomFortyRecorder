@@ -98,6 +98,22 @@ local function raid(n)
   return list
 end
 
+-- `n` rules with a look each, `from` on.
+local function many(unit, as, n, from)
+  local out = {}
+  for i = 1, n do
+    out[i] = rule(string.format("u%s%03d", unit, from + i), unit, as, { maxDur = from + i })
+  end
+  return out
+end
+local function join(...)
+  local out = {}
+  for _, list in ipairs({ ... }) do
+    for _, one in ipairs(list) do out[#out + 1] = one end
+  end
+  return out
+end
+
 test("aura pictures: with the module off, the switch off or no such rules, nothing is made or heard", function()
   game({ always = { rule("ua", "me", "icon"), rule("ub", "raid", "glow") } }, function(G)
     local function hearsNothing(when)
@@ -216,7 +232,7 @@ test("aura pictures: big text says the rule's words, else its name", function()
   end)
 end)
 
-test("aura pictures: made before the pull, and a fight only switches them", function()
+test("aura pictures: made before the pull, and a fight makes nothing and touches no button", function()
   game({ always = { rule("ua", "me", "icon") }, ["3009"] = { rule("ub", "me", "icon", { maxDur = 5 }), rule("uc", "raid", "glow", { boss = true }),
     rule("ue", "cotank", "bar") }, ["3010"] = { rule("ud", "me", "icon", { maxDur = 7 }), rule("uf", "raid", "glow", { maxDur = 3 }) } }, function(G)
     G.roster = raid(6)
@@ -226,13 +242,13 @@ test("aura pictures: made before the pull, and a fight only switches them", func
     assertEqual(showing(me), "icon1", "the one for every boss")
     assertEqual(showing(anyone), "")
     local containers, buttons = count(G)
-    assertEqual(containers .. " " .. buttons, "8 " .. (3 + 1 + 6 * 2))
+    assertEqual(containers .. " " .. buttons, "8 " .. (3 + 1 + 6), "the two bosses share the raid's")
 
     local before = calls(G)
     G.pull(3009)
     assertEqual(showing(me), "icon1 icon3") -- the newest boss got the first places
     assertEqual(showing(other), "bar4")
-    assertEqual(showing(anyone), "pic2")
+    assertEqual(showing(anyone), "pic1")
     G.over()
     assertEqual(showing(me), "icon1")
     assertEqual(showing(other) .. showing(anyone), "")
@@ -245,9 +261,11 @@ test("aura pictures: made before the pull, and a fight only switches them", func
 
     for name, n in pairs(calls(G)) do
       if n ~= before[name] then
-        assertTrue(name == "SetAuraSlotEnabled" or name == "SetEnabled", name .. " in a fight")
+        assertTrue(name == "SetAuraSlotEnabled" or name == "SetEnabled" or name == "SetAuraSlotCandidateFilters", name .. " in a fight")
       end
     end
+    assertEqual(me.called.SetAuraSlotCandidateFilters, nil, "mine have their filters for good")
+    assertEqual(other.called.SetAuraSlotCandidateFilters, nil)
     local c, b = count(G)
     assertEqual(c .. " " .. b, containers .. " " .. buttons)
     assertEqual(#G.chat, 0)
@@ -355,23 +373,198 @@ test("aura pictures: hidden by me, at once in a fight, and it stays when the off
   end)
 end)
 
-test("aura pictures: in a fight the others keep their buttons, and after it they move up", function()
+test("aura pictures: hidden in a fight, glows move up at once and the others keep their buttons", function()
   game({ always = { rule("ua", "raid", "glow", { maxDur = 4 }), rule("ub", "raid", "glow", { maxDur = 5 }), rule("uc", "me", "text"),
     rule("ud", "me", "text", { boss = true }) } }, function(G)
     G.addFrames(3)
     G.on()
     G.pull(3009)
     local me, anyone = on(G, "player"), on(G, "raid3", true)
-    local before = calls(G)
     G.RF.Auras.Rules.SetHidden("ua", true)
     G.RF.Auras.Rules.SetHidden("uc", true)
-    assertEqual(showing(me) .. " " .. showing(anyone), "text2 pic2")
-    assertEqual(anyone.slots.pic2.candidates.maxDuration, 5)
+    assertEqual(showing(me) .. " " .. showing(anyone), "text2 pic1")
+    assertEqual(anyone.slots.pic1.candidates.maxDuration, 5)
     assertEqual(spot(me.slots.text2), "RoomFortyAuras_pic_text 0 0", "its plain frame may move")
-    assertEqual(calls(G).SetAuraSlotCandidateFilters, before.SetAuraSlotCandidateFilters)
     G.over()
     assertEqual(showing(me) .. " " .. showing(anyone), "text2 pic1")
     assertEqual(anyone.slots.pic1.candidates.maxDuration, 5)
+  end)
+end)
+
+-- What the glows on a raider's frame let through, by how long it may last.
+local function glowing(c)
+  local out = {}
+  for key, slot in pairs(c.enabled and c.slots or {}) do
+    if slot.enabled and string.find(key, "^pic") and slot.candidates.maxDuration > 0 then out[#out + 1] = slot.candidates.maxDuration end
+  end
+  table.sort(out)
+  return table.concat(out, " ")
+end
+
+test("aura pictures: the bosses share the raid's buttons, and each one shows its own glows", function()
+  game({ always = { rule("ua", "raid", "glow", { maxDur = 1 }) }, ["3009"] = { rule("ub", "raid", "glow", { maxDur = 91 }), rule("uc", "raid", "glow", { maxDur = 92 }) },
+    ["3010"] = { rule("ud", "raid", "glow", { maxDur = 101 }) } }, function(G)
+    G.addFrames(3)
+    G.on()
+    local c = on(G, "raid3", true)
+    local _, buttons = count(G)
+    assertEqual(buttons, 3 * 3, "as many as the boss with the most needs")
+    assertEqual(glowing(c), "1", "the one for every boss also between pulls")
+    local function off(key) return not c.slots[key].enabled and c.slots[key].candidates.maxDuration == 0 end
+    for _ = 1, 2 do
+      G.pull(3009)
+      assertEqual(glowing(c), "1 91 92")
+      assertEqual(c.slots.pic1.candidates.maxDuration, 1, "the first place is for every boss's")
+      G.over()
+      assertEqual(glowing(c), "1")
+      assertTrue(off("pic2") and off("pic3"), "off, and nothing passes")
+      G.pull(3010)
+      assertEqual(glowing(c), "1 101")
+      assertTrue(off("pic3"))
+      G.pull(3009) -- another boss without an end in between
+      assertEqual(glowing(c), "1 91 92")
+      G.pull(3010)
+      assertEqual(glowing(c), "1 101")
+      G.pull(7777)
+      assertEqual(glowing(c), "1", "a boss without glows")
+      G.over()
+    end
+    local _, after = count(G)
+    assertEqual(after, buttons)
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura pictures: filters the game refuses switch that one glow off, and never show the last boss's", function()
+  game({ always = { rule("ua", "raid", "glow", { maxDur = 1 }) }, ["3009"] = { rule("ub", "raid", "glow", { maxDur = 91 }) },
+    ["3010"] = { rule("uc", "raid", "glow", { maxDur = 101 }) } }, function(G)
+    G.addFrames(3)
+    G.set("auras.glow", true)
+    G.set("auras.healWho", "everyone")
+    G.on()
+    local c, other = on(G, "raid3", true), on(G, "raid1", true)
+    local function refuse(how) G.refuse = how and function(container) return container == c and how end or nil end
+    for _, how in ipairs({ "error", "silent" }) do
+      G.pull(3009)
+      assertEqual(glowing(c), "1 91")
+      G.over()
+      refuse(how)
+      G.pull(3010)
+      assertEqual(glowing(c), "1", how)
+      assertEqual(glowing(other), "1 101", "the others show theirs")
+      assertTrue(c.enabled and c.slots.glow.enabled, "and the healers' glow stays")
+      refuse(nil)
+      G.over()
+      G.pull(3010)
+      assertEqual(glowing(c), "1 101", "and the next pull is right again")
+      G.over()
+    end
+    -- Straight from one boss to another, while its button is on.
+    G.pull(3009)
+    refuse("error")
+    G.pull(3010)
+    assertEqual(glowing(c), "1")
+    refuse(nil)
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(glowing(c), "1 101", "the next look tries again")
+    assertEqual(#G.chat, 1, "said once")
+    assertTrue(string.find(G.chat[1], "Guild pictures on raid frames failed", 1, true) ~= nil, G.chat[1])
+  end)
+end)
+
+test("aura pictures: whatever happens, no glow is on for a wrong boss", function()
+  local docs, own = { always = { rule("ua", "raid", "glow", { maxDur = 1 }) } }, { [1] = true }
+  for boss = 3001, 3005 do
+    docs[tostring(boss)] = {}
+    for i = 1, boss - 3000 do
+      local id = boss * 10 + i
+      docs[tostring(boss)][i] = rule("u" .. id, "raid", "glow", { maxDur = id % 1000 + 100 })
+    end
+  end
+  game(docs, function(G)
+    G.roster = raid(12)
+    G.addFrames(12)
+    G.on()
+    local seed = 7
+    local function dice(n)
+      seed = (seed * 1103515 + 12345) % 2147483
+      return seed % n + 1
+    end
+    local lit = 0
+    for step = 1, 400 do
+      local what = dice(7)
+      if what <= 2 then
+        G.pull(3000 + dice(6)) -- the last one has no rules
+      elseif what == 3 and G.boss then
+        G.over()
+      elseif what == 4 then
+        local a, b = dice(11) + 1, dice(11) + 1
+        G.roster[a], G.roster[b] = G.roster[b], G.roster[a]
+        G.fire("GROUP_ROSTER_UPDATE")
+      elseif what == 5 then
+        local id = "u" .. (3000 + dice(5)) * 10 + 1
+        G.RF.Auras.Rules.SetHidden(id, not G.RF.Auras.Rules.IsHidden(id))
+      elseif what == 6 then
+        local odd = dice(2) == 1
+        G.refuse = dice(3) == 1 and function(c) return string.find(c.unit, "[02468]$") and odd and "error" or nil end or nil
+      else
+        G.set("auras.glowWidth", dice(8))
+      end
+      for _, c in ipairs(G.containers) do
+        for key, slot in pairs(c.enabled and c.slots or {}) do
+          if slot.enabled and string.find(key, "^pic") then
+            local length = slot.candidates.maxDuration
+            lit = lit + 1
+            local boss = G.boss and G.boss - 3000
+            assertTrue(own[length] or boss and math.floor((length - 100) / 10) == boss,
+              "step " .. step .. ": " .. tostring(G.boss) .. " shows " .. length)
+          end
+        end
+      end
+    end
+    assertTrue(lit > 2000, "and they do come on: " .. lit)
+    local _, buttons = count(G)
+    assertTrue(buttons <= 110, buttons .. " buttons")
+  end)
+end)
+
+test("aura pictures: four glows on each of eight bosses fit in the largest raid", function()
+  local docs = {}
+  for boss = 1, 8 do docs[tostring(3000 + boss)] = many("raid", "glow", 4, boss * 10) end
+  game(docs, function(G)
+    G.roster = raid(40)
+    G.addFrames(40)
+    for _, key in ipairs({ "mine", "cotank", "defensives" }) do G.set("auras." .. key, true) end
+    G.on()
+    local containers, buttons = count(G)
+    assertEqual(containers .. " " .. buttons, "30 " .. (40 + 27 * 4))
+    for boss = 1, 8 do
+      G.pull(3000 + boss)
+      local b = boss * 10
+      assertEqual(glowing(on(G, "raid20", true)), table.concat({ b + 1, b + 2, b + 3, b + 4 }, " "))
+      G.over()
+    end
+    assertEqual(#G.chat, 0, "nothing is left out")
+  end)
+end)
+
+test("aura pictures: a glow can have room on one boss and not on another", function()
+  local crowded, fifth = many("raid", "glow", 4, 0), rule("uz1", "raid", "glow", { maxDur = 9 })
+  crowded[5] = fifth
+  local same = rule("uz2", "raid", "glow", { maxDur = 9 })
+  game({ ["3001"] = crowded, ["3002"] = { same } }, function(G)
+    G.addFrames(3)
+    G.on()
+    local Pictures = G.RF.Auras.Pictures
+    assertTrue(Pictures.IsLeftOut(fifth, 3001))
+    assertFalse(Pictures.IsLeftOut(same, 3002))
+    G.pull(3002)
+    assertEqual(glowing(on(G, "raid3", true)), "9")
+    G.over()
+    G.pull(3001)
+    local four = glowing(on(G, "raid3", true))
+    assertEqual(#G.chat, 1)
+    assertTrue(string.find(G.chat[1], "1 didn't fit, from: Boss 3001", 1, true) ~= nil, G.chat[1] .. " " .. four)
   end)
 end)
 
@@ -431,22 +624,6 @@ test("aura pictures: a glow hangs on its raider's frame, inside the healers' glo
     assertEqual(c.slots.pic1.button.pulse.target.points[1][4], 4, "its room stays kept")
   end)
 end)
-
--- `n` rules with a look each, `from` on.
-local function many(unit, as, n, from)
-  local out = {}
-  for i = 1, n do
-    out[i] = rule(string.format("u%s%03d", unit, from + i), unit, as, { maxDur = from + i })
-  end
-  return out
-end
-local function join(...)
-  local out = {}
-  for _, list in ipairs({ ... }) do
-    for _, one in ipairs(list) do out[#out + 1] = one end
-  end
-  return out
-end
 
 test("aura pictures: 40 people, every display and hundreds of rules stay within 30 containers and 150 buttons", function()
   local docs = { always = join(many("me", "icon", 10, 0), many("raid", "glow", 3, 0)) }

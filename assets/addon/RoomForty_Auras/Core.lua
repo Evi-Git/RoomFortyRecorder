@@ -136,6 +136,7 @@ end)
 local function onBoss()
   pictures("OnBoss")
   healers("OnBoss")
+  Auras.WatchPending()
 end
 for _, event in ipairs({ "ENCOUNTER_STARTED", "ENCOUNTER_RECOVERED", "ENCOUNTER_ENDED" }) do
   RF.RegisterCallback(event, Auras, onBoss)

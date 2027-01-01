@@ -2,9 +2,11 @@
 -- ring when it is on me or my co-tank. The ones for anyone in the raid are glows on raid
 -- frames, and Healers.lua draws those.
 --
--- Blizzard's containers pick the debuff by its traits, draw it, and never tell us. So each
--- picture that can come on gets its button, words and filters before the pull. A fight only
--- switches them on and off, and moves the plain frames they hang on.
+-- Blizzard's containers pick the debuff by its traits, draw it, and never tell us. So every
+-- button is made before the pull. A picture on me or my co-tank has one of its own, with its
+-- words and filters, and a fight only switches it on and off and moves the plain frame it
+-- hangs on. A glow takes one on every raider, so the bosses share those: at the pull they
+-- get that boss's filters, which Blizzard allows in a fight.
 
 local RF = _G.RoomForty
 local Auras = RF.Auras
@@ -14,7 +16,7 @@ Auras.Pictures = Pictures
 
 -- Auras makes at most 30 containers and 150 buttons. Who goes first: the displays, the
 -- pictures on me and my co-tank, then a button on every raider for the healers' glow, one
--- for their list, and one for each of the guild's glows.
+-- for their list, and one for each of the guild's glows on one boss.
 local MAX_CONTAINERS, MAX_BUTTONS, DISPLAY_BUTTONS = 30, 150, 40
 local MAX_SINGLE = 32 -- on me and my co-tank together: 3 on every raider still fit
 local PER_BOSS = 30 -- rules, the ones for every boss included
@@ -64,8 +66,9 @@ end
 --- What `entries` (as Rules.Pictures gives them) come to: `single`, the pictures on me and
 --- my co-tank, and `raid`, both in the order they get a place: the ones for every boss,
 --- then boss by boss, so an old one never pushes out this week's. `by` has all by their
---- sign. `left` has the docs of rules that are one too many for their boss, and `out` their
---- ids. `isMine(rule)` says which rules count, `perBoss` how many on one boss. Pure.
+--- sign, and a picture's `docs` its place among the rules of each doc. `left` has the docs
+--- of rules that are one too many for their boss, and `out` their ids. `isMine(rule)` says
+--- which rules count, `perBoss` how many on one boss. Pure.
 function Pictures.Plan(entries, isMine, perBoss)
   local plan = { single = {}, raid = {}, by = {}, left = {}, out = {} }
   local docs, rules = {}, {}
@@ -81,12 +84,12 @@ function Pictures.Plan(entries, isMine, perBoss)
   end
   local always = math.min(#(rules.always or {}), perBoss)
   for _, doc in ipairs(docs) do
-    local room = doc == "always" and perBoss or perBoss - always
+    local room, place = doc == "always" and perBoss or perBoss - always, 0
     for _, unit in ipairs({ "me", "cotank", "raid" }) do
       for _, rule in ipairs(rules[doc]) do -- by id, as the server sorts them
         if rule.unit == unit then
-          room = room - 1
-          if room < 0 then
+          place = place + 1
+          if place > room then
             plan.left[#plan.left + 1] = doc
             plan.out[rule.id] = true
           else
@@ -98,7 +101,7 @@ function Pictures.Plan(entries, isMine, perBoss)
               plan.by[sign] = picture
               table.insert(unit == "raid" and plan.raid or plan.single, picture)
             end
-            picture.docs[doc] = true
+            picture.docs[doc] = picture.docs[doc] or place
           end
         end
       end
@@ -107,9 +110,10 @@ function Pictures.Plan(entries, isMine, perBoss)
   return plan
 end
 
-local function leaveOut(plan, picture)
-  plan.left[#plan.left + 1] = picture.doc
-  plan.out[picture.sign] = true
+-- `doc` for a glow: there can be room for it on one boss and not on another.
+local function leaveOut(plan, picture, doc)
+  plan.left[#plan.left + 1] = doc or picture.doc
+  plan.out[picture.sign .. (doc and "@" .. doc or "")] = true
 end
 
 -- What the guild's rules can ever need, whoever I play: the same until the next /reload,
@@ -278,7 +282,7 @@ local root = nil -- what the containers and plain frames hang in
 local anchors, looks = {}, {} -- by kind
 local containers = {} -- by unit
 local places = {} -- a button each, never more than `everything().single`: none can be taken down again
-local glows = {} -- the pictures the raid's buttons are made for
+local glowButtons = 0 -- how many there are for glows on each raider
 local plan = nil
 local wanted, previewing, pending, toldLeft = false, false, false, false
 local coTank = nil
@@ -289,12 +293,8 @@ local function currentBoss()
   return state and state.inEncounter and state.encounterId and tostring(state.encounterId) or nil
 end
 
---- Whether a picture should show now: its rule is for me, and for this boss or every one.
-function Pictures.IsOn(picture)
-  local now = wanted and plan and plan.by[picture.sign]
-  if not now then return false end
-  local boss = currentBoss()
-  return now.docs.always == true or boss ~= nil and now.docs[boss] == true
+local function isFor(picture, boss)
+  return picture.docs.always ~= nil or boss ~= nil and picture.docs[boss] ~= nil
 end
 
 -- Blizzard locks every button at once.
@@ -420,25 +420,46 @@ local function assign(locked)
   return waits
 end
 
--- The glows take the raid's buttons in the plan's order, and keep them in a fight.
-local function assignGlows(locked)
-  local room = Auras.Healers and Auras.Healers.ClaimGlows(#plan.raid) or 0
-  if locked and glows[1] then
-    for i = 1, room do
-      if not glows[i] or glows[i].sign ~= plan.raid[i].sign then return true end
-    end
-    return false
+-- The glows on a boss, or between pulls (nil): first the ones for every boss, then its own.
+local function glowsOn(boss)
+  local out = {}
+  for _, picture in ipairs(plan and plan.raid or {}) do
+    if isFor(picture, boss) then out[#out + 1] = picture end
   end
-  for i = 1, math.max(#plan.raid, #glows) do
-    glows[i] = i <= room and plan.raid[i] or nil
-  end
-  for i = room + 1, #plan.raid do leaveOut(plan, plan.raid[i]) end
-  return false
+  table.sort(out, function(a, b)
+    local first, second = a.docs.always, b.docs.always
+    if first and second then return first < second end
+    if first or second then return first ~= nil end
+    return a.docs[boss] < b.docs[boss]
+  end)
+  return out
 end
 
---- The pictures on raid frames, in the order of a raider's buttons.
+-- As many buttons on each raider as the boss with the most glows needs, if they fit.
+local function countGlows()
+  local docs, seen, most = {}, {}, 0
+  for _, picture in ipairs(plan.raid) do
+    for doc in pairs(picture.docs) do
+      if not seen[doc] then docs[#docs + 1] = doc end
+      seen[doc] = true
+    end
+  end
+  for _, doc in ipairs(docs) do most = math.max(most, #glowsOn(doc)) end
+  glowButtons = Auras.Healers and Auras.Healers.ClaimGlows(most) or 0
+  for _, doc in ipairs(docs) do
+    local list = glowsOn(doc)
+    for i = glowButtons + 1, #list do
+      if doc == "always" or not list[i].docs.always then leaveOut(plan, list[i], doc) end
+    end
+  end
+end
+
+--- The glows for now, one for each button, in the order of a raider's buttons; and how many
+--- buttons there are.
 function Pictures.Glows()
-  return { unpack(glows) } -- Healers.lua keeps its list until it has changed the buttons
+  local list = wanted and glowsOn(currentBoss()) or {}
+  for i = #list, glowButtons + 1, -1 do list[i] = nil end
+  return list, glowButtons
 end
 
 -- A changed look is put on all pictures of its kind at once, or not at all while they are
@@ -481,11 +502,11 @@ end
 
 -- On or off, and where: the ones that are on stand side by side, mine first.
 local function switch()
-  local count, any = {}, {}
+  local boss, count, any = currentBoss(), {}, {}
   for _, unit in ipairs({ "me", "cotank" }) do
-    for _, picture in ipairs(plan and plan.single or {}) do
+    for _, picture in ipairs(wanted and plan and plan.single or {}) do
       local place = picture.unit == unit and placeFor(picture)
-      if place and not place.broken and Pictures.IsOn(picture) then
+      if place and not place.broken and isFor(picture, boss) then
         local as = picture.as
         count[as] = (count[as] or 0) + 1
         local x, y = Pictures.PlaceAt(count[as], place.kind, looks[as])
@@ -531,8 +552,8 @@ local function apply()
   local locked = isLocked()
   local looksWait = applyLooks(locked)
   local placesWait = assign(locked)
-  local glowsWait = assignGlows(locked)
-  pending = looksWait or placesWait or glowsWait
+  pending = looksWait or placesWait
+  countGlows()
   findCoTank()
   switch()
   tell()
@@ -543,16 +564,18 @@ local function update()
   if not ok then Display.Report(FEATURE, err) end
 end
 
---- Whether a rule is for me, and there is no room for its picture.
-function Pictures.IsLeftOut(rule)
-  return wanted and plan ~= nil and (plan.out[rule.id] or plan.out[signature(rule)]) == true
+--- Whether a rule of this doc is for me, and there is no room for its picture.
+function Pictures.IsLeftOut(rule, doc)
+  if not wanted or not plan then return false end
+  local sign = signature(rule)
+  return (plan.out[rule.id] or plan.out[sign] or plan.out[sign .. "@" .. tostring(doc)]) == true
 end
 
 --- Look at the rules, the settings and who I am again. `active` is false while Auras is off
 --- or not where it should show. Safe at any time, also in a fight.
 function Pictures.Update(active)
   wanted = active == true and Pictures.IsWanted()
-  if wanted or places[1] or glows[1] then update() end
+  if wanted or places[1] or glowButtons > 0 then update() end
 end
 
 function Pictures.IsPending()

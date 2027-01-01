@@ -3,7 +3,7 @@
 -- glows of the guild's pictures (Pictures.lua says which, and when).
 --
 -- Each raider gets a seat: one of Blizzard's aura containers with a button for the glow,
--- one for the row and one for each picture. Those buttons are locked in a fight, so they
+-- one for the row and some for the pictures. Those buttons are locked in a fight, so they
 -- hang on plain frames of ours, and only these are moved. Nothing hangs on a raid frame or
 -- is written to it, and we never learn who has a debuff.
 
@@ -35,7 +35,8 @@ local claimed, claims = {}, 0 -- the kinds of button every seat has, for good
 local glowLook, listLook = nil, nil -- what the buttons look like now
 local perColumn, lastRow = 1, 0
 local wanted, glowOn, listOn = false, false, false
-local pictures = {} -- the glows of the guild's pictures, each with a button on every seat
+local pictures, buttons = {}, 0 -- the guild's glows for now, and how many buttons each seat has for them
+local NOTHING = { maxDuration = 0 } -- filters that no aura passes
 local previewing, pending, soon = false, false, false
 local tries, waiting, respec = 0, false, false
 local owed = false -- one more look: some raid-frame addons sort a moment after the event
@@ -288,19 +289,17 @@ local function styleGlow(glow)
   Display.SizeEdges(glow.edges, glowLook.width)
 end
 
--- `picture` and its number `i`, or nil for the healers' glow.
-local function buildGlow(seat, key, picture, i)
+-- `i` is the number of a button for pictures, nil for the healers' glow.
+local function buildGlow(seat, key, i)
   seat.holder = seat.holder or CreateFrame("Frame", nil, root)
-  local filter, candidates = GLOW_FILTER, nil
-  if picture then filter, candidates = "HARMFUL", picture.candidates end
-  addSlot(seat, key, filter, candidates, picture and PICTURE or GLOW, function(button)
+  addSlot(seat, key, i and "HARMFUL" or GLOW_FILTER, i and NOTHING or nil, i and PICTURE or GLOW, function(button)
     seat.above = seat.above or findFrame(seat)
     RF.Glow.RaiseAbove(button, seat.above or root)
     button:SetAllPoints(seat.holder)
     local glow = Healers.MakeGlow(button)
     glow.button, glow.i = button, i
     styleGlow(glow)
-    if picture then
+    if i then
       Healers.PaintGlow(glow.edges, PICTURE_COLOR)
     else
       Display.ColorByType(button, glow.edges, true)
@@ -404,16 +403,36 @@ end
 
 -- ---- Raid frames ---------------------------------------------------------------
 
--- The pictures for this boss and for every one.
-local function switchPictures(seat)
-  for i, picture in ipairs(pictures) do
-    guard(seat, PICTURE, show, seat, "pic" .. i, seat.target ~= nil and Auras.Pictures.IsOn(picture))
+-- A picture's button gets its filters before it is switched on. When the game refuses them,
+-- that one glow stays off, and the next look tries again. One without a picture is off, and
+-- once the lock has ended it lets nothing through: so it can never show the last boss's,
+-- not even when a later call is refused without telling us.
+-- `signs` has whose filters a button has: nil for nothing's, false for not known.
+local function switchPicture(seat, i, picture, locked)
+  local key, sign = "pic" .. i, picture and picture.sign or nil
+  if seat.signs[i] ~= sign and (picture or not locked) then
+    local filters = picture and picture.candidates or NOTHING
+    local ok, err = pcall(seat.container.SetAuraSlotCandidateFilters, seat.container, key, filters)
+    seat.signs[i] = sign
+    if not ok then
+      seat.signs[i], picture = false, nil
+      Display.Report(PICTURE, err)
+    end
+  end
+  guard(seat, PICTURE, show, seat, key, picture ~= nil)
+end
+
+local function switchPictures(seat, locked)
+  local i = 1
+  while seat.slots["pic" .. i] and not seat.broken do
+    switchPicture(seat, i, seat.target and pictures[i] or nil, locked)
+    i = i + 1
   end
 end
 
 -- Hang each glow on its raid frame. True when one wasn't found.
 local function hangGlows()
-  local missing = false
+  local missing, locked = false, isLocked()
   for _, seat in ipairs(seats) do
     if seat.person and seat.holder and not seat.broken then
       local frame = findFrame(seat)
@@ -426,9 +445,9 @@ local function hangGlows()
         seat.above = frame
       end
       guard(seat, GLOW, show, seat, "glow", glowOn and seat.target ~= nil)
-      switchPictures(seat)
       missing = missing or not seat.target
     end
+    switchPictures(seat, locked)
   end
   return missing
 end
@@ -438,7 +457,7 @@ end
 -- A changed look is put on everything at once, or not at all while buttons are locked.
 local function applyLooks(locked)
   local waits = false
-  if glowOn or pictures[1] then
+  if glowOn or buttons > 0 then
     local width = Healers.GlowWidth()
     local signature = width .. tostring(claimed.glow)
     if glowLook and glowLook.signature ~= signature and locked then
@@ -496,18 +515,10 @@ local function setGlow(seat)
   end
 end
 
--- A button for each picture. Its filter only changes with the list.
-local function setPictures(seat)
-  for i, picture in ipairs(pictures) do
-    local key = "pic" .. i
-    if not seat.slots[key] then
-      buildGlow(seat, key, picture, i)
-    elseif seat.signs[i] ~= picture.sign then
-      seat.container:SetAuraSlotCandidateFilters(key, picture.candidates)
-    end
-    seat.signs[i] = picture.sign
+local function makePictures(seat)
+  for i = 1, buttons do
+    if not seat.slots["pic" .. i] then buildGlow(seat, "pic" .. i, i) end
   end
-  for i = #pictures + 1, #seat.signs do show(seat, "pic" .. i, false) end
 end
 
 local function setBar(seat, locked)
@@ -547,7 +558,7 @@ local function hideRows()
 end
 
 local function rest()
-  pending, pictures = false, {}
+  pending, pictures, buttons = false, {}, 0
   hideRows()
   for _, seat in ipairs(seats) do pcall(seat.container.SetEnabled, seat.container, false) end
 end
@@ -565,8 +576,9 @@ local function apply()
   glowOn = wanted and claimFor("auras.glow", "glow")
   listOn = wanted and claimFor("auras.overview", "row")
   if (glowOn or listOn) and not isForMe() then glowOn, listOn = false, false end
-  pictures = wanted and Auras.Pictures and Auras.Pictures.Glows() or {}
-  if not glowOn and not listOn and not pictures[1] then return rest() end
+  pictures, buttons = {}, 0
+  if wanted and Auras.Pictures then pictures, buttons = Auras.Pictures.Glows() end
+  if not glowOn and not listOn and buttons == 0 then return rest() end
 
   if listOn and not list then makeList() end
   local locked = isLocked()
@@ -578,14 +590,19 @@ local function apply()
     if seat.person then
       guard(seat, BOTH, setUnit, seat)
       guard(seat, GLOW, setGlow, seat)
-      guard(seat, PICTURE, setPictures, seat)
+      guard(seat, PICTURE, makePictures, seat)
       guard(seat, Healers.OVERVIEW, setBar, seat, locked)
       guard(seat, BOTH, seat.container.SetEnabled, seat.container, true)
     end
   end
   respec = false
   if listOn then placeRows(people, locked) else hideRows() end
-  local missing = (glowOn or pictures[1] ~= nil) and hangGlows()
+  local missing = false
+  if glowOn or buttons > 0 then
+    missing = hangGlows()
+  else
+    for _, seat in ipairs(seats) do switchPictures(seat, locked) end -- one can be on from before
+  end
   -- After a fight once more: sorted, renamed, and with the raid frames made by then.
   pending = waits or missing or isLocked()
   return missing or unknown
@@ -594,7 +611,7 @@ end
 local function update()
   local ok, again = pcall(apply)
   if not ok then return Display.Report(BOTH, again) end
-  local after = (again or owed and (glowOn or pictures[1] ~= nil)) and not waiting and LOOK_AGAIN[tries + 1]
+  local after = (again or owed and (glowOn or buttons > 0)) and not waiting and LOOK_AGAIN[tries + 1]
   if not after then return end
   tries, waiting, owed = tries + 1, true, false
   C_Timer.After(after, function()
@@ -629,14 +646,16 @@ end
 
 --- A fight starts: the last moment to catch a raid frame that was moved or remade.
 function Healers.OnFightStart()
-  if (glowOn or pictures[1]) and hangGlows() then pending = true end
+  if (glowOn or buttons > 0) and hangGlows() then pending = true end
 end
 
 --- A boss fight starts or ends: other pictures show.
 function Healers.OnBoss()
-  for _, seat in ipairs(seats) do
-    if seat.person then switchPictures(seat) end
-  end
+  if buttons == 0 then return end
+  pictures = Auras.Pictures.Glows()
+  local locked = isLocked()
+  for _, seat in ipairs(seats) do switchPictures(seat, locked) end
+  pending = true -- after the fight the buttons are emptied
 end
 
 function Healers.IsPending()

@@ -176,7 +176,13 @@ local function newContainer(G, parent)
   function c:HasAuraSlot(key) return self.slots[key] ~= nil end
   function c:SetAuraSlotEnabled(key, on) assert(type(on) == "boolean"); slot(key).enabled = on; self.updates = self.updates + 1 end
   function c:SetAuraSlotFilterString(key, filter) checkFilter(filter); slot(key).filter = filter end
-  function c:SetAuraSlotCandidateFilters(key, f) checkCandidates(f); slot(key).candidates = f end
+  function c:SetAuraSlotCandidateFilters(key, f)
+    checkCandidates(f)
+    local how = G.refuse and G.refuse(self, key) -- "error", or "silent": nobody is told
+    if how == "error" then error("refused") end
+    if not how then slot(key).candidates = f end
+    self.updates = self.updates + 1
+  end
   function c:SetEditModePreviewEnabled(on) self.editMode = on end
   function c:SetEnabled(on) assert(type(on) == "boolean"); self.enabled = on end
   function c:SetUnit(unit) assert(type(unit) == "string"); self.unit = unit end

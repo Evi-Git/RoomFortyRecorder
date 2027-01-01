@@ -79,7 +79,7 @@ local function noteFor(entry, difficulty, identity, roster)
     out[#out + 1] = "can't be played as an aura sound, plays your warning sound"
   end
   local pictures = RF.Auras.Pictures
-  if entry.picture and pictures and pictures.IsLeftOut(rule) then out[#out + 1] = "no room for its picture" end
+  if entry.picture and pictures and pictures.IsLeftOut(rule, entry.doc) then out[#out + 1] = "no room for its picture" end
   return table.concat(out, " · "), notForMe ~= nil or (muted or not entry.sound) and (hidden or not entry.picture)
 end
 
