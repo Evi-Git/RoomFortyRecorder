@@ -43,9 +43,17 @@ export const pickPulls = (pulls) => {
     // The longest kill says who the boss is and whether there are several, or
     // before the first one the longest wipe: a short pull may see only an add,
     // or too few big adds to know them for adds.
-    const judges = kills.length ? kills.filter((pull) => pull.pace.bosses) : [...wipes];
-    const [judge] = judges.sort((a, b) => b.duration - a.duration);
+    const longest = (list) => [...list].sort((a, b) => b.duration - a.duration)[0];
+    const judges = (kills.length ? kills : wipes).filter((pull) => pull.pace.bosses);
+    const judge = longest(judges);
     if (judge?.pace.bosses !== 1) continue;
+    if (!kills.length) {
+      // One wipe that saw no boss says nothing, unless all that did see one were short.
+      if (judge.duration < longest(wipes).duration / 2) continue;
+      // Nor does the longest when it missed the second boss that most of the long ones saw.
+      const long = judges.filter((pull) => pull.duration >= judge.duration / 2);
+      if (long.filter((pull) => pull.pace.bosses > 1).length > long.length / 2) continue;
+    }
     const ofBoss = (pull) => pull.pace.bosses === 1 && pull.pace.npc === judge.pace.npc;
     // Where the boss gets a second health bar (a rebirth), only the app's own
     // percent says how far a pull got.

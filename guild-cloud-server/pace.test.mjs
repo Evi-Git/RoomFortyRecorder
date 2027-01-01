@@ -270,6 +270,15 @@ test('one odd pull neither takes the bar away nor is compared with', () => {
   assert.equal(pickPulls([good, accident])[0].npc, BOSS);
   // Here the boss can't be hit at first: the short wipe saw only its guard.
   assert.deepEqual(ids([pull({ pace: { bosses: 0 }, duration: 400 }), accident]), []);
+  // The longest wipe has no boss in its log (hit late, or no end): the next one decides.
+  const blind = pull({ pace: { bosses: 0 }, duration: 420 });
+  assert.deepEqual(ids([good, blind]), [['3540-16', null, good.id]]);
+  // The longest of many missed the second boss: still a fight with two.
+  const pair = [1, 2, 3].map(() => pull({ ...two, duration: 300 }));
+  assert.deepEqual(ids([...pair, pull({ ...left(300), duration: 340 })]), []);
+  // Many short wipes that took big adds for bosses don't outvote it.
+  const short = [1, 2, 3].map(() => pull({ ...two, duration: 70 }));
+  assert.deepEqual(ids([...short, good]), [['3540-16', null, good.id]]);
   // With more gear a kill is too fast for the fourth big add: the kill before it stays.
   const slow = kill({ duration: 310 });
   assert.deepEqual(ids([slow, kill({ ...two, duration: 180 })]), [['3540-16', slow.id, null]]);
