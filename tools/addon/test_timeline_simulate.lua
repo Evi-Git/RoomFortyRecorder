@@ -490,7 +490,7 @@ return function(env)
         _G.IsInInstance = function() return true, "raid" end
         local realSend, sent = MRF.Comms.Send, {}
         MRF.Comms.Send = function(kind, payload)
-          if kind == "PLAN_PUSH" then sent[#sent + 1] = payload.encounterId end
+          if kind == "PLAN_PUSH" or kind == "PLAN_MORE" then sent[#sent + 1] = payload.encounterId end
           return 1, 1, 10
         end
         _G.RoomForty_Data.plans[2].planRev = 19 + i
@@ -682,7 +682,7 @@ return function(env)
       _G.IsInInstance = function() return true, "raid" end
       local realSend, sent = MRF.Comms.Send, {}
       MRF.Comms.Send = function(kind, payload)
-        if kind == "PLAN_PUSH" then sent[#sent + 1] = payload.encounterId end
+        if kind == "PLAN_PUSH" or kind == "PLAN_MORE" then sent[#sent + 1] = payload.encounterId end
         return 1, 1, 10
       end
       _G.RoomForty_Data.plans[2].planRev = 30

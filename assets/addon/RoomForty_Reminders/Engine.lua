@@ -1248,7 +1248,9 @@ if RF.IsWoW then
   end)
 
   RF.RegisterCallback("SELECT_BOSS", Engine, function(_, arg)
-    Engine.SelectBoss(arg)
+    if Engine.SelectBoss(arg) and RF.Trim(tostring(arg or "")) ~= "" then
+      Reminders.LivePush.OnPicked()
+    end
   end)
 
   RF.RegisterCallback("PLAN_UPDATED", Engine, function(_, encId, diffId, extra)
