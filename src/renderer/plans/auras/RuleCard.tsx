@@ -33,6 +33,7 @@ import {
 } from './model';
 import PictureFields from './PictureFields';
 import {
+  isMisfit,
   PICTURE_LABEL,
   picturesFor,
   setPicture,
@@ -90,6 +91,7 @@ const RuleCard = ({
   ) => send(setRuleField(id, field, value, section));
   const shows = pictures && !!rule.show;
   const fitting = picturesFor(rule.unit);
+  const misfit = shows && isMisfit(rule);
   let whoTitle = 'Who hears it';
   if (shows) whoTitle = hasSound ? 'Who gets it' : 'Who sees it';
 
@@ -239,14 +241,15 @@ const RuleCard = ({
             Picture
             <select
               className={FIELD}
-              // A first picture goes by what our pulls saw.
+              // One that is there can always go. A first one goes by what our pulls saw.
               disabled={
                 !canEdit ||
-                !fitting.length ||
-                (!rule.show && found?.status === 'loading')
+                (!rule.show && (!fitting.length || found?.status === 'loading'))
               }
               title={
-                fitting.length ? undefined : 'The boss can only have a sound'
+                fitting.length || rule.show
+                  ? undefined
+                  : 'The boss can only have a sound'
               }
               value={rule.show?.as ?? ''}
               onChange={(e) =>
@@ -265,7 +268,10 @@ const RuleCard = ({
             >
               {hasSound && <option value="">None</option>}
               <Options
-                labels={only(PICTURE_LABEL, fitting)}
+                labels={only(
+                  PICTURE_LABEL,
+                  misfit ? [...fitting, rule.show!.as] : fitting,
+                )}
                 value={rule.show?.as ?? ''}
               />
             </select>
@@ -273,7 +279,13 @@ const RuleCard = ({
         )}
       </div>
 
-      {shows && (
+      {misfit && (
+        <p className="m-0 text-xs text-warning">
+          Nobody sees this picture: it can&apos;t be{' '}
+          {UNIT_LABEL[rule.unit].toLowerCase()}. Choose another one, or None.
+        </p>
+      )}
+      {shows && !misfit && (
         <PictureFields
           id={id}
           rule={rule}

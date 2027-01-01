@@ -1224,6 +1224,41 @@ test.each(['raid', 'boss'])(
   },
 );
 
+test.each([
+  ['boss', 'on the boss', ['None', 'Icon'], ''],
+  [
+    'raid',
+    'on anyone in the raid',
+    ['None', 'Glow on raid frames', 'Icon'],
+    'glow',
+  ],
+])(
+  'a picture a rollback left on the %s: nobody sees it, and it can be put right',
+  async (unit, where, kinds, next) => {
+    const wrong = { ...RULE, ...PICTURE, unit };
+    await openPictures({ rules: { uaaa000001: wrong } });
+    expect(
+      card().getByText(
+        `Nobody sees this picture: it can't be ${where}. Choose another one, or None.`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('mix-ups')).toBeNull();
+    const box = card().getByLabelText('Picture') as HTMLSelectElement;
+    expect(box.disabled).toBe(false);
+    expect([...box.options].map((o) => o.textContent)).toEqual(kinds);
+    await change(() => pick(card(), 'Picture', next));
+    expect(docs['3182'].data).toEqual({
+      rules: {
+        uaaa000001: next ? { ...wrong, show: { as: next } } : { ...RULE, unit },
+      },
+    });
+    expect(card().queryByText(/Nobody sees/)).toBeNull();
+    expect(
+      require('../../../renderer/plans/auras/pictures').picturesNeeded([wrong]),
+    ).toBe(0);
+  },
+);
+
 test('a server from before pictures: none offered, and it says so', async () => {
   stored({ ...RULE, ...PICTURE });
   docs['3182'].data = {

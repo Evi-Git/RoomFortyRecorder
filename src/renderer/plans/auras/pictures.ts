@@ -30,6 +30,17 @@ export const PICTURES: Record<string, readonly string[]> = {
 };
 export const picturesFor = (unit: string) => PICTURES[unit] ?? [];
 
+/**
+ * A picture that can't be on whose debuff it is: a server from before pictures
+ * let `unit` change under it. The addon never gets it. What a newer server added
+ * is not for us to judge.
+ */
+export const isMisfit = (rule: AuraRule) =>
+  !!rule.show &&
+  Object.hasOwn(PICTURES, rule.unit) &&
+  Object.hasOwn(PICTURE_LABEL, rule.show.as) &&
+  !picturesFor(rule.unit).includes(rule.show.as);
+
 export const DISPELS = ['Magic', 'Curse', 'Disease', 'Poison', 'Bleed'];
 
 /** Without the fields that are undefined: those are gone, not empty. */
@@ -115,5 +126,8 @@ export const setSound = (
 /** The most picture rules that can be on together on one boss, on any one difficulty. */
 export const picturesNeeded = (rules: AuraRule[]) =>
   Math.max(
-    ...DIFFS.map((d) => rules.filter((r) => r.show && isOnFor(r, d)).length),
+    ...DIFFS.map(
+      (d) =>
+        rules.filter((r) => r.show && !isMisfit(r) && isOnFor(r, d)).length,
+    ),
   );
