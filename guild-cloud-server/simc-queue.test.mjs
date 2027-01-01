@@ -808,6 +808,12 @@ test("a token and a catalyst version are simmed with only Blizzard's data", asyn
   assert.equal(record.items['206201'].pct, 2);
   assert.deepEqual([record.items['301'].pct, record.items['301'].catalyst.source], [2, '301']);
   assert.doesNotMatch(record.warnings.join(), /not simmed|not known/i);
+  // Officers see it on the token's row.
+  const seen = {};
+  const answer = (r, status, body) => Object.assign(r, { status, body });
+  await w.loot.handle({ method: 'GET' }, seen, ['overview'], { json: answer, fail: answer, can: async () => true });
+  const row = seen.body.bosses[0].items.find((item) => item.id === 300);
+  assert.deepEqual(row.entries.map((e) => [e.cid, e.gains['raid-myth']]), [['haaaaaa1', { gain: 20, pct: 2, ilvl: 700 }]]);
 
   // The next sim asks Blizzard for nothing.
   const asked = api.calls.length;
