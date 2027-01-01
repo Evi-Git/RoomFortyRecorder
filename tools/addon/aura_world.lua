@@ -347,4 +347,4 @@ local function firstButton(c)
   return c.groups[c.order[1]].buttons[1]
 end
 
-return { game = game, firstButton = firstButton, hidden = hidden }
+return { game = game, firstButton = firstButton, hidden = hidden, raidFrame = raidFrame }

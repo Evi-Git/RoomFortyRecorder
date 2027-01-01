@@ -533,6 +533,35 @@ test("aura healers: all raid frames are searched only for who lost theirs", func
   end)
 end)
 
+test("aura healers: ElvUI's frames by LibGetFrame are health bars, and kept as well", function()
+  healer(20, function(G)
+    local real, asked, bars = _G.LibStub, 0, {}
+    for i = 1, 20 do bars[i] = world.raidFrame({ parent = G.frames[i] }) end -- the parent has the unit
+    _G.LibStub = function()
+      return { GetUnitFrame = function(unit)
+        asked = asked + 1
+        for i, state in ipairs(G.frameState) do
+          if state.unit == unit then return bars[i] end
+        end
+      end }
+    end
+    local ok, err = pcall(function()
+      G.both()
+      assertEqual(asked, 20)
+      assertEqual(glowsOn(seat(G, "raid7")), bars[7])
+      G.fight()
+      for _ = 1, 5 do G.fire("GROUP_ROSTER_UPDATE") end
+      assertEqual(asked, 20, "not searched again")
+      G.frameState[7].unit, G.frameState[8].unit = "raid8", "raid7"
+      G.fire("GROUP_ROSTER_UPDATE")
+      assertEqual(asked, 22)
+      assertEqual(glowsOn(seat(G, "raid7")), bars[8])
+    end)
+    _G.LibStub = real
+    if not ok then error(err, 0) end
+  end)
+end)
+
 test("aura healers: someone in a vehicle keeps the glow, a pet gets none", function()
   healer(3, function(G)
     G.both()
@@ -610,6 +639,16 @@ test("aura healers: one seat that fails is said once, and the others live", func
     assertEqual(failed.touched, touched, "left alone")
     assertEqual(#G.chat, 1)
     assertTrue(string.find(G.chat[1], "Raid frame glows failed", 1, true) ~= nil)
+    -- Whoever comes instead of P03 gets a seat that works, not the failed one.
+    G.failSlot = nil
+    G.addFrames(6)
+    G.roster[3] = { "Newman", "HEALER", class = "DRUID", group = 1 }
+    G.fire("GROUP_ROSTER_UPDATE")
+    local new = seat(G, "raid3")
+    assertTrue(new ~= nil and new ~= failed)
+    assertEqual(glowsOn(new), G.frames[3])
+    assertEqual(nameOn(new), "Newman")
+    assertFalse(failed.enabled)
   end)
 end)
 
