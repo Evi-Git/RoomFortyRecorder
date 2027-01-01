@@ -607,13 +607,12 @@ test('back to 1.9.202 and forward again: a report it made anew is not used until
   }
 });
 
-test('the real server reads its older pulls with the clean-up and puts them in the bundle', { timeout: 60000 }, async () => {
-  const first = await setup();
-  await sendContract(first);
-  await first.close(true);
-  asOldServer(first.dir);
+// ---- The real server -----------------------------------------------------------------------
+
+/** server.mjs on `storage`. `ask` sends a request as the owner. */
+const startServer = async (storage, env = {}) => {
   const harness = path.join(here, '../tools/harness');
-  const discord = path.join(first.dir, 'discord.json');
+  const discord = path.join(storage, 'discord.json');
   const owner = '100000000000000001';
   fs.writeFileSync(discord, JSON.stringify({ roles: [], members: { [owner]: [] } }));
   const secret = 'pace-test-secret-value-long-enough-0123';
@@ -627,27 +626,49 @@ test('the real server reads its older pulls with the clean-up and puts them in t
       GUILD_CLOUD_DISCORD_GUILD_ID: '1234',
       GUILD_CLOUD_HOST: '127.0.0.1',
       GUILD_CLOUD_PORT: String(port),
-      GUILD_CLOUD_STORAGE_PATH: first.dir,
+      GUILD_CLOUD_STORAGE_PATH: storage,
       GUILD_CLOUD_SECRET: secret,
       GUILD_CLOUD_ADMIN_SECRET: 'pace-test-admin-secret',
       GUILD_CLOUD_GUILD: 'Room Forty',
       GUILD_CLOUD_OWNER_IDS: owner,
-      GUILD_CLOUD_CLEANUP_DELAY_MS: '200',
+      ...env,
     },
     stdio: 'ignore',
   });
-  try {
-    const now = Math.floor(Date.now() / 1000);
-    const body = Buffer.from(JSON.stringify({ action: 'session', guild: 'Room Forty', discordId: owner, userName: 'Officer', iat: now, exp: now + 3600 })).toString('base64url');
-    const headers = { Authorization: `Bearer ${body}.${crypto.createHmac('sha256', secret).update(body).digest('base64url')}` };
-    const bundle = async () => (await fetch(`http://127.0.0.1:${port}/api/guild/Room%20Forty/addon/bundle`, { headers })).json();
-    const { pace } = await until(async () => {
-      const got = await bundle();
-      return Object.keys(got.pace).length === 2 && got.pace['3540-16'].kill && got;
-    }, 'the older pulls in the bundle', 40000);
-    assert.deepEqual(pace, contract.pace);
-  } finally {
+  const now = Math.floor(Date.now() / 1000);
+  const body = Buffer.from(JSON.stringify({ action: 'session', guild: 'Room Forty', discordId: owner, userName: 'Officer', iat: now, exp: now + 3600 })).toString('base64url');
+  const headers = { Authorization: `Bearer ${body}.${crypto.createHmac('sha256', secret).update(body).digest('base64url')}` };
+  const ask = (rest, options = {}) => fetch(`http://127.0.0.1:${port}/api/guild/Room%20Forty/${rest}`, { ...options, headers });
+  const stop = async () => {
     await stopChild(child);
-    await fsp.rm(first.dir, { recursive: true, force: true });
+    await fsp.rm(storage, { recursive: true, force: true });
+  };
+  return { ask, stop };
+};
+
+test('the real server reads older pulls into the bundle before the clean-up deletes their logs', { timeout: 60000 }, async () => {
+  const first = await setup();
+  const sent = await sendContract(first);
+  await first.close(true);
+  asOldServer(first.dir);
+  // A month ago, so the first clean-up is the last chance to read them.
+  const ago = 31 * DAY;
+  const index = indexOf(first.dir);
+  for (const p of index.pulls) {
+    p.startedAt -= ago * 1000;
+    p.createdAt -= ago * 1000;
+    p.logAt = p.createdAt;
+  }
+  fs.writeFileSync(indexFile(first.dir), JSON.stringify(index));
+  const expected = structuredClone(contract.pace);
+  for (const pulls of Object.values(expected)) for (const p of [pulls.kill, pulls.best]) if (p) p.at -= ago;
+  const server = await startServer(first.dir, { GUILD_CLOUD_CLEANUP_DELAY_MS: '200' });
+  try {
+    const logs = sent.map((id) => path.join(first.dir, 'pulldesk', 'logs', `${id}.log.gz`));
+    await until(() => !logs.some((file) => fs.existsSync(file)), 'the clean-up', 40000);
+    const bundle = await (await server.ask('addon/bundle')).json();
+    assert.deepEqual(bundle.pace, expected);
+  } finally {
+    await server.stop();
   }
 });
