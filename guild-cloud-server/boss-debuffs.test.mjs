@@ -467,6 +467,24 @@ test('a log that arrives after a damaged one is read at once, also when that one
   }
 });
 
+test('a pass asked for while a damaged log is being read does not read it again', async () => {
+  let fail = null;
+  const s = await setup([pull('p1', 1)], {
+    answer: () => {
+      if (fail) throw new Error('read again');
+      return new Promise((_, reject) => (fail = reject));
+    },
+  });
+  s.debuffs.onFullLog(s.desk.pulls[0]);
+  await until(() => fail, 'the log to be opened');
+  const pass = s.debuffs.backfill();
+  await new Promise(setImmediate);
+  await s.get(); // takes its turn at the file after the pass, so the pass has queued the pull
+  fail(new Error('incorrect data check'));
+  assert.equal(await pass, 0);
+  assert.deepEqual(s.reads, ['p1']);
+});
+
 test('a log that was locked for a moment is read by the next pass', async () => {
   const s = await setup([pull('p1', 1)]);
   const { readFullLog } = s.desk;

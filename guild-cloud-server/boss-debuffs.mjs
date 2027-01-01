@@ -191,7 +191,8 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
     const key = keyOf(pull);
     // Loaded first: with a file that can't be read, the log isn't either.
     const file = await load(key);
-    if (!pull.replaced && isRead(file, pull.id)) return;
+    // Read, or found damaged, while this one waited.
+    if (!pull.replaced && (isRead(file, pull.id) || failedRecently(pull.id))) return;
     if (tooOld(file, pull)) {
       await store(key, pull.id, null);
       return;
