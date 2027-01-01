@@ -72,11 +72,12 @@ const Seen = ({
         if (!live) return;
         const bad = answers.find((a) => !a.ok);
         if (bad && !bad.ok)
-          setFound(
-            bad.status === 404
-              ? { status: 'old' }
-              : { status: 'failed', error: bad.error },
-          );
+          setFound((was) => {
+            if (bad.status === 404) return { status: 'old' };
+            // Asked again by itself: what is shown stays, and the next ask may work.
+            if (was.status !== 'loading') return was;
+            return { status: 'failed', error: bad.error };
+          });
         else
           setFound({
             status: 'ready',

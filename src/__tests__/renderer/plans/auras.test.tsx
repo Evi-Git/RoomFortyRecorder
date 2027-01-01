@@ -15,6 +15,7 @@ let oldServer = false;
 let noDebuffs = false;
 /** The server hasn't read the old pulls yet. */
 let unread = false;
+let away = false;
 let failing: string[] = [];
 let held: ((encounterId: number) => Promise<void>) | null = null;
 let listed: unknown[] = [];
@@ -73,6 +74,8 @@ window.electron = {
             ],
           },
         };
+      if (away && ['auraList', 'planDebuffs'].includes(req.action as string))
+        return { ok: false, error: 'connect ECONNREFUSED' };
       if (req.action === 'auraList')
         return oldServer ? gone : { ok: true, data: { docs: listed } };
       if (req.action === 'planDebuffs') {
@@ -212,6 +215,8 @@ beforeEach(() => {
   oldServer = false;
   noDebuffs = false;
   unread = false;
+  away = false;
+  listed = [];
   failing = [];
   held = null;
   docs = {};
@@ -694,6 +699,26 @@ test('an empty list asks again every 30 seconds, and stops once it has debuffs',
   });
   await live('resync');
   expect(got.filter((r) => r.action === 'planDebuffs')).toHaveLength(asked);
+});
+
+test('a server that is away for a moment leaves the page as it was', async () => {
+  unread = true;
+  listed = [{ id: '3999', rules: 4 }];
+  await open();
+  const options = () => screen.getAllByRole('combobox')[0].textContent;
+  const before = options();
+  expect(before).toContain('3999');
+  away = true;
+  await act(async () => {
+    jest.advanceTimersByTime(30000);
+  });
+  await live('resync');
+  expect(screen.getByText(/After a server update it can take/)).toBeTruthy();
+  expect(options()).toBe(before);
+  away = false;
+  unread = false;
+  await live('resync');
+  expect(screen.getByRole('button', { name: /Synthetic Brand/ })).toBeTruthy();
 });
 
 test('an open page notices that the server was updated', async () => {

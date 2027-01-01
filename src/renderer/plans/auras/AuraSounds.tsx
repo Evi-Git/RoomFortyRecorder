@@ -78,16 +78,22 @@ const AuraSounds = ({
       if (!r.ok && r.status === 404) setListed({ status: 'old' });
       // Any other failure only costs the counts; the document says why.
       else
-        setListed({
-          status: 'ready',
-          counts: new Map(
-            r.ok ? r.data.docs.map((d) => [d.id, d.rules ?? 0]) : [],
-          ),
-          broken: r.ok
-            ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
-            : [],
-          failed: !r.ok,
-        });
+        setListed((was) =>
+          // A list that is here already is better than none.
+          !r.ok &&
+          (was.status === 'old' || (was.status === 'ready' && !was.failed))
+            ? was
+            : {
+                status: 'ready',
+                counts: new Map(
+                  r.ok ? r.data.docs.map((d) => [d.id, d.rules ?? 0]) : [],
+                ),
+                broken: r.ok
+                  ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
+                  : [],
+                failed: !r.ok,
+              },
+        );
     });
     return () => {
       live = false;
