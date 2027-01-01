@@ -48,9 +48,15 @@ local function listen(events, want)
   end
 end
 
+-- Healers.lua came with an update, and the game finds a new file only after a restart.
+-- Until then the rest works without it.
+local function healers(what, ...)
+  return Auras.Healers and Auras.Healers[what](...)
+end
+
 --- Hear about the end of a fight only while something waits for it.
 function Auras.WatchPending()
-  listen(RETRY_EVENTS, Auras.Display.IsPending() or Auras.Healers.IsPending())
+  listen(RETRY_EVENTS, Auras.Display.IsPending() or healers("IsPending"))
 end
 
 local function tellAboutOthers()
@@ -64,33 +70,33 @@ end
 function Auras.Refresh()
   if not RF.IsWoW then return end
   local on = Auras.IsOn()
-  local healers = on and (RF.Profile.Get("auras.glow") == true or RF.Profile.Get("auras.overview") == true)
+  local forHealers = on and (RF.Profile.Get("auras.glow") == true or RF.Profile.Get("auras.overview") == true)
   listen({ WORLD_EVENT }, on)
-  listen(ROSTER_EVENTS, healers or on and RF.Profile.Get("auras.cotank") == true)
-  listen({ FIGHT_EVENT, SPEC_EVENT, NAME_EVENT }, healers)
+  listen(ROSTER_EVENTS, forHealers or on and RF.Profile.Get("auras.cotank") == true)
+  listen({ FIGHT_EVENT, SPEC_EVENT, NAME_EVENT }, forHealers)
   if on and wasOn == false then tellAboutOthers() end -- switched on, not logged in with it on
   wasOn = on
   local active = on and inPlace()
   Auras.Display.Update(active)
-  Auras.Healers.Update(active)
+  healers("Update", active)
   Auras.WatchPending()
 end
 
 function Auras.OnEvent(event)
   if event == "PLAYER_REGEN_ENABLED" or event == "ADDON_RESTRICTION_STATE_CHANGED" then
     Auras.Display.Retry()
-    Auras.Healers.Retry()
+    healers("Retry")
   elseif event == WORLD_EVENT then
     Auras.Refresh()
   elseif event == FIGHT_EVENT then
-    Auras.Healers.OnFightStart()
+    healers("OnFightStart")
   elseif event == SPEC_EVENT then
-    Auras.Healers.Later(true)
+    healers("Later", true)
   elseif event == NAME_EVENT then
-    Auras.Healers.Later()
+    healers("Later")
   else
     Auras.Display.UpdateCoTank(Auras.IsOn() and inPlace())
-    Auras.Healers.Later()
+    healers("Later")
   end
   Auras.WatchPending()
 end
@@ -110,7 +116,7 @@ RF.RegisterCallback("SETTING_CHANGED", Auras, function(_, key)
 end)
 local function setPreviewing(on)
   Auras.Display.SetPreviewing(on)
-  Auras.Healers.SetPreviewing(on)
+  healers("SetPreviewing", on)
 end
 RF.RegisterCallback("PREVIEW_ENTERED", Auras, function() setPreviewing(true) end)
 RF.RegisterCallback("PREVIEW_EXITED", Auras, function() setPreviewing(false) end)

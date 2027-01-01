@@ -132,5 +132,5 @@ end
 
 if RF.IsWoW and RF.Preview then
   for _, d in ipairs(Display.LIST) do RF.Preview.RegisterGroup(group(d)) end
-  RF.Preview.RegisterGroup(raidGroup(Healers.OVERVIEW))
+  if Healers then RF.Preview.RegisterGroup(raidGroup(Healers.OVERVIEW)) end -- see Core.lua
 end

@@ -527,6 +527,27 @@ test("aura healers: without the container template, one line and quiet", functio
   end)
 end)
 
+test("aura healers: until WoW is restarted after the update, the rest of Auras works without them", function()
+  healer(3, function(G, env)
+    G.RF.Auras.Healers = nil -- the game doesn't find the new file yet
+    local groups = #G.RF.Preview.GetAnchorConfigs()
+    t.loadAddonFile("assets/addon/RoomForty_Auras/Sample.lua")
+    assertEqual(#G.RF.Preview.GetAnchorConfigs(), groups)
+    G.set("auras.mine", true)
+    G.both()
+    assertEqual(#G.containers, 1)
+    assertTrue(G.container("mine").enabled)
+    G.fight()
+    G.set("auras.mineSize", 50)
+    for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "UNIT_NAME_UPDATE", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" }) do G.fire(event) end
+    G.peace()
+    assertEqual(G.container("mine").groups.debuffs.buttons[1].w, 50)
+    G.RF.Preview.Enter()
+    G.RF.Preview.Exit()
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
 test("aura healers: a changed look is put on every button, or on none while they are locked", function()
   healer(4, function(G)
     G.addFrames(5)
