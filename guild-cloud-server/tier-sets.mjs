@@ -3,10 +3,10 @@
 // gives (`content.tierSets` in simc-items.mjs).
 //
 // Nothing in Blizzard's data ties a set to a raid, and the next season's sets are
-// there from patch day, before its raid opens. So TIER_RAIDS names each raid's set
-// numbers; a raid newer than the list gets the newest sets that cover every class.
-// Either way a piece counts only when its own item data says it is one class's
-// armor for a tier slot.
+// there from patch day, before its raid opens. So TIER_SEASONS has each season's
+// set numbers; a raid newer than the list gets the newest sets that cover every
+// class. Either way a piece counts only when its own item data says it is one
+// class's armor for a tier slot.
 //
 // Kept in <storage>/loot/tier-sets.json, which simc-check.mjs shares. A full
 // answer is kept for good. What is missing is asked for again after a day, or
@@ -20,7 +20,7 @@ import { SPECS } from './simc-items.mjs';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
-/** How long a sim waits for a look-up: about 80 small requests, one at a time. */
+/** How long a sim waits for a look-up: about 80 small requests, one at a time to be polite. */
 const WAIT_MS = 2 * 60 * 1000;
 // Limits for one look-up, should the data look different one day.
 const MAX_PIECES = 10;
@@ -31,7 +31,7 @@ const MAX_SETS = 150;
  * first and last number of its class sets, oldest first. A new season gets a line
  * here (docs/NewRaid.md).
  */
-export const TIER_RAIDS = [
+export const TIER_SEASONS = [
   { name: 'The Venomous Abyss', raids: [1317, 1320, 1324], sets: [2055, 2067] },
   { name: 'The Worldcore', raids: [1327], sets: [2116, 2128] },
 ];
@@ -61,11 +61,11 @@ export const pieceOf = (item) => {
   return { cls, slot };
 };
 
-/** Where the newest season that one of these raids belongs to is in TIER_RAIDS, or -1. */
-const seasonOf = (raids) => TIER_RAIDS.findLastIndex((season) => raids.some((r) => season.raids.includes(r.id) || season.name === r.name));
+/** The newest season one of these raids belongs to, as its place in TIER_SEASONS, or -1. */
+const seasonOf = (raids) => TIER_SEASONS.findLastIndex((season) => raids.some((r) => season.raids.includes(r.id) || season.name === r.name));
 
 /** Ids of the raids of the seasons before these raids' own: what they gave is last season's. */
-export const pastRaids = (raids) => new Set(TIER_RAIDS.slice(0, Math.max(seasonOf(raids), 0)).flatMap((season) => season.raids));
+export const pastRaids = (raids) => new Set(TIER_SEASONS.slice(0, Math.max(seasonOf(raids), 0)).flatMap((season) => season.raids));
 
 /** What `sets` lacks, for a person: "Mage, Priest (head, legs)", or '' when nothing. */
 export const missingPieces = (sets) => {
@@ -78,13 +78,13 @@ export const missingPieces = (sets) => {
 
 /** Which sets to look for: `sets` (first and last number), or `after` for a raid newer than the list. Null: neither. */
 const wantedFor = (raids) => {
-  const season = TIER_RAIDS[seasonOf(raids)];
+  const season = TIER_SEASONS[seasonOf(raids)];
   // The key holds the numbers: correcting them in a release asks again.
   if (season) return { key: season.sets.join('-'), name: season.name, sets: season.sets };
   const newest = Math.max(0, ...raids.map((r) => r.id).filter(isId));
-  if (newest <= Math.max(...TIER_RAIDS.flatMap((r) => r.raids))) return null;
+  if (newest <= Math.max(...TIER_SEASONS.flatMap((r) => r.raids))) return null;
   const name = raids.find((r) => r.id === newest).name || `raid ${newest}`;
-  return { key: `raid-${newest}`, name, after: Math.max(...TIER_RAIDS.map((r) => r.sets[1])) };
+  return { key: `raid-${newest}`, name, after: Math.max(...TIER_SEASONS.map((r) => r.sets[1])) };
 };
 
 /** One set: [class, { HEAD, ..., set }], or null when it isn't one class's. `whole`: nothing less than the five pieces. */
@@ -96,7 +96,6 @@ const readSet = async (get, set, whole = false) => {
   const pieces = {};
   const twice = new Set();
   for (const id of ids) {
-    // eslint-disable-next-line no-await-in-loop -- one at a time, to be polite
     const piece = pieceOf(await get(`/data/wow/item/${id}`));
     if (piece) {
       if (cls && cls !== piece.cls) return null;
@@ -117,7 +116,6 @@ const newestSets = async (get, after) => {
   let run = new Map();
   let last = null;
   for (const id of ids.slice(0, MAX_SETS)) {
-    // eslint-disable-next-line no-await-in-loop -- one at a time, to be polite
     const got = await readSet(get, id, true);
     if (!got || id !== last - 1 || run.has(got[0])) run = new Map();
     last = id;
@@ -178,7 +176,6 @@ export const createTierSets = ({ dir, journal, now = Date.now, log = console.war
       if (wanted.sets) {
         for (let id = wanted.sets[0]; id <= wanted.sets[1]; id += 1) {
           if (Object.values(sets).some((s) => s?.set === id && isFull(s))) continue;
-          // eslint-disable-next-line no-await-in-loop -- one at a time, to be polite
           const [cls, pieces] = (await readSet(get, id)) ?? [];
           // A class keeps its first full set.
           if (cls && !isFull(sets[cls])) sets[cls] = pieces;

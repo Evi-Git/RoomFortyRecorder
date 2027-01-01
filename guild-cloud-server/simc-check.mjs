@@ -18,7 +18,7 @@ import { raidZoneAt } from './season.mjs';
 import { buildSimcInput } from './simc-input.mjs';
 import { isTwoHander, simcSlot, specOf } from './simc-items.mjs';
 import { runSimc, runStages, SimRunError, threadsFor } from './simc-runner.mjs';
-import { createTierSets, missingPieces, TIER_RAIDS } from './tier-sets.mjs';
+import { createTierSets, missingPieces } from './tier-sets.mjs';
 
 // Measured on one PC: the short test sim took 5 s on one thread, and one
 // character with about 50 drops 560 s of one thread's time.
@@ -250,13 +250,12 @@ const check = async (run, threads, cores, out, now, limitMs) => {
  */
 const tierLine = async (env, fetchImpl, now) => {
   const name = raidZoneAt(now() + WEEK_MS);
-  const start = `Tier pieces of ${name}:`;
-  const raid = TIER_RAIDS.find((r) => r.name === name);
-  if (!raid) return `${start} its set numbers are not in tier-sets.mjs yet (docs/NewRaid.md).`;
   const storage = path.resolve(env.GUILD_CLOUD_STORAGE_PATH || path.join(path.dirname(here), 'data'));
   const journal = createJournal({ storage, env, fetchImpl });
   const tierSets = createTierSets({ dir: path.join(storage, 'loot'), journal: () => journal, now, log: () => {} });
-  const { sets, problem } = await tierSets.of([{ id: raid.raids[0] }], { again: true });
+  const { name: season, sets, problem } = await tierSets.of([{ name }], { again: true });
+  const start = `Tier pieces of ${name}:`;
+  if (!season) return `${start} its set numbers are not in tier-sets.mjs yet (docs/NewRaid.md).`;
   const missing = missingPieces(sets);
   if (!missing) return `${start} all known, so tokens and catalyst versions are simmed.`;
   const why = problem ? `not all known. ${shown(problem, 300).replace(/\.$/, '')}.` : `Blizzard has none for ${missing}.`;

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createJournal } from './journal.mjs';
 import { fakeGameData, GAME_DATA_ENV, pieceAnswer, TIER_CLASSES } from './simc-test-data.mjs';
-import { createTierSets, missingPieces, pastRaids, pieceOf, TIER_RAIDS } from './tier-sets.mjs';
+import { createTierSets, missingPieces, pastRaids, pieceOf, TIER_SEASONS } from './tier-sets.mjs';
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -245,8 +245,8 @@ test('two seasons share the file, and `again` does not wait for the next day', a
 });
 
 test('the list: thirteen sets a season, oldest first', () => {
-  for (const { name, sets } of TIER_RAIDS) assert.equal(sets[1] - sets[0], 12, name);
+  for (const { name, sets } of TIER_SEASONS) assert.equal(sets[1] - sets[0], 12, name);
   const order = (list) => assert.deepEqual(list, [...list].sort((a, b) => a - b));
-  order(TIER_RAIDS.flatMap((r) => r.sets));
-  order(TIER_RAIDS.flatMap((r) => r.raids));
+  order(TIER_SEASONS.flatMap((r) => r.sets));
+  order(TIER_SEASONS.flatMap((r) => r.raids));
 });
