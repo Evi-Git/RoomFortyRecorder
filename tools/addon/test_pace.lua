@@ -93,6 +93,9 @@ local function newCurve(g, isColor)
   function c.AddPoint(_, x, y)
     assert(type(x) == "number", "AddPoint wants a number")
     assert(isColor and type(y) == "table" and type(y.r) == "number" or not isColor and type(y) == "number", "AddPoint")
+    -- Blizzard doesn't say what happens with these, so we don't ask for it.
+    assert(x >= 0 and x <= 1, "a point outside 0 to 1")
+    for _, p in ipairs(points) do assert(p[1] ~= x, "two points in one place") end
     points[#points + 1] = { x, y }
     table.sort(points, function(a, b) return a[1] < b[1] end)
   end
@@ -337,6 +340,8 @@ test("Pace: the shared contract's data is read as it says", function()
     assertEqual(Pace.For(3541, 15).text, "best pull, " .. day(1798690500) .. ", 66% left")
     g.set("qol.paceWith", "best")
     assertEqual(Pace.For(3540, 16).text, "best pull, " .. day(1798690000) .. ", 12% left")
+    local fifth = kill("1000,900", 3, os.time({ year = 2026, month = 12, day = 5, hour = 12 }))
+    assertEqual(Pace.Read({ kill = fifth }, "kill").text, "last kill, Dec 5")
     -- And on screen: 13.5 s into the kill the boss had 70.5%.
     g.set("qol.paceWith", "kill")
     g.start(3540, 16)
@@ -359,6 +364,9 @@ test("Pace: between two values it goes straight, and a kill ends at 0%", functio
     -- A wipe says nothing past its last value.
     near(at(kill("1000,900,500", 6), "best", 6), 50)
     assertEqual(at(kill("1000,900,500", 6), "best", 6.1), nil)
+    -- A kill may be written up to two values short; more is a line that was cut.
+    near(at(kill("1000,900,500", 12), "kill", 9), 25)
+    assertEqual(at(kill("1000,900,500", 13), "kill", 9), nil)
     -- The boss got health back after 6 seconds of a kill that took 300.
     near(at(kill("1000,900,500", 300), "kill", 6), 50)
     assertEqual(at(kill("1000,900,500", 300), "kill", 6.1), nil, "a second health bar")
@@ -473,6 +481,35 @@ test("Pace: the game draws then minus now: bar, number, color and the enemy's na
   end)
 end)
 
+test("Pace: a whole fight, now behind and now ahead, is right at every step", function()
+  local values = {}
+  for value in string.gmatch(STEADY.hp, "%d+") do values[#values + 1] = value / 10 end
+  everyVersion({ pace = { ["3540-16"] = { kill = STEADY } } }, function(g)
+    g.start()
+    g.run(10, 95)
+    local checked = { green = 0, red = 0 }
+    for i = 1, 400 do -- 200 seconds: also a little past the old kill
+      local seconds = 10 + i / 2
+      local i0 = math.min(math.floor(seconds / 3) + 1, #values)
+      local old = values[i0] + ((values[i0 + 1] or 0) - values[i0]) * (seconds / 3 + 1 - i0)
+      if seconds >= 198 then old = 0 end
+      local now = math.max(0, math.min(100, old + 4 * math.sin(seconds / 15)))
+      g.units.boss1.health = now
+      g.run(0.5)
+      -- The game rounds the last digit, and our clock here adds up twentieths of a second.
+      local shown = assert(tonumber(string.match(g.number(), "^([%+%-]%d+%.%d)%%$")), g.number())
+      assertTrue(math.abs(shown - (old - now)) < 0.11, seconds .. " s: " .. shown .. ", not " .. old - now)
+      if math.abs(old - now) > 1.1 then
+        local want = old > now and "green" or "red"
+        assertEqual(g.color(), want, seconds .. " s")
+        checked[want] = checked[want] + 1
+      end
+    end
+    assertTrue(checked.green > 80 and checked.red > 80)
+    assertEqual(#g.chat, 0)
+  end)
+end)
+
 test("Pace: at most two updates a second, and one clock for the whole pull", function()
   game({ pace = { ["3540-16"] = { kill = STEADY } } }, function(g)
     g.start()
@@ -540,7 +577,21 @@ test("Pace: every case of 'it shows nothing'", function()
     g.run(40, 12.3)
     assertEqual(g.number(), "-12.3%")
     assertEqual(g.full(), 0)
+    assertEqual(g.color(), "red", "colored to the end")
     assertEqual(g.tickers, 1)
+  end)
+end)
+
+test("Pace: a boss that couldn't be hit at first last time", function()
+  everyVersion({ pace = { ["3540-16"] = { kill = kill(steady(100, 100, 60) .. "," .. steady(99, 1, 60), 123) } } }, function(g)
+    g.start()
+    g.run(20, 90)
+    assertEqual(g.number(), "+10.0%")
+    assertEqual(g.color(), "green")
+    g.run(20, 100)
+    assertEqual(g.number(), "+0.0%", "and we wait for it now")
+    assertEqual(g.full(), 0.5)
+    assertEqual(g.color(), "white")
   end)
 end)
 

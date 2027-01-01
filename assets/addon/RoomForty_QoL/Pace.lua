@@ -125,11 +125,12 @@ local function aim(health)
   line:AddPoint(1, health - 100)
 end
 
+-- Past its last point a curve stays as it is there.
 local function aimColors(health)
   colors:ClearPoints()
-  colors:AddPoint((health - COLOR_POINTS) / 100, green)
+  if health > COLOR_POINTS then colors:AddPoint((health - COLOR_POINTS) / 100, green) end
   colors:AddPoint(health / 100, white)
-  colors:AddPoint((health + COLOR_POINTS) / 100, red)
+  if health < 100 - COLOR_POINTS then colors:AddPoint((health + COLOR_POINTS) / 100, red) end
 end
 
 local function paint(d, unit, health)
