@@ -226,16 +226,15 @@ local function styleRing(button, parts, look)
   parts.name:SetJustifyH("CENTER")
 end
 
--- Whose debuff it is, when it isn't mine.
+local TAG_SIZE = { icon = 0.25, bar = 0.5, ring = 0.12 } -- of the picture's size
+
+-- Whose debuff it is, when it isn't mine. Our own text, never handed to Blizzard.
 local function styleTag(button, parts, look)
-  RF.Theme.StyleFontString(parts.tag, math.max(9, math.floor(look.size * (look.as == "ring" and 0.12 or 0.25))), "accentText", "hud")
+  RF.Theme.StyleFontString(parts.tag, math.max(9, math.floor(look.size * TAG_SIZE[look.as])), "accentText", "hud")
   parts.tag:SetText(CO_TANK)
   parts.tag:ClearAllPoints()
-  if look.as == "bar" then -- before the debuff's name
-    parts.tag:SetPoint("LEFT", button, "LEFT", look.size + 4, 0)
-    parts.name:ClearAllPoints()
-    parts.name:SetPoint("LEFT", parts.tag, "RIGHT", 5, 0)
-    parts.name:SetPoint("RIGHT", button, "RIGHT", -look.text * 3, 0)
+  if look.as == "bar" then
+    parts.tag:SetPoint("RIGHT", button, "LEFT", -4, 0) -- in front: the bar has the debuff's name
   elseif look.as == "ring" then
     parts.tag:SetPoint("BOTTOM", button, "CENTER", 0, look.size * 0.18)
   else
@@ -439,7 +438,7 @@ end
 
 --- The pictures on raid frames, in the order of a raider's buttons.
 function Pictures.Glows()
-  return glows
+  return { unpack(glows) } -- Healers.lua keeps its list until it has changed the buttons
 end
 
 -- A changed look is put on all pictures of its kind at once, or not at all while they are

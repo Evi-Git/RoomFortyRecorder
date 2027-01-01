@@ -198,7 +198,8 @@ end)
 
 test("aura pictures: big text says the rule's words, else its name", function()
   game({ always = { rule("ua", "me", "text", nil, { show = { as = "text", text = "Spread" } }), rule("ub", "me", "text"),
-    rule("uc", "cotank", "text", nil, { show = { as = "text", text = "Taunt" } }), rule("ud", "cotank", "icon") } }, function(G)
+    rule("uc", "cotank", "text", nil, { show = { as = "text", text = "Taunt" } }), rule("ud", "cotank", "icon"), rule("ue", "cotank", "bar"),
+    rule("uf", "cotank", "ring"), rule("ug", "me", "bar") } }, function(G)
     G.on()
     local function words(c, key)
       for _, fs in ipairs(c.slots[key].button.texts) do
@@ -207,8 +208,11 @@ test("aura pictures: big text says the rule's words, else its name", function()
     end
     assertEqual(words(on(G, "player"), "text1"), "Spread")
     assertEqual(words(on(G, "player"), "text2"), "Synthetic ub")
-    assertEqual(words(on(G, "raid2"), "text3"), "Co-tank: Taunt")
-    assertEqual(words(on(G, "raid2"), "icon4"), "Co-tank", "whose it is, on the same place as mine")
+    assertEqual(words(on(G, "raid2"), "text4"), "Co-tank: Taunt")
+    for _, key in ipairs({ "icon5", "bar6", "ring7" }) do
+      assertEqual(words(on(G, "raid2"), key), "Co-tank", "whose it is, on the same place as mine: " .. key)
+    end
+    assertEqual(words(on(G, "player"), "bar3"), nil)
   end)
 end)
 
