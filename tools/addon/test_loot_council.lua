@@ -600,6 +600,13 @@ t.mocked(function(mock)
     assertTrue(ui(o).trades:IsShown())
     click(ui(o).trades)
     assertEqual(opened, 1)
+    -- Another font makes it wider: the ones next to it move along.
+    local x
+    ui(o).hide.SetPoint = function(_, _, _, _, left) x = left end
+    ui(o).trades.GetWidth = function() return 300 end
+    o.RF.FireCallback("SETTING_CHANGED", "core.font", "Urbanist")
+    step(w)
+    assertTrue(x ~= nil and x <= -318, tostring(x))
   end)
 
   test("6.2c council: 40 raiders and 10 items redraw once a frame from pooled rows", function()

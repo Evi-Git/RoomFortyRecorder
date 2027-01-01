@@ -193,6 +193,22 @@ test("Jobs: a word another addon has stays theirs", function()
   end)
 end)
 
+test("Jobs: a hidden value among the slash words is not looked into (#365 A1)", function()
+  local HIDDEN, lower = "\1hidden", string.lower
+  string.lower = function(s)
+    if s == HIDDEN then error("touched a hidden value") end
+    return lower(s)
+  end
+  local ok, err = pcall(game, { before = function()
+    _G.SLASH_SECRET1 = HIDDEN
+    _G.issecretvalue = function(v) return v == HIDDEN end
+  end }, function()
+    assertEqual(_G.SLASH_ROOMFORTYPULL1, "/pull")
+  end)
+  string.lower = lower
+  if not ok then error(err, 0) end
+end)
+
 test("Jobs: with a boss mod we take neither word", function()
   game({ before = bigWigs }, function()
     assertEqual(_G.SLASH_ROOMFORTYPULL1, nil)
@@ -439,6 +455,36 @@ test("Jobs: from one chosen place straight into another is a new visit", functio
     g.map = 2901
     g.go("party", 23)
     assertTrue(g.log)
+  end)
+end)
+
+test("Jobs: a queue straight from one battleground into another is a new visit (#370 A2)", function()
+  for _, kind in ipairs({ { "bg", "pvp" }, { "arena", "arena" } }) do
+    game({}, function(g)
+      choose(g, kind[1])
+      g.map = 726
+      g.go(kind[2])
+      assertTrue(g.log)
+      g.log = false -- /combatlog, in the first match
+      g.fire("ZONE_CHANGED_NEW_AREA")
+      assertFalse(g.log, "off stays off in the same one")
+      g.map = 2106
+      g.go(kind[2])
+      assertTrue(g.log, kind[1])
+    end)
+  end
+end)
+
+test("Jobs: with the log switched off, a slow difficulty sets no timer (#370 A3)", function()
+  game({}, function(g)
+    g.RF.Profile.SetOverride("qol.autoCombatLog", false)
+    g.run(10)
+    local timers = #g.timers
+    g.go("raid", 0)
+    assertEqual(#g.timers, timers)
+    g.RF.Profile.SetOverride("qol.autoCombatLog", true)
+    g.go("raid", 0)
+    assertTrue(#g.timers > timers)
   end)
 end)
 

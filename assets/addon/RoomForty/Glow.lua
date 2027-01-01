@@ -34,34 +34,40 @@ local FRAME_PATTERNS = {
   { "CompactPartyFrameMember%d", 5 },
 }
 
-local frameNames = nil
+local frameNames = {} -- per pattern, made once
+local lastPattern = nil -- where the last frame was found: the next one is there, too
 local active = {} -- id -> { names, color, overlays = { frame, ... } }
 local free = {}
 
-local function allFrameNames()
-  if frameNames then
-    return frameNames
+local function namesOf(p)
+  local names = frameNames[p]
+  if names then
+    return names
   end
-  frameNames = {}
-  for p = 1, #FRAME_PATTERNS do
-    local pat = FRAME_PATTERNS[p]
-    for a = 1, pat[2] do
-      if pat[3] then
-        for b = 1, pat[3] do
-          frameNames[#frameNames + 1] = string.format(pat[1], a, b)
-        end
-      else
-        frameNames[#frameNames + 1] = string.format(pat[1], a)
+  names = {}
+  local pat = FRAME_PATTERNS[p]
+  for a = 1, pat[2] do
+    if pat[3] then
+      for b = 1, pat[3] do
+        names[#names + 1] = string.format(pat[1], a, b)
       end
+    else
+      names[#names + 1] = string.format(pat[1], a)
     end
   end
-  return frameNames
+  frameNames[p] = names
+  return names
 end
 
 -- ---- Raider name -> unit token -----------------------------------------------
 
--- Last roster whose names were all readable. Only used where `UnitName` is secret.
-local roster = { members = {}, size = -1, raid = false }
+local RAID_UNITS, PARTY_UNITS = {}, { "player", "party1", "party2", "party3", "party4" }
+for i = 1, 40 do
+  RAID_UNITS[i] = "raid" .. i
+end
+
+-- Last roster whose names were all readable: name keys by place in the unit list.
+local roster = { short = {}, full = {}, size = -1, raid = false }
 
 local function groupState()
   local raid = type(IsInRaid) == "function" and IsInRaid() == true
@@ -69,34 +75,27 @@ local function groupState()
   return raid, size
 end
 
+-- The units to look at, and how many of them.
 local function groupUnits(raid, size)
-  local units = {}
   if raid then
-    for i = 1, size do
-      units[i] = "raid" .. tostring(i)
-    end
-  else
-    units[1] = "player"
-    for i = 1, 4 do
-      units[#units + 1] = "party" .. tostring(i)
-    end
+    return RAID_UNITS, math.min(size, #RAID_UNITS)
   end
-  return units
+  return PARTY_UNITS, #PARTY_UNITS
 end
 
--- `{ unit, short, full }`, or nil; the second result is true when the name is secret.
+-- `short, full` name keys, or nil; the third result is true when the name is secret.
 local function readMember(unit)
   local n, realm = UnitName(unit)
   if RF.IsSecret(n) or RF.IsSecret(realm) then
-    return nil, true
+    return nil, nil, true
   end
   if not n then
-    return nil, false
+    return nil, nil, false
   end
   if (realm == nil or realm == "") and type(GetNormalizedRealmName) == "function" then
     realm = GetNormalizedRealmName()
   end
-  return { unit = unit, short = RF.AddonKey(n, ""), full = RF.AddonKey(n, realm) }, false
+  return RF.AddonKey(n, ""), RF.AddonKey(n, realm), false
 end
 
 --- Remember who is which unit while names are readable. When they are not, the old
@@ -107,19 +106,20 @@ function Glow.CacheRoster()
     return
   end
   local raid, size = groupState()
-  local units = groupUnits(raid, size)
-  local members = {}
-  for i = 1, #units do
-    local member, secret = readMember(units[i])
-    if secret then
+  local units, count = groupUnits(raid, size)
+  for i = 1, count do
+    local n, realm = UnitName(units[i])
+    if RF.IsSecret(n) or RF.IsSecret(realm) then
       if raid ~= roster.raid or size ~= roster.size then
-        roster.members, roster.size = {}, -1
+        roster.size = -1
       end
       return
     end
-    members[#members + 1] = member
   end
-  roster.members, roster.size, roster.raid = members, size, raid
+  for i = 1, count do
+    roster.short[i], roster.full[i] = readMember(units[i])
+  end
+  roster.size, roster.raid = size, raid
 end
 
 --- Group unit token for a raider name (`Name` or `Name-Realm`), or nil.
@@ -131,22 +131,25 @@ function Glow.FindUnit(name)
   if wanted == "" then
     return nil
   end
-  local field = string.find(name, "-", 1, true) and "full" or "short"
+  local withRealm = string.find(name, "-", 1, true) ~= nil
   local raid, size = groupState()
-  local units = groupUnits(raid, size)
-  local anySecret = false
-  for i = 1, #units do
-    local member, secret = readMember(units[i])
-    anySecret = anySecret or secret
-    if member and member[field] == wanted then
-      return member.unit
+  local units, count = groupUnits(raid, size)
+  if roster.raid == raid and roster.size == size then
+    local keys = withRealm and roster.full or roster.short
+    for i = 1, count do
+      if keys[i] == wanted then
+        local short, full, secret = readMember(units[i])
+        if secret or (withRealm and full or short) == wanted then
+          return units[i]
+        end
+        break -- not the same raid any more
+      end
     end
   end
-  if anySecret and roster.raid == raid and roster.size == size then
-    for i = 1, #roster.members do
-      if roster.members[i][field] == wanted then
-        return roster.members[i].unit
-      end
+  for i = 1, count do
+    local short, full = readMember(units[i])
+    if short and (withRealm and full or short) == wanted then
+      return units[i]
     end
   end
   return nil
@@ -188,6 +191,19 @@ local function isPlayerUnit(unit)
   return ok and not RF.IsSecret(same) and same == true
 end
 
+local function findAmong(names, unit, isPlayer)
+  for i = 1, #names do
+    local frame = _G[names[i]]
+    if frame and usable(frame) then
+      local shown = frameUnit(frame)
+      if shown == unit or (isPlayer and shown == "player") then
+        return frame
+      end
+    end
+  end
+  return nil
+end
+
 --- The visible raid frame that shows `unit`, or nil.
 function Glow.FindFrame(unit)
   if type(_G.LibStub) == "table" or type(_G.LibStub) == "function" then
@@ -199,16 +215,17 @@ function Glow.FindFrame(unit)
       end
     end
   end
-  local names = allFrameNames()
   -- VuhDo shows you as "player", not "raidN", even in a raid.
   local isPlayer = isPlayerUnit(unit)
-  for i = 1, #names do
-    local frame = _G[names[i]]
-    if frame and usable(frame) then
-      local shown = frameUnit(frame)
-      if shown == unit or (isPlayer and shown == "player") then
-        return frame
-      end
+  local found = lastPattern and findAmong(namesOf(lastPattern), unit, isPlayer)
+  if found then
+    return found
+  end
+  for p = 1, #FRAME_PATTERNS do
+    found = findAmong(namesOf(p), unit, isPlayer)
+    if found then
+      lastPattern = p
+      return found
     end
   end
   return nil
@@ -241,6 +258,24 @@ local function newOverlay()
     fade:SetDuration(0.45)
   end
   return f
+end
+
+local READY = 2 -- glows kept ready for the first pull
+
+--- Make what the first glow needs, for a plan that has one: names and frames take a
+--- moment that a pull shouldn't.
+function Glow.Prepare()
+  if not RF.IsWoW then
+    return
+  end
+  for p = 1, #FRAME_PATTERNS do
+    namesOf(p)
+  end
+  for _ = #free + 1, next(active) == nil and READY or 0 do
+    local f = newOverlay()
+    f:Hide()
+    free[#free + 1] = f
+  end
 end
 
 local ABOVE_HIGH = { DIALOG = true, FULLSCREEN = true, FULLSCREEN_DIALOG = true, TOOLTIP = true }
@@ -337,12 +372,32 @@ function Glow.Refresh()
   end
 end
 
+-- Nobody reads the group for a glow that can't show.
+local function wanted()
+  return RF.IsModuleEnabled("Reminders") and RF.Profile.Get("reminders.glowUnits") ~= false
+end
+
 if RF.IsWoW then
   local events = CreateFrame("Frame")
   events:RegisterEvent("GROUP_ROSTER_UPDATE")
   events:RegisterEvent("PLAYER_ENTERING_WORLD")
   local pending = false
+  RF.RegisterCallback("PROFILE_CHANGED", Glow, function()
+    if wanted() then
+      Glow.CacheRoster()
+    end
+  end)
+  RF.RegisterCallback("SETTING_CHANGED", Glow, function(_, key)
+    if (key == "modules.Reminders.enabled" or key == "reminders.glowUnits") and wanted() then
+      Glow.CacheRoster()
+    end
+  end)
   events:SetScript("OnEvent", function()
+    lastPattern = nil -- the preferred frames may be there only now
+    if not wanted() then
+      roster.size = -1 -- who is who may be different when it is switched on again
+      return
+    end
     Glow.CacheRoster()
     if next(active) == nil or pending then
       return

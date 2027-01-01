@@ -237,6 +237,16 @@ local function acquireItem(idx)
   return w
 end
 
+--- Make the rows for `count` reminders at once now, rather than in the first pull.
+function Display.Prepare(count)
+  if not RF.IsWoW then
+    return
+  end
+  for i = #itemPool + 1, math.min(count, tonumber(getSetting("reminders.maxVisible", 6)) or 6) do
+    acquireItem(i):Hide()
+  end
+end
+
 local function positionItem(widget, anchorFrame, groupIdx, width, height, growth, gap, extraVertical, centerH)
   local step = groupIdx - 1
   local g = gap or 6
@@ -395,8 +405,8 @@ function Display.RenderReminders(visibleList)
     if enabledGroup then
       renderedCount = renderedCount + 1
       local w = acquireItem(renderedCount)
-      local isUrgent = item.urgent == true
-      local borderKey = (isUrgent and st.urgentGlow) and "statusRed" or "borderHairline"
+      local isUrgent = item.urgent == true and st.urgentGlow
+      local borderKey = isUrgent and "statusRed" or "borderHairline"
       -- The note's own `colors:`; nil for most reminders.
       local custom = rem.colors
       local groupKey = Display.ResolveGroupKey(effMode)
@@ -433,7 +443,7 @@ function Display.RenderReminders(visibleList)
           w.iconFrame:ClearAllPoints()
           w.iconFrame:SetAllPoints(w)
           RF.Theme.ApplyBackdrop(w.iconFrame, "bgShell", borderKey)
-          if custom and not (isUrgent and st.urgentGlow) then
+          if custom and not isUrgent then
             w.iconFrame:SetBackdropBorderColor(custom[1], custom[2], custom[3], 1)
           end
           RF.Theme.ApplyIconCrop(w.iconTex)
@@ -465,7 +475,7 @@ function Display.RenderReminders(visibleList)
             end
           end
           w.ring:Layout(w, circleSz, w.label)
-          local ringCol = custom or (isUrgent and st.urgentGlow and pal.statusAmber) or pal.textPrimary
+          local ringCol = custom or (isUrgent and pal.statusAmber) or pal.textPrimary
           w.ring:SetSwipeColor(ringCol[1], ringCol[2], ringCol[3], 1)
           w.ring:Show()
           RF.Theme.StyleFontString(w.label, circleFontSize, "textPrimary", "hud")
