@@ -375,9 +375,10 @@ const lower = (v) => String(v ?? '').trim().toLowerCase();
  * @param {object} [options.hub]  live.mjs (broadcast)
  * @param {object} [options.env]
  * @param {string} [options.storage]
+ * @param {() => boolean} [options.simsReady]  our own sims can run (simc-queue.mjs)
  * @param {object} [options.profileOptions] test hooks for character-profiles (fetchImpl, now, limits, log, warn)
  */
-export const createRoster = ({ collab, pullDesk = () => null, members = null, hub = null, env = {}, storage, profileOptions = {} } = {}) => {
+export const createRoster = ({ collab, pullDesk = () => null, members = null, hub = null, env = {}, storage, simsReady, profileOptions = {} } = {}) => {
   /** The roster's characters that count (not inactive): [{ key, name, realm, class, spec }]. */
   const rosterChars = async () => {
     const team = await collab?.peek?.(ROSTER_TYPE, ROSTER_ID);
@@ -395,6 +396,7 @@ export const createRoster = ({ collab, pullDesk = () => null, members = null, hu
         members,
         rosterChars,
         onUpdate: () => hub?.broadcast?.('rosterReport', {}),
+        simsReady,
         ...profileOptions,
       })
     : null;

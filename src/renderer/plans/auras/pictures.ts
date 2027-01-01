@@ -1,9 +1,8 @@
 // [RoomFortyRecorder] Aura rules: the picture a rule shows, and the ops that
-// change it. The server refuses a picture that doesn't fit whose debuff it is,
-// so what belongs together goes out as one op (docs/AddonSync.md, Auras).
+// change it. The server refuses a picture that doesn't fit whose debuff it is
+// after any op, so the order of a batch matters (docs/AuraRules.md).
 import type { CollabOp } from '../model';
 import {
-  addRule,
   AuraRule,
   DIFFS,
   isOnFor,
@@ -31,6 +30,17 @@ export const PICTURES: Record<string, readonly string[]> = {
 };
 export const picturesFor = (unit: string) => PICTURES[unit] ?? [];
 
+/**
+ * A picture that can't be on whose debuff it is: a server from before pictures
+ * let `unit` change under it. The addon never gets it. What a newer server added
+ * is not for us to judge.
+ */
+export const isMisfit = (rule: AuraRule) =>
+  !!rule.show &&
+  Object.hasOwn(PICTURES, rule.unit) &&
+  Object.hasOwn(PICTURE_LABEL, rule.show.as) &&
+  !picturesFor(rule.unit).includes(rule.show.as);
+
 export const DISPELS = ['Magic', 'Curse', 'Disease', 'Poison', 'Bleed'];
 
 /** Without the fields that are undefined: those are gone, not empty. */
@@ -39,7 +49,11 @@ export const filled = <T extends object>(value: T) =>
     Object.entries(value).filter(([, v]) => v !== undefined),
   ) as T;
 
-/** The whole rule in the section it belongs in, from the one it is in. */
+/**
+ * The whole rule in the section it belongs in, from the one it is in. Only where
+ * single fields can't do it: what someone else changed meanwhile is written over,
+ * and Ctrl+Z puts the rule back as it was here.
+ */
 const replaceRule = (
   id: string,
   before: AuraRule,
@@ -72,7 +86,10 @@ export const setPicture = (
   ];
 };
 
-/** Whose debuff. A picture that doesn't fit there becomes one that does. */
+/**
+ * Whose debuff. A picture that doesn't fit there becomes one that does; the boss
+ * has none. With a sound the picture comes off first, so it goes field by field.
+ */
 export const setUnit = (
   id: string,
   rule: AuraRule,
@@ -81,15 +98,15 @@ export const setUnit = (
   const fitting = picturesFor(unit);
   if (!rule.show || fitting.includes(rule.show.as))
     return setRuleField(id, 'unit', unit, sectionOf(rule));
-  if (fitting.length)
-    return replaceRule(id, rule, {
-      ...rule,
-      unit,
-      show: { ...rule.show, as: fitting[0] },
-    });
-  return sectionOf(rule) === 'pictures'
-    ? []
-    : addRule(id, filled({ ...rule, unit, show: undefined, look: undefined }));
+  const show = fitting.length ? { ...rule.show, as: fitting[0] } : undefined;
+  if (sectionOf(rule) === 'pictures')
+    return show ? replaceRule(id, rule, { ...rule, unit, show }) : [];
+  return [
+    ...setRuleField(id, 'show', undefined),
+    ...(show ? [] : setRuleField(id, 'look', undefined)),
+    ...setRuleField(id, 'unit', unit),
+    ...(show ? setRuleField(id, 'show', show) : []),
+  ];
 };
 
 /** `null`: no sound, only for a rule with a picture. */
@@ -109,5 +126,8 @@ export const setSound = (
 /** The most picture rules that can be on together on one boss, on any one difficulty. */
 export const picturesNeeded = (rules: AuraRule[]) =>
   Math.max(
-    ...DIFFS.map((d) => rules.filter((r) => r.show && isOnFor(r, d)).length),
+    ...DIFFS.map(
+      (d) =>
+        rules.filter((r) => r.show && !isMisfit(r) && isOnFor(r, d)).length,
+    ),
   );

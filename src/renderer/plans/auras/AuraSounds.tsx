@@ -9,6 +9,7 @@ import {
   ErrorState,
   LoadingState,
 } from '../../components/States/States';
+import { subscribeLive } from '../../liveEvents';
 import { allows, usePermissions } from '../../usePermissions';
 import { TabContext } from '../../tabs/tabs';
 import { getDoc, listAuraDocs, PlanBoss } from '../api';
@@ -36,6 +37,9 @@ import {
 import { picturesNeeded } from './pictures';
 import RuleCard from './RuleCard';
 import { useSeen } from './useSeen';
+
+/** The last addon that only plays sounds. */
+const LAST_WITHOUT_PICTURES = '0.2.14';
 
 const OLD =
   'The guild server needs an update for aura sounds. Ask the owner to run the server update.';
@@ -68,6 +72,15 @@ const AuraSounds = ({
   const docId = encounterId === null ? ALWAYS : String(encounterId);
 
   const [listed, setListed] = React.useState<Listed>({ status: 'loading' });
+  const [asked, setAsked] = React.useState(0);
+  // The server may have been updated while this was open.
+  React.useEffect(
+    () =>
+      subscribeLive(({ event }) => {
+        if (event === 'resync') setAsked((n) => n + 1);
+      }),
+    [],
+  );
   React.useEffect(() => {
     let live = true;
     listAuraDocs().then((r) => {
@@ -75,27 +88,32 @@ const AuraSounds = ({
       if (!r.ok && r.status === 404) setListed({ status: 'old' });
       // Any other failure only costs the counts; the document says why.
       else
-        setListed({
-          status: 'ready',
-          counts: new Map(
-            r.ok
-              ? r.data.docs.map((d) => [
-                  d.id,
-                  (d.rules ?? 0) + (d.pictures ?? 0),
-                ])
-              : [],
-          ),
-          broken: r.ok
-            ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
-            : [],
-          failed: !r.ok,
-          pictures: !r.ok || r.data.pictures === true,
-        });
+        setListed((was) =>
+          // A list that is here already is better than none.
+          !r.ok && was.status === 'ready' && !was.failed
+            ? was
+            : {
+                status: 'ready',
+                counts: new Map(
+                  r.ok
+                    ? r.data.docs.map((d) => [
+                        d.id,
+                        (d.rules ?? 0) + (d.pictures ?? 0),
+                      ])
+                    : [],
+                ),
+                broken: r.ok
+                  ? r.data.docs.filter((d) => d.broken).map((d) => d.id)
+                  : [],
+                failed: !r.ok,
+                pictures: !r.ok || r.data.pictures === true,
+              },
+        );
     });
     return () => {
       live = false;
     };
-  }, [docId]);
+  }, [docId, asked]);
 
   // The other lists' rules, for the counts of sound places and pictures.
   // `missing`: the ones that couldn't be read.
@@ -142,9 +160,10 @@ const AuraSounds = ({
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A select has no undo of its own, and is where the focus often is.
+      // A select or a checkbox has no undo of its own, and is where the focus often is.
       const typing =
-        isTyping(e.target) && (e.target as HTMLElement).tagName !== 'SELECT';
+        isTyping(e.target) &&
+        !(e.target as HTMLElement).matches('select, input[type="checkbox"]');
       if (!active || !canEdit || typing || hasModalDialog()) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
@@ -280,7 +299,8 @@ const AuraSounds = ({
       <p className="m-0 text-[13px] text-foreground">
         The Auras module in /tk must be on to hear these. Sounds don&apos;t know
         phases: a rule plays whenever it happens, for at most 5 seconds.
-        {pictures && ' A rule can also show a picture, or only a picture.'}
+        {pictures &&
+          ` A rule can also show a picture, or only a picture. Raiders need an addon newer than ${LAST_WITHOUT_PICTURES} to see it.`}
         {canEdit
           ? !pictures && ' For pictures, the guild server needs an update.'
           : ' Only officers can change them.'}
@@ -315,11 +335,11 @@ const AuraSounds = ({
         </div>
       )}
 
-      {doc.status === 'loading' && <LoadingState label="Loading the sounds…" />}
+      {doc.status === 'loading' && <LoadingState label="Loading the rules…" />}
       {doc.status === 'failed' && (
         <ErrorState
           error={doc.error ?? ''}
-          what="Couldn't load these sounds"
+          what="Couldn't load these rules"
           onRetry={doc.reload}
         />
       )}
@@ -328,7 +348,7 @@ const AuraSounds = ({
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             {list.length ? (
               <ul
-                aria-label="Sound rules"
+                aria-label="Sounds and pictures"
                 className="m-0 flex list-none flex-col gap-2 p-0"
               >
                 {list.map(([id, rule]) => (
@@ -347,13 +367,13 @@ const AuraSounds = ({
             ) : (
               <EmptyState>
                 {encounterId === null
-                  ? 'No sounds for every boss yet.'
-                  : 'No sounds for this boss yet.'}
+                  ? 'Nothing for every boss yet.'
+                  : 'Nothing for this boss yet.'}
               </EmptyState>
             )}
             {encounterId !== null && !!everyBoss && (
               <p className="m-0 text-xs text-foreground">
-                The sounds under Every boss count here too.
+                What is under Every boss counts here too.
               </p>
             )}
           </div>

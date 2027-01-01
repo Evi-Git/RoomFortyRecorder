@@ -229,6 +229,7 @@ const bundleRule = (id, rule) => {
 export const auraBundle = (docs) => {
   const out = {};
   for (const [docId, data] of [...docs].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    // An id in both (after a rollback): the one with the sound wins.
     const rules = { ...sectionOf(data, 'pictures'), ...sectionOf(data, 'rules') };
     const sent = [];
     for (const id of Object.keys(rules).sort()) {

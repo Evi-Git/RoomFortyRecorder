@@ -13,6 +13,9 @@ const ROOT = path.resolve(__dirname, '../../../..');
 let can = { planView: true, planEditAll: true };
 let oldServer = false;
 let noDebuffs = false;
+/** The server hasn't read the old pulls yet. */
+let unread = false;
+let away = false;
 /** Off: a server from before pictures, as in the tests of sounds only. */
 let knowsPictures = false;
 /** The debuffs by difficulty, instead of the usual ones. */
@@ -76,6 +79,8 @@ window.electron = {
             ],
           },
         };
+      if (away && ['auraList', 'planDebuffs'].includes(req.action as string))
+        return { ok: false, error: 'connect ECONNREFUSED' };
       if (req.action === 'auraList') {
         if (listFails) return { ok: false, error: 'Server error', status: 500 };
         return oldServer
@@ -87,6 +92,7 @@ window.electron = {
       }
       if (req.action === 'planDebuffs') {
         if (noDebuffs) return gone;
+        if (unread) return { ok: true, data: { pulls: 0, debuffs: [] } };
         if (held) await held(req.encounterId as number);
         if (seenNow)
           return {
@@ -248,6 +254,9 @@ beforeEach(() => {
   can = { planView: true, planEditAll: true };
   oldServer = false;
   noDebuffs = false;
+  unread = false;
+  away = false;
+  listed = [];
   knowsPictures = false;
   seenNow = null;
   listFails = false;
@@ -710,6 +719,76 @@ test('an old server without the debuff list says so', async () => {
   expect(screen.getByText(/needs an update to list debuffs/)).toBeTruthy();
 });
 
+const live = async (event: string) => {
+  await act(async () => {
+    listeners.forEach((fn) => fn({ event }));
+  });
+  await settle();
+};
+
+test('an empty list asks again every 30 seconds, and stops once it has debuffs', async () => {
+  unread = true;
+  await open();
+  expect(screen.getByText(/After a server update it can take/)).toBeTruthy();
+  unread = false;
+  await act(async () => {
+    jest.advanceTimersByTime(30000);
+  });
+  await settle();
+  expect(screen.getByRole('button', { name: /Synthetic Brand/ })).toBeTruthy();
+  const asked = got.filter((r) => r.action === 'planDebuffs').length;
+  await act(async () => {
+    jest.advanceTimersByTime(90000);
+  });
+  await live('resync');
+  expect(got.filter((r) => r.action === 'planDebuffs')).toHaveLength(asked);
+});
+
+test('"needs an update" goes away after the update, also when the first ask fails', async () => {
+  oldServer = true;
+  await open();
+  expect(screen.getByText(/needs an update for aura sounds/)).toBeTruthy();
+  oldServer = false;
+  away = true;
+  await live('resync');
+  away = false;
+  expect(screen.queryByText(/needs an update for aura sounds/)).toBeNull();
+  expect(screen.getByRole('button', { name: /Synthetic Brand/ })).toBeTruthy();
+});
+
+test('a server that is away for a moment leaves the page as it was', async () => {
+  unread = true;
+  listed = [{ id: '3999', rules: 4 }];
+  await open();
+  const options = () => screen.getAllByRole('combobox')[0].textContent;
+  const before = options();
+  expect(before).toContain('3999');
+  away = true;
+  await act(async () => {
+    jest.advanceTimersByTime(30000);
+  });
+  await live('resync');
+  expect(screen.getByText(/After a server update it can take/)).toBeTruthy();
+  expect(options()).toBe(before);
+  away = false;
+  unread = false;
+  await live('resync');
+  expect(screen.getByRole('button', { name: /Synthetic Brand/ })).toBeTruthy();
+});
+
+test('an open page notices that the server was updated', async () => {
+  oldServer = true;
+  noDebuffs = true;
+  await open();
+  expect(screen.getByText(/needs an update for aura sounds/)).toBeTruthy();
+  oldServer = false;
+  noDebuffs = false;
+  knowsPictures = true;
+  await live('resync');
+  expect(screen.queryByText(/needs an update/)).toBeNull();
+  expect(screen.getByRole('button', { name: /Synthetic Brand/ })).toBeTruthy();
+});
+
 // Rendered alone: on the page the list also goes away while the next boss's
 // rules load, which would hide a broken `key`.
 test("a late debuff list of the boss you left doesn't show", async () => {
@@ -901,6 +980,20 @@ const change = async (act_: () => void) => {
   expect(serverTakes(before, sent[0])).toBe('ok');
   return sent[0];
 };
+/** Another officer's batch: on the server, and live on this page. */
+const theirs = async (...ops: object[]) => {
+  const { applyOps } = jest.requireActual('../../../renderer/plans/sync');
+  const doc = docs['3182'];
+  docs['3182'] = { version: doc.version + 1, data: applyOps(doc.data, ops) };
+  const data = {
+    type: 'auras',
+    id: '3182',
+    version: doc.version + 1,
+    opId: `theirs-${doc.version}`,
+    ops,
+  };
+  await act(async () => listeners.forEach((fn) => fn({ event: 'doc', data })));
+};
 const pick = (where: ReturnType<typeof within>, name: string, value: string) =>
   fireEvent.change(where.getByLabelText(name), { target: { value } });
 const type = (
@@ -914,12 +1007,15 @@ const type = (
 
 test('a picture starts with the length our pulls saw and names who else it shows for', async () => {
   await openPictures({ rules: { uaaa000001: RULE } });
+  expect(screen.getByText(/need an addon newer than 0\.2\.14/)).toBeTruthy();
   expect(await change(() => pick(card(), 'Picture', 'icon'))).toEqual([
     { op: 'set', path: ['rules', 'uaaa000001', 'look'], value: { maxDur: 8 } },
     { op: 'set', path: ['rules', 'uaaa000001', 'show'], value: { as: 'icon' } },
   ]);
   expect(mixUpLine()).toBe('Also shows for: Short Mark.');
-  expect(card().getByText('Our pulls saw it last 8 s.')).toBeTruthy();
+  expect(
+    card().getByText(/saw it last 8 s\. If its tooltip has no length, leave/),
+  ).toBeTruthy();
   // The sound stays, and is still there to change.
   expect(card().getByRole('button', { name: /^Sound: Ping/ })).toBeTruthy();
   expect(await change(() => pick(card(), 'Picture', ''))).toEqual([
@@ -939,9 +1035,9 @@ test('each trait narrows it, and the last one stays', async () => {
   expect(await change(() => type(card(), length, '2,5'))).toEqual([
     { op: 'set', path: at, value: { maxDur: 2.5 } },
   ]);
-  expect(mixUpLine()).toBe('Only this one, as far as our pulls show.');
+  expect(mixUpLine()).toBe('No debuff our pulls saw fits these.');
   expect(card().getByRole('status').textContent).toBe(
-    'That is longer than 2.5 s, so the picture may never show for Synthetic Brand.',
+    'Synthetic Brand lasted longer than 2.5 s in our pulls, so its picture may never show.',
   );
   // Not a length: it goes back to what it was.
   sent.length = 0;
@@ -954,10 +1050,15 @@ test('each trait narrows it, and the last one stays', async () => {
   expect(await change(() => type(card(), length, ''))).toEqual([
     { op: 'set', path: at, value: { boss: true } },
   ]);
+  // Said out loud while it is on, whoever turned it on.
+  const mayNotCount = () =>
+    card().queryByText(/may not count as a boss debuff/);
+  expect(mayNotCount()).toBeTruthy();
   await change(() => type(card(), length, '8'));
   await change(() =>
     fireEvent.click(card().getByLabelText('Boss debuffs only')),
   );
+  expect(mayNotCount()).toBeNull();
   await change(() => pick(card(), 'Dispel type', 'Magic'));
   expect(await change(() => type(card(), length, ''))).toEqual([
     { op: 'set', path: at, value: { dispel: 'Magic' } },
@@ -978,6 +1079,21 @@ test('each trait narrows it, and the last one stays', async () => {
   expect(
     (card().getByLabelText('Boss debuffs only') as HTMLInputElement).disabled,
   ).toBe(true);
+});
+
+test('Ctrl+Z works right after the checkbox, and not while typing', async () => {
+  await openPictures({ rules: { uaaa000001: { ...RULE, ...PICTURE } } });
+  const box = () => card().getByLabelText('Boss debuffs only');
+  const undoIn = (where: HTMLElement) =>
+    fireEvent.keyDown(where, { key: 'z', ctrlKey: true });
+  await change(() => fireEvent.click(box()));
+  sent.length = 0;
+  undoIn(card().getByLabelText('Lasts at most (seconds)'));
+  await settle();
+  expect(sent).toEqual([]);
+  expect(await change(() => undoIn(box()))).toEqual([
+    { op: 'set', path: ['rules', 'uaaa000001', 'look'], value: { maxDur: 8 } },
+  ]);
 });
 
 test('big text has words of its own, or says the name', async () => {
@@ -1047,6 +1163,22 @@ test('the sound can go, and come back: the rule moves and keeps its id', async (
   expect(card().getByLabelText('When')).toBeTruthy();
 });
 
+test('a boss with nothing yet, and with only a picture: no word of sounds', async () => {
+  await openPictures({ rules: {} });
+  expect(screen.getByText('Nothing for this boss yet.')).toBeTruthy();
+  await theirs({
+    op: 'set',
+    path: ['pictures', 'uaaa000001'],
+    value: { ...WITHOUT_SOUND, ...PICTURE },
+  });
+  const list = within(
+    screen.getByRole('list', { name: 'Sounds and pictures' }),
+  );
+  expect(
+    list.getByRole('listitem', { name: 'Synthetic Brand picture' }),
+  ).toBeTruthy();
+});
+
 test('without a sound: off, and deleted', async () => {
   const at = ['pictures', 'uaaa000001'];
   await openPictures({
@@ -1086,6 +1218,63 @@ test('whose debuff: a picture that does not fit there becomes one that does', as
   expect(shows()).toEqual(both);
 });
 
+test.each(['raid', 'boss'])(
+  "whose debuff, onto the %s: Ctrl+Z leaves another officer's changes alone",
+  async (unit) => {
+    const both = { ...RULE, ...PICTURE };
+    await openPictures({ rules: { uaaa000001: both } });
+    const at = ['rules', 'uaaa000001'];
+    const undo = () => fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    await change(() => pick(card(), 'Whose debuff', unit));
+    await theirs({ op: 'set', path: [...at, 'who'], value: ['healer'] });
+    await change(undo);
+    expect(docs['3182'].data).toEqual({
+      rules: { uaaa000001: { ...both, who: ['healer'] } },
+    });
+    // A rule they deleted stays deleted.
+    await change(() => pick(card(), 'Whose debuff', unit));
+    await theirs({ op: 'del', path: at });
+    undo();
+    await settle();
+    expect(docs['3182'].data).toEqual({ rules: {} });
+  },
+);
+
+test.each([
+  ['boss', 'on the boss', ['None', 'Icon'], ''],
+  [
+    'raid',
+    'on anyone in the raid',
+    ['None', 'Glow on raid frames', 'Icon'],
+    'glow',
+  ],
+])(
+  'a picture a rollback left on the %s: nobody sees it, and it can be put right',
+  async (unit, where, kinds, next) => {
+    const wrong = { ...RULE, ...PICTURE, unit };
+    await openPictures({ rules: { uaaa000001: wrong } });
+    expect(
+      card().getByText(
+        `Nobody sees this picture: it can't be ${where}. Choose another one, or None.`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('mix-ups')).toBeNull();
+    const box = card().getByLabelText('Picture') as HTMLSelectElement;
+    expect(box.disabled).toBe(false);
+    expect([...box.options].map((o) => o.textContent)).toEqual(kinds);
+    await change(() => pick(card(), 'Picture', next));
+    expect(docs['3182'].data).toEqual({
+      rules: {
+        uaaa000001: next ? { ...wrong, show: { as: next } } : { ...RULE, unit },
+      },
+    });
+    expect(card().queryByText(/Nobody sees/)).toBeNull();
+    expect(
+      require('../../../renderer/plans/auras/pictures').picturesNeeded([wrong]),
+    ).toBe(0);
+  },
+);
+
 test('a server from before pictures: none offered, and it says so', async () => {
   stored({ ...RULE, ...PICTURE });
   docs['3182'].data = {
@@ -1094,6 +1283,7 @@ test('a server from before pictures: none offered, and it says so', async () => 
   };
   await open();
   expect(screen.getByText(/For pictures, the guild server needs/)).toBeTruthy();
+  expect(screen.queryByText(/need an addon newer/)).toBeNull();
   expect(
     screen.getAllByRole('listitem', { name: / (sound|picture)$/ }),
   ).toHaveLength(1);
@@ -1228,6 +1418,13 @@ test("another officer's picture shows up", async () => {
 
 test('a picture-only rule takes no sound place and leaves room for a sound', () => {
   const alone = { ...WITHOUT_SOUND, ...PICTURE };
+  // One id in both sections (after a rollback): the one with the sound.
+  expect(
+    model.allRules({
+      pictures: { uaaa000001: alone, uaaa000002: alone },
+      rules: { uaaa000001: RULE },
+    }),
+  ).toEqual({ uaaa000001: RULE, uaaa000002: alone });
   expect(model.placesNeeded([alone, RULE])).toBe(1);
   expect(model.nextOn({ uaaa000001: alone }, 900101)).toBe('gain');
   expect(model.nextOn({ uaaa000001: RULE }, 900101)).toBe('fade');

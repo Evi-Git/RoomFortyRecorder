@@ -23,7 +23,11 @@ local function readable(rule)
   if type(spell) ~= "number" or spell < 1 or spell > 9999999 or spell % 1 ~= 0 then return false end
   if not UNITS[rule.unit] then return false end
   -- A filter we can't read must not widen who a rule is for.
-  return (rule.who == nil or type(rule.who) == "table") and (rule.diffs == nil or type(rule.diffs) == "table")
+  if rule.who ~= nil and type(rule.who) ~= "table" then return false end
+  for _, who in pairs(rule.who or {}) do
+    if type(who) ~= "string" then return false end
+  end
+  return rule.diffs == nil or type(rule.diffs) == "table"
 end
 
 local function hasSound(rule)

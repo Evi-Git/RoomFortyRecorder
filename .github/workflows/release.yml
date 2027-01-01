@@ -1,8 +1,9 @@
-# Builds the Windows installer, then creates a DRAFT GitHub release with it.
+# Builds the Windows installer, then makes a TEST VERSION with it: a GitHub
+# pre-release. Installed apps don't see it, except the owner's with "Offer me
+# test versions" on (Updates page).
 #
-# How to use: GitHub -> Actions -> "Release" -> "Run workflow".
-# Then test the installer from the draft, and click "Publish release".
-# Installed apps only see the update once the release is published.
+# How to use: GitHub -> Actions -> "Release" -> "Run workflow". Then test it
+# and make that same release the latest one (docs/RELEASING.md).
 #
 # The cloud URLs (https://roomfortyrecorder.com) are baked in by the defaults in
 # .erb/configs/webpack.config.base.ts. Do NOT add empty WCR_CLOUD_* env vars
@@ -27,7 +28,7 @@ jobs:
     steps:
       # No token left in .git/config: npm packages run during install and
       # build, and a write token there could make a matching checksum list.
-      # Only the draft step gets the token, through GH_TOKEN.
+      # Only the release step gets the token, through GH_TOKEN.
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -53,10 +54,9 @@ jobs:
         shell: bash
         run: bash .github/scripts/run-logged.sh "Build" npm run build
 
-      # Build the installer first and only then create the draft with every
-      # file attached, so a draft never shows up empty. (Publishing a draft
-      # before its files are uploaded leaves a release with no installer and
-      # no latest.yml, which breaks in-app updates.)
+      # Build the installer first and only then create the release. gh uploads
+      # every file to a draft and publishes that at the end, so apps never see
+      # a release without its installer or latest.yml.
       - name: Package
         shell: bash
         run: bash .github/scripts/run-logged.sh "Package" npx electron-builder build --win --publish never
@@ -68,7 +68,7 @@ jobs:
         shell: bash
         run: node .github/scripts/server-manifest.mjs release/build/server-files.sha256
 
-      - name: Create the draft release with the installer
+      - name: Create the test version with the installer
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -83,23 +83,16 @@ jobs:
               exit 1
             fi
           done
-          existing=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .draft")
-          if [ "$existing" = "false" ]; then
-            echo "::error::$tag is already published. Bump the version in release/app/package.json."
+          # A draft counts too: never replace one somebody is about to publish.
+          existing=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .id")
+          if [ -n "$existing" ]; then
+            echo "::error::$tag already exists. Bump the version in release/app/package.json, or delete the draft if a run left it unfinished."
             exit 1
-          elif [ "$existing" = "true" ]; then
-            echo "Updating the existing draft for $tag"
-            # The draft's tag is only made when it is published, at the draft's
-            # target. Point it at this build, or the tag (and the server files
-            # the updater fetches from it) would be an older commit.
-            gh release edit "$tag" --target "${{ github.sha }}" -R "${{ github.repository }}"
-            gh release upload "$tag" "$exe" "$exe.blockmap" release/build/latest.yml "$sums" --clobber -R "${{ github.repository }}"
-          else
-            gh release create "$tag" "$exe" "$exe.blockmap" release/build/latest.yml "$sums" \
-              --draft --title "$version" --target "${{ github.sha }}" \
-              --notes "Toolkit $version. See CHANGELOG.md." -R "${{ github.repository }}"
           fi
-          echo "Draft $tag is ready with the installer, blockmap, latest.yml and the server checksum list."
+          gh release create "$tag" "$exe" "$exe.blockmap" release/build/latest.yml "$sums" \
+            --prerelease --latest=false --title "$version" --target "${{ github.sha }}" \
+            --notes "Toolkit $version. See CHANGELOG.md." -R "${{ github.repository }}"
+          echo "Test version $tag is ready with the installer, blockmap, latest.yml and the server checksum list."
 
       # Keeps a copy on the workflow run too, in case the upload step misbehaves.
       - name: Save installer as a workflow artifact

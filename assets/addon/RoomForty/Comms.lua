@@ -30,6 +30,9 @@ Comms.MAX_OUTBOUND_QUEUE = 128
 -- A background message held up this long starts over: receivers forget a half one
 -- after `ASSEMBLY_TTL`.
 local STALL = 20
+-- Background packets go out one at a time, about one a second: all the game allows for
+-- long. The ten it takes at once stay free for loot and timers.
+local BACKGROUND_GAP = 0.9
 
 -- Restriction types from live 12.1.7 LFR probe (§7.4).
 -- Type 4 (Instance) stays 1 inside the entire raid and MUST NOT block sends.
@@ -52,13 +55,13 @@ local RETRY_RESULTS = {
 }
 
 -- What goes out ahead of a plan that is still being sent: timers first, then the version
--- check and whether the leader's addon rolls, as a ready check starts all of it and the
--- pull is soon after.
-local URGENT = { PULL = 1, BREAK = 1, VER_REQ = 2, VER_RES = 2, L_RUN = 2 }
+-- check, the leader's boss and whether the leader's addon rolls, as a ready check starts
+-- all of it and the pull is soon after.
+local URGENT = { PULL = 1, BREAK = 1, VER_REQ = 2, VER_RES = 2, L_RUN = 2, PLAN_BOSS = 2 }
 
 -- Seconds after which a message says something untrue ("10 seconds to the pull")
 -- and isn't sent any more, for example after the fight that held it up.
-local LIFETIME = { PULL = 2, BREAK = 2, QOL_DROP = 2 }
+local LIFETIME = { PULL = 2, BREAK = 2, QOL_DROP = 2, PLAN_BOSS = 10 }
 
 local handlers = {}
 local assemblies = {}
@@ -68,6 +71,7 @@ local inEncounter = false
 local msgSeq = 0
 local sessionSalt = string.format("%x", (RF.ServerTime() % 65535) + 1)
 local flushScheduled = false
+local backgroundAt = nil -- when a background packet last went out
 
 -- ---- Pure-Lua deterministic fallback serializer (used in Lua 5.1 tests) ----
 
@@ -603,6 +607,10 @@ function Comms.FlushQueue()
       break
     end
     local held = outboundQueue[i].msg
+    if held.background and backgroundAt and RF.Now() - backgroundAt < BACKGROUND_GAP then
+      scheduleFlush(1.0)
+      break
+    end
     if held.background and held.sent > 0 and RF.Now() - held.lastSent > STALL then
       restart(i, held)
     end
@@ -616,6 +624,7 @@ function Comms.FlushQueue()
       sent = sent + 1
       item.msg.sent = item.msg.sent + 1
       item.msg.lastSent = RF.Now()
+      backgroundAt = item.msg.background and item.msg.lastSent or backgroundAt
       if item.msg.sent == #item.msg.items and item.msg.onSent then
         item.msg.onSent()
       end
@@ -657,7 +666,7 @@ function Comms.Send(kind, data, channel, target, onSent, background)
   if #chunks > Comms.MAX_INBOUND_CHUNKS then
     return 0, 0, #encoded, "payload_too_large"
   end
-  local waiting = flushScheduled and #outboundQueue > 0
+  local waiting = flushScheduled and (background and #outboundQueue or Comms.GetQueueLength()) > 0
   local at = #outboundQueue + 1
   if URGENT[kind] then
     waiting, at = false, 1
@@ -687,7 +696,7 @@ function Comms.Send(kind, data, channel, target, onSent, background)
     table.insert(outboundQueue, at, msg.items[i])
     at = at + 1
   end
-  -- Behind packets that wait for a retry this one waits too.
+  -- Behind packets that wait for a retry this one waits too, but not behind background ones.
   local sent = waiting and 0 or Comms.FlushQueue()
   return #chunks, sent, #encoded, nil, msg
 end
@@ -708,6 +717,7 @@ function Comms.ResetForTests()
   inEncounter = false
   msgSeq = 0
   flushScheduled = false
+  backgroundAt = nil
 end
 
 -- ---- Live WoW Event Registration -------------------------------------------

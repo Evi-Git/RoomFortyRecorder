@@ -760,10 +760,12 @@ describe('Loot settings', () => {
     expect(view.queryByText('Weekly run')).toBeNull();
   });
 
-  test('an older server (404) counts as switched off', async () => {
+  test('an older server (404) counts as switched off, and says it needs the update', async () => {
     simc = 404;
     const view = await open('settings');
     expect(view.container.textContent).toContain('Our own sims are off');
+    expect(view.container.textContent).toContain('needs an update first');
+    expect(view.container.textContent).not.toContain('GuildCloudServer.md');
   });
 
   test.each(['0', '2001', '7.5', 'high'])(
@@ -889,6 +891,22 @@ describe('a raider without lootEdit', () => {
 });
 
 describe('derive', () => {
+  // Labels leave the year out only in the current year.
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: new Date(2026, 11, 31, 22),
+      doNotFake: [
+        'setTimeout',
+        'setInterval',
+        'setImmediate',
+        'queueMicrotask',
+        'nextTick',
+      ],
+    });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
   test('the tooltip carries the date, version and warnings', () => {
     const title = ownSimTitle(
       record({
