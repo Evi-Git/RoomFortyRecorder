@@ -27,11 +27,12 @@ const MAX_PIECES = 10;
 const MAX_SETS = 150;
 
 /**
- * Each season's raids (journal instance ids) and the first and last number of its
- * class sets, oldest first. A new raid gets a line here (docs/NewRaid.md).
+ * Each season: its raid's name, the journal instance ids of all its raids, and the
+ * first and last number of its class sets, oldest first. A new season gets a line
+ * here (docs/NewRaid.md).
  */
 export const TIER_RAIDS = [
-  { name: 'The Venomous Abyss', raids: [1320], sets: [2055, 2067] },
+  { name: 'The Venomous Abyss', raids: [1317, 1320, 1324], sets: [2055, 2067] },
   { name: 'The Worldcore', raids: [1327], sets: [2116, 2128] },
 ];
 
@@ -60,11 +61,11 @@ export const pieceOf = (item) => {
   return { cls, slot };
 };
 
-/** The raids of the seasons before the newest listed one in `raidIds`: their pieces are last season's. */
-export const pastRaids = (raidIds) => {
-  const at = TIER_RAIDS.findLastIndex((r) => r.raids.some((id) => raidIds.includes(id)));
-  return new Set(TIER_RAIDS.slice(0, Math.max(at, 0)).flatMap((r) => r.raids));
-};
+/** Where the newest season that one of these raids belongs to is in TIER_RAIDS, or -1. */
+const seasonOf = (raids) => TIER_RAIDS.findLastIndex((season) => raids.some((r) => season.raids.includes(r.id) || season.name === r.name));
+
+/** Ids of the raids of the seasons before these raids' own: what they gave is last season's. */
+export const pastRaids = (raids) => new Set(TIER_RAIDS.slice(0, Math.max(seasonOf(raids), 0)).flatMap((season) => season.raids));
 
 /** What `sets` lacks, for a person: "Mage, Priest (head, legs)", or '' when nothing. */
 export const missingPieces = (sets) => {
@@ -77,11 +78,10 @@ export const missingPieces = (sets) => {
 
 /** Which sets to look for: `sets` (first and last number), or `after` for a raid newer than the list. Null: neither. */
 const wantedFor = (raids) => {
-  const ids = raids.map((r) => r.id).filter(isId);
-  const listed = TIER_RAIDS.findLast((r) => r.raids.some((id) => ids.includes(id)));
+  const season = TIER_RAIDS[seasonOf(raids)];
   // The key holds the numbers: correcting them in a release asks again.
-  if (listed) return { key: listed.sets.join('-'), name: listed.name, sets: listed.sets };
-  const newest = Math.max(0, ...ids);
+  if (season) return { key: season.sets.join('-'), name: season.name, sets: season.sets };
+  const newest = Math.max(0, ...raids.map((r) => r.id).filter(isId));
   if (newest <= Math.max(...TIER_RAIDS.flatMap((r) => r.raids))) return null;
   const name = raids.find((r) => r.id === newest).name || `raid ${newest}`;
   return { key: `raid-${newest}`, name, after: Math.max(...TIER_RAIDS.map((r) => r.sets[1])) };

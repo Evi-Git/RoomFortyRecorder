@@ -78,7 +78,7 @@ const queueOk = (q) =>
  */
 export const simContent = ({ table, sims, settings, content, known = {} }) => {
   const raidIds = new Set((table?.raids ?? []).map((r) => r.id));
-  const past = pastRaids([...raidIds]);
+  const past = pastRaids(table?.raids ?? []);
   const pasted = Object.values(sims ?? {})
     .flatMap((charSims) => Object.values(charSims))
     .filter((r) => r?.source === 'raidbots' && !r.old)

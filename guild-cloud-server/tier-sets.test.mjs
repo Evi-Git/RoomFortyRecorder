@@ -58,9 +58,11 @@ test("next season's sets in the data change nothing until its raid is in the tab
   assert.deepEqual((await tiers.of(ABYSS)).sets.MAGE, five(2055, 'MAGE'));
   // The officer added the new season; the old raid is still in its list.
   assert.deepEqual((await tiers.of([...CORE, ...ABYSS])).sets.MAGE, five(2116, 'MAGE'));
-  assert.deepEqual([...pastRaids([1327, 1320])], [1320]);
-  assert.deepEqual([...pastRaids([1320])], []);
-  assert.deepEqual([...pastRaids([5])], []);
+  assert.deepEqual([...pastRaids([...CORE, ...ABYSS])], [1317, 1320, 1324]);
+  assert.deepEqual([...pastRaids(ABYSS)], []);
+  assert.deepEqual([...pastRaids([{ id: 5 }])], []);
+  // The raid's number is from the test realm: its name will do.
+  assert.deepEqual((await tiers.of([{ id: 1331, name: 'The Worldcore' }])).sets.MAGE, five(2116, 'MAGE'));
 
   const early = world();
   early.api.season(2055);
@@ -116,14 +118,14 @@ test('half a set is used as far as it goes, and only the rest is asked for again
 test('a set that is not one class with one piece per slot is not guessed at', async () => {
   const w = world();
   w.api.season(2055);
-  // Two heads in the druid's set, a warrior's legs in the monk's.
+  // Two heads in the druid's set; a warrior's legs in the monk's, and no set of the warrior's own.
   w.api.item(pieceAnswer(900, 'HEAD', [11], 2));
   w.api.set(2057, [...Object.values(five(2055, 'DRUID')), 900]);
   const monk = five(2055, 'MONK');
   w.api.set(2061, [monk.HEAD, monk.CHEST, five(2055, 'WARRIOR').LEGS]);
+  w.api.answers.delete('/data/wow/item-set/2067');
   const { sets } = await w.make().of(ABYSS);
-  assert.equal(missingPieces(sets), 'Druid (head), Monk');
-  assert.deepEqual(sets.WARRIOR, five(2055, 'WARRIOR'));
+  assert.equal(missingPieces(sets), 'Druid (head), Monk, Warrior');
 });
 
 test('Blizzard failing half way stops the look-up; an hour later it goes on where it was', async () => {
@@ -159,7 +161,7 @@ test('a raid newer than the list gets the newest sets with one for every class',
   // Newer, but no season: a weapon set of two, and a run that lacks a class.
   w.api.item(pieceAnswer(901, 'TRINKET', null, 0));
   w.api.set(2213, [901, 902]);
-  w.api.season(2220, Object.keys(TIER_CLASSES).slice(1));
+  w.api.season(2220, Object.keys(TIER_CLASSES).slice(0, 12));
   const tiers = w.make();
   const got = await tiers.of([{ id: 1400, name: 'Some Later Raid' }]);
   assert.equal(got.name, 'Some Later Raid');

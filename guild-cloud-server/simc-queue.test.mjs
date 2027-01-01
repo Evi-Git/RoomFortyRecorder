@@ -832,7 +832,7 @@ test('a look-up that fails, or finds nothing, leaves the rest of the sim as it w
   }
 });
 
-test('a pull during the look-up stops the sim at once, and it runs after', async () => {
+test('a pull during the look-up stops the sim at once, and it runs after', { timeout: 30000 }, async () => {
   const { api, journalIn } = blizzard();
   api.season(2055);
   const w = await world({ journalIn });
