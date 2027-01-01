@@ -512,6 +512,19 @@ return function(env)
     assertEqual(ui.resetBoss.label:GetText(), "Reset this boss")
     click(ui.resetBoss)
     assertEqual(Choices.Get(800, 101).bar, false, "asked anew each time")
+    for what, act in pairs({
+      never = function() click(ui.neverButton) end,
+      panel = function() click(ui.panel.reset) end,
+      row = function() ui.rows[1].reset:Fire("OnClick") end,
+      profile = function() RF.FireCallback("PROFILE_CHANGED") end,
+    }) do
+      if ui.resetBoss.label:GetText() == "Reset this boss" then click(ui.resetBoss) end
+      assertEqual(ui.resetBoss.label:GetText(), "Click again to reset all", what)
+      act()
+      assertEqual(ui.resetBoss.label:GetText(), "Reset this boss", what)
+    end
+    Choices.Set(800, 101, "bar", false)
+    click(ui.resetBoss)
     click(ui.resetBoss)
     assertEqual(Choices.Get(800, 101).bar, true)
   end)
