@@ -1175,6 +1175,21 @@ local lootWorld = t.world
     assertEqual(saved(old), 0)
   end)
 
+  test("6.2a loot: back in a raid that is mostly guests, what we do there still goes out (#375 C6)", function()
+    local w, old = raid()
+    w.strangers = { Newlead = true, Raider = true, Officer = true }
+    local sid = openBoss(w, old)
+    local ours = w.group
+    w.group = {}
+    old.Loot.OnRosterUpdate() -- out for a moment
+    w.group = ours
+    old.Loot.OnRosterUpdate()
+    assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+    advance(w, 3)
+    local new = w.clients[2]
+    assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), key("Raider"))
+  end)
+
   test("6.2a loot: loot in a party inside an old raid still goes out at once (#375 C6)", function()
     local w, old, _, raider = raid()
     for _, c in ipairs(w.clients) do

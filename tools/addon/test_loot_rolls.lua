@@ -416,13 +416,21 @@ test("6.2 rolls: nobody passes on trust where the leader was saved to the boss (
   W.advance(w, 30)
   assertEqual(said(raider, "may get no roll"), 1, "once a boss")
 
+  -- Told of the kill only right after its loot: still no pass, and the line.
+  kill(all, 3420)
+  drop({ new, raider, officer }, 5, RING)
+  kill(all, 3421)
+  W.advance(w, 30)
+  assertEqual(#raider.rolls, 1)
+  assertEqual(said(raider, "may get no roll"), 2)
+
   -- Should the game let them roll after all, their word still passes it for everyone.
   kill(all, 3421)
   drop(all, 4, HELM)
   W.advance(w, 10)
   assertEqual(old.rolls[#old.rolls], "4:1")
   assertEqual(raider.rolls[#raider.rolls], "4:0")
-  assertEqual(said(raider, "may get no roll"), 1)
+  assertEqual(said(raider, "may get no roll"), 2)
 end)
 
 test("6.2 rolls: a drop of a boss we don't know waits for word while the leader is saved to any (#378 C3)", function()
@@ -476,10 +484,13 @@ test("6.2 check: the loot leader hears before the pull which bosses they already
   W.advance(w, 3)
   readyCheck(w)
   assertEqual(warned(old), 3)
-  -- The next raid can be another one.
+  -- The next raid can be another one. A pull timer will do, too.
   old.fire("GROUP_LEFT")
+  for _, c in ipairs(all) do c.RF.FireCallback("PULL_STARTED", 10, w.clock + 10) end
+  assertEqual(said(old, "You already killed First, Second, Third this week"), 1)
   readyCheck(w)
   assertEqual(said(old, "You already killed First, Second, Third this week"), 1)
+  assertEqual(warned(new) + warned(raider), 0)
   -- On Mythic what you killed is dead in the one raid you can enter.
   for _, c in ipairs(all) do c.difficulty = 16 end
   readyCheck(w)
@@ -851,6 +862,25 @@ test("6.2 rolls: an officer doesn't roll too when the raid leader's name never l
   assertEqual(list(raider.rolls), "1:0")
   assertEqual(list(new.rolls), "1:0", "passes on the leader's word")
   assertEqual(#sessions(raider), 1)
+
+  -- Someone on the council whom we only couldn't find yet isn't taken for the leader for good.
+  w, old, new, raider, _, all = raid()
+  names = new.env.UnitName
+  local council = new.env.RoomForty_Data.loot.setup.council
+  for i = #council, 1, -1 do
+    if council[i] == key("Oldlead") then table.remove(council, i) end
+  end
+  new.RF.Profile.SetOverride("loot.run", true)
+  new.env.UnitName = function(unit)
+    if unit == "raid1" then return nil end
+    return names(unit)
+  end
+  local there = w.group
+  w.group = { "Oldlead", "Newlead", "Raider" }
+  W.sendRaw(w, w.clients[4], "L_RUN", { on = 1, f = 1 }, new) -- before the game says that they joined
+  w.group = there
+  new.Loot.OnRosterUpdate()
+  assertEqual(new.Loot.LootLeader(), key("Newlead"))
 
   -- A raid leader who isn't on the council says nothing of loot: the officer still leads.
   w, old, new, raider, _, all = raid()

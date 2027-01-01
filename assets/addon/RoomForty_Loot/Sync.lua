@@ -291,7 +291,7 @@ function Loot.LootLeader()
   if hand and hand.c and Setup.IsCouncil(hand.c) and members[hand.c] and members[hand.c].assist then
     return hand.c, "handed over"
   end
-  if onlyLead and heardLead then return heardLead, "group leader" end
+  if onlyLead and heardLead and not members[heardLead] then return heardLead, "group leader" end
   local first
   for key, m in pairs(members) do
     if Setup.IsCouncil(key) then
@@ -426,7 +426,7 @@ end
 local function waitsForRaid(entry)
   local s = entry.data.s and db().lootSessions[entry.data.s]
   if not s or not s.raid then return false end
-  return not inRaid() or s.left == true and not Loot.IsGuildRaid()
+  return not inRaid() or entry.left == true and not Loot.IsGuildRaid()
 end
 
 --- The place in line of the first message that may go out in this group, or nil.
@@ -437,10 +437,12 @@ local function nextOut()
   end
 end
 
---- We are in no group: the next raid may be another one.
-local function leaveSessions()
-  for _, s in pairs(db().lootSessions) do
-    if s.raid then s.left = true end
+--- We are in no group: what still waits was for the one we left. What we do after this
+--- is for the raid we are in then.
+local function markLeft()
+  local me = RF.GetPlayerKey()
+  for _, entry in pairs(db().lootOutbox) do
+    if entry.by == me then entry.left = true end
   end
 end
 
@@ -1112,7 +1114,7 @@ end
 --- Drop what was meant for the group we left. Saved changes stay for later;
 --- L_SYNC and L_STATE would only reach strangers.
 local function forgetGroup()
-  leaveSessions()
+  markLeft()
   replies, lastReply, early, earlyLead = {}, {}, {}, {}
   runs, saidRun, saidSaved, heardLead = {}, false, "", nil
   replyEra = replyEra + 1
@@ -1494,7 +1496,7 @@ function Loot:OnEnable()
   Session.Prune(db().lootSessions, RF.ServerTime())
   if not inGroup() then
     db().lootLead = nil
-    leaveSessions()
+    markLeft()
   end
   loadOutbox()
   pump()

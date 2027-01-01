@@ -123,9 +123,13 @@ local function report(id)
   end
 end
 
+local function weRoll()
+  return Loot.InRaid() and Loot.Running() and (Loot.IsGuildRaid())
+end
+
 function Check.Run()
   if waiting or not (C_Timer and C_Timer.After) then return end
-  if not Loot.InRaid() or not Loot.Running() or not Loot.IsGuildRaid() then return end
+  if not weRoll() then return end
   local other = Loot.OtherCouncil()
   if other then RF.PrintError(other) end
   warnSaved()
@@ -147,5 +151,9 @@ function Check.Run()
 end
 
 RF.RegisterCallback("READY_CHECK_STARTED", Check, Check.Run)
+-- For a raid that pulls without a ready check.
+RF.RegisterCallback("PULL_STARTED", Check, function()
+  if weRoll() then warnSaved() end
+end)
 
 return Check

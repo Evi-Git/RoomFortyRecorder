@@ -328,8 +328,8 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 - Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
   them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
   their session is gone, or when the module is switched off; never for tests.
-- A change to a session from a raid (`s.raid`) never goes to a party or LFR. Once we
-  have left that raid (`s.left`) it waits for a raid that is mostly guild.
+- A change to a session from a raid (`s.raid`) never goes to a party or LFR. What was
+  still waiting when we left that raid (`left`) waits for a raid that is mostly guild.
 - An `L_AWARD` still unsent when its sender loses assist or leaves the council is
   taken back on their screen (the ledger row is tombstoned), said in chat, and the
   council is asked for the session again (`L_SYNC`).
@@ -376,7 +376,7 @@ a drop that everyone passes and nobody rolled for is gone.
 - **A leader already saved to a boss** may get no roll on it [VERIFY], and then a drop that
   everyone passes is gone. Their addon reads the lockouts of the raid they are in
   (`C_RaidLocks.IsEncounterComplete` per journal boss, without those this raid killed), says
-  so at a ready check and on `/tk loot`, and lists them in `L_RUN` (`x`). On those bosses,
+  so at a ready check or pull timer and on `/tk loot`, and lists them in `L_RUN` (`x`). On those bosses,
   and when the drop's boss isn't known, raiders wait for the word of each roll. No word
   after 5 s: one chat line that says to roll themselves. 0.2.14 and older ignore `x` and
   pass at once. No ready-check line on Mythic (16), where a boss you killed is dead in the one raid
