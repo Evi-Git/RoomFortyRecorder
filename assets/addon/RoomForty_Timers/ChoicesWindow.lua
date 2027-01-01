@@ -90,9 +90,15 @@ end
 
 -- ---- Changes ----------------------------------------------------------------
 
+-- The reset's second click is for right after the first, not for after other work.
+local function disarm()
+  state.armed = false
+end
+
 local function change(field, value)
   local ability = ui.panel.ability
   if not ability then return end
+  disarm()
   local ok, reason = Timers.Abilities.Set(state.boss, ability, field, value)
   if not ok then RF.PrintError(reason) end
   Window.Refresh()
@@ -102,6 +108,7 @@ local function commitName()
   local panel = ui.panel
   local ability = panel.nameFor
   if not ability or not ability.known then return end
+  disarm()
   local typed = RF.Trim(panel.name:GetText() or "")
   if typed == (Timers.Abilities.Value(state.boss, ability, "name") or "") then return end
   local ok, reason = Timers.Abilities.Set(state.boss, ability, "name", typed ~= "" and typed or nil)
@@ -276,6 +283,7 @@ local function abilityRow(i)
   tooltip(row)
   row:SetScript("OnClick", function(self)
     if not self.ability.timed then return end
+    disarm()
     leaveName()
     state.open = state.open ~= self.spellId and self.spellId or nil
     Window.Refresh()

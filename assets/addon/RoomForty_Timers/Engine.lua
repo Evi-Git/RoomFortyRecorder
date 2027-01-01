@@ -71,8 +71,9 @@ local function sort()
   end
 end
 
+-- Estimates whose casts are all past wait for the next phase, which wakes us.
 local function idle()
-  return #list == 0 and #batch == 0 and not fight.estimateAt and not fight.estimating
+  return #list == 0 and #batch == 0 and not fight.estimateAt
     and not (Timers.Test and Timers.Test.IsRunning())
 end
 

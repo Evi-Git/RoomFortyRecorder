@@ -1248,6 +1248,28 @@ t.mocked(function(env)
     Loot.Sessions()["win-1"] = nil
   end)
 
+  test("6.2d window: after a relog into a pull that only the game knows of, it waits too (#351 A2, #356 A2)", function()
+    local frame = _G.RoomFortyTradesFrame
+    frame:Hide()
+    local waits, realAfter, pulling = {}, _G.C_Timer.After, true
+    _G.C_Timer.After = function(sec, fn)
+      if sec == 1 then waits[#waits + 1] = fn else realAfter(sec, fn) end
+    end
+    _G.IsEncounterInProgress = function() return pulling end
+    Loot.Trades.Open()
+    assertFalse(frame:IsShown())
+    assertEqual(Loot.Trades.Reach("tester-nowhere", { ["tester-nowhere"] = { unit = "raid2", online = true } }), "busy")
+    Loot.Trades.Open()
+    assertEqual(#waits, 1, "one look at a time")
+    table.remove(waits)()
+    assertFalse(frame:IsShown(), "still on")
+    pulling = false
+    table.remove(waits)()
+    assertTrue(frame:IsShown(), "no event said that it is over")
+    frame:Hide()
+    _G.C_Timer.After, _G.IsEncounterInProgress = realAfter, nil
+  end)
+
   MRF.SetModuleEnabled("Loot", false)
   _G.RoomForty_Data, _G.C_Timer.NewTicker, _G.CheckInteractDistance, _G.InitiateTrade = unpack(saved, 1, 4)
   _G.C_Container = containers

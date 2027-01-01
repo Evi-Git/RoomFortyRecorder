@@ -144,6 +144,128 @@ test("Audit F2: no countdown numbers after an early cue", function()
   end)
 end)
 
+test("Combat N1: the first reminders and the first glow of a pull make no new frames", function()
+  fight({ plans = twoCues() }, function(g)
+    _G.CompactRaidFrame2 = { unit = "raid2", IsVisible = function() return true end }
+    g.Rem.LivePush.ApplyPastedNote("EncounterID:3429;Difficulty:Mythic;\ntime:5;tag:everyone;glowunit:Officer;text:PI;", false)
+    local before = #g.frames
+    g.start()
+    g.run(4)
+    local glowing = next(g.rt.activeGlows)
+    assertTrue(glowing ~= nil and #g.rt.activeVisible == 2)
+    assertEqual(#g.frames, before)
+    assertTrue(g.RF.Glow.IsActive(glowing))
+    _G.CompactRaidFrame2 = nil
+  end)
+end)
+
+test("Combat N1: looking raiders up for a glow makes next to no garbage", function()
+  fight({}, function(g)
+    local Glow = g.RF.Glow
+    _G.UnitName = function(u)
+      local i = tonumber(string.match(u, "^raid(%d+)$"))
+      return i and "Raider" .. i or u == "player" and "Raider1" or nil
+    end
+    _G.GetNumGroupMembers = function() return 40 end
+    local frames = {}
+    for i = 1, 40 do
+      frames[i] = { unit = "raid" .. i, IsVisible = function() return true end }
+      _G["CompactRaidFrame" .. i] = frames[i]
+    end
+    g.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(Glow.FindFrame(Glow.FindUnit("Raider40")), frames[40])
+    collectgarbage("collect")
+    collectgarbage("stop")
+    local before = collectgarbage("count")
+    for _ = 1, 100 do Glow.FindFrame(Glow.FindUnit("Raider40")) end
+    local grown = collectgarbage("count") - before
+    collectgarbage("restart")
+    assertTrue(grown < 100, string.format("%.0f KB for 100 lookups", grown))
+    for i = 1, 40 do _G["CompactRaidFrame" .. i] = nil end
+  end)
+end)
+
+test("Combat N1: the group isn't read on every change for glows that can't show", function()
+  fight({}, function(g)
+    local names, reads = _G.UnitName, 0
+    _G.UnitName = function(u)
+      if u == "raid2" then reads = reads + 1 end
+      return names(u)
+    end
+    local function update()
+      reads = 0
+      g.fire("GROUP_ROSTER_UPDATE")
+      return reads
+    end
+    local usual = update()
+    g.RF.Profile.SetOverride("reminders.glowUnits", false)
+    local without = update()
+    assertTrue(without < usual, without .. " of " .. usual)
+    -- Switched on in the middle of a raid: who is who is known before names are hidden.
+    reads = 0
+    g.RF.Profile.SetOverride("reminders.glowUnits", true)
+    assertTrue(reads > 0)
+    g.RF.SetModuleEnabled("Reminders", false)
+    assertEqual(update(), without)
+    reads = 0
+    g.RF.SetModuleEnabled("Reminders", true)
+    assertTrue(reads > 0)
+  end)
+end)
+
+test("Combat N2: no frame ticks while there is no pull, countdown, test or break", function()
+  fight({ plans = twoCues() }, function(g)
+    local function ticking()
+      local n = 0
+      for _, f in ipairs(g.frames) do
+        if f._shown and f._scripts.OnUpdate then n = n + 1 end
+      end
+      return n
+    end
+    g.run(0.1)
+    assertEqual(ticking(), 0, "in town")
+    g.RF.FireCallback("PULL_STARTED", 5)
+    g.run(0.1)
+    assertEqual(ticking(), 1, "pull countdown")
+    g.RF.FireCallback("PULL_CANCELED")
+    g.run(0.1)
+    assertEqual(ticking(), 0, "called off")
+    g.start()
+    g.run(7)
+    assertEqual(ticking(), 1, "pull")
+    assertTrue(#g.spoken > 0, "and it still speaks")
+    g.finish()
+    g.run(0.1)
+    assertEqual(ticking(), 0, "after the pull")
+    assertTrue(g.Rem.Engine.RunLiveTest())
+    g.run(0.1)
+    assertEqual(ticking(), 1, "/tk test")
+    g.run(31)
+    assertEqual(ticking(), 0, "the test is over")
+    g.RF.EncounterBus.StartBreak(60, "Officer-Area52")
+    g.run(0.2)
+    assertEqual(ticking(), 1, "break")
+    g.run(61)
+    assertFalse(g.RF.Break.IsRunning())
+    assertEqual(ticking(), 0, "the break ended by itself")
+    g.RF.EncounterBus.StartBreak(60, "Officer-Area52")
+    g.RF.EncounterBus.StartBreak(0, "Officer-Area52")
+    assertEqual(ticking(), 0, "a break called off")
+  end)
+  -- A /reload in the middle of a pull.
+  local db
+  fight({ plans = twoCues() }, function(g)
+    g.start()
+    g.run(10)
+    db = _G.RoomFortyDB
+  end)
+  fight({ plans = twoCues(), db = db, now = 1012, inEncounter = true, epoch = t.FIGHT_EPOCH + 12 }, function(g)
+    g.pull = 1000
+    g.run(25)
+    assertTrue(has(g.said(), "b@30"), g.said())
+  end)
+end)
+
 test("Audit F8: a pasted Copy note of a text with ; : | does not double it", function()
   local plan = fightPlan({}, { notes = {
     n1 = { who = "all", t = 20, timer = "pull", text = "Soak: left;  now" },
@@ -585,6 +707,33 @@ mocked(function(env)
     end
     assertEqual(border(false), "0 1 0")
     assertTrue(border(true) ~= "0 1 0", "the urgent red")
+    Display.ClearReminders()
+    RF.Profile.ResetActiveProfileOverrides()
+  end)
+
+  test("Highlight off: the last 3 seconds look like the ones before, in every style", function()
+    _G.RoomFortyDB = nil
+    RF.Profile.Init()
+    local function color(c) return c and string.format("%.2f %.2f %.2f %.2f", c[1], c[2], c[3], c[4] or 1) or "none" end
+    --- Everything that can turn red or amber on a reminder with `left` seconds to go.
+    local function look(mode, left)
+      local list = row("h" .. mode .. left, mode, left)
+      list[1].urgent = left <= 3
+      Display.ClearReminders()
+      Display.RenderReminders(list)
+      local w = Display.GetItemPool()[1]
+      local tag = string.match(tostring(w.label:GetText()), "|cff(%x+)%([%d%.]+%)|r") or ""
+      return table.concat({
+        color(w.label._color), color(w.timer._color), color(w._bdColor), color(w.iconFrame._bdColor),
+        color(w.bar._barColor), color(w.ring and w.ring.swipe and w.ring.swipe._swipeColor), tag,
+      }, " | ")
+    end
+    for _, mode in ipairs({ "text", "icontext", "bar", "icon", "circle" }) do
+      RF.Profile.SetOverride("reminders.iconGlow", true)
+      if mode ~= "circle" then assertTrue(look(mode, 2) ~= look(mode, 6), mode .. ": on") end
+      RF.Profile.SetOverride("reminders.iconGlow", false)
+      assertEqual(look(mode, 2), look(mode, 6), mode)
+    end
     Display.ClearReminders()
     RF.Profile.ResetActiveProfileOverrides()
   end)
