@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.202] - 2026-12-31
+**Guild server update needed:** after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. Aura sounds and the marks on old sims need it.
+
+**Addon users:** restart WoW once after this update (addon `v0.2.14`). A `/reload` is not enough, because there are new files.
+### Added
+- **Auras in the game (off until you switch them on in `/tk` > Auras):** boss debuffs on you, on your co-tank, and your own defensives, as icons or bars. Each has its own place, size and look.
+- **Aura sounds:** a new tab in Cooldown plans. Officers pick a boss, a debuff our pulls have seen and a sound, and who hears it. It plays in the game for everyone who has Auras on; you can mute any of them for yourself in `/tk` > Auras. The game plays them, so a sound doesn't know the phase and stops after 5 seconds.
+- **Ready for patch 12.2 and The Worldcore:** the addon isn't called out of date on patch day, the Dashboard moves to the new raid when it opens, and the new season's Mythic+ dungeons are in. Their timers are from the test realm and can still change.
+- **Loot, new season:** sims from last season are marked "sim again" and no longer count. **My wishlist** lists old ranks with a button to clear them.
+- **Our own sims, for officers (off for now):** the guild server can sim the raid for the Mythic loot table by itself, never around raid time. It needs SimulationCraft on the server PC; the steps are in `docs/GuildCloudServer.md`.
+- **Home button** beside the search box.
+### Changed
+- **The addon never goes back a version by itself.** Only Repair or your own click on Install does that.
+- **"Replace this week's setup" can't be undone any more:** an undo much later took away what other officers had filled in. The dialog says so.
+### Fixed
+- **Flex Mythic raids (Kith'ix):** Mythic plans, timers, the combat log and loot rolls work there now.
+- **A Mythic+ key in a dungeon the app doesn't know** is recorded too, only without the number of chests.
+- **The guild server** doesn't start on permissions it can't read, and never overwrites a damaged file it couldn't set aside first.
+- Many small things in cooldown plans, Members, the calendar and the pull list.
+
 ## [1.9.201] - 2026-12-29
 **Guild server update needed:** after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. The rest of this update works without it.
 

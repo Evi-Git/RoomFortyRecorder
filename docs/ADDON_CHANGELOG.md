@@ -3,10 +3,23 @@
 Addon-only releases (`addon-v<version>`, built by **Actions › Addon Release**). Toolkit releases include the newest addon too; their notes are in `CHANGELOG.md`.
 
 To release the addon on its own:
-1. One PR bumps the version in all five `.toc` files (`RoomForty`, `RoomForty_Loot`, `RoomForty_QoL`, `RoomForty_Reminders`, `RoomForty_Timers`) and `RF.VERSION` in `RoomForty/Init.lua`, runs `node tools/addon/build-manifest.mjs`, and adds a section below. Raise `## X-RoomForty-MinToolkit` in `RoomForty.toc` when the addon needs a newer Toolkit (for example a new `Data.lua` field).
+1. One PR bumps the version in all six `.toc` files (`RoomForty`, `RoomForty_Auras`, `RoomForty_Loot`, `RoomForty_QoL`, `RoomForty_Reminders`, `RoomForty_Timers`) and `RF.VERSION` in `RoomForty/Init.lua`, runs `node tools/addon/build-manifest.mjs`, and adds a section below. Raise `## X-RoomForty-MinToolkit` in `RoomForty.toc` when the addon needs a newer Toolkit (for example a new `Data.lua` field).
 2. Merge it, then run **Actions › Addon Release** on `main`. It goes live at once: Toolkits 1.9.194+ check at startup and every 30 minutes, install it, and tell the raider to `/reload` (or restart WoW when files were added or removed).
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
+
+## [0.2.14] - 2026-12-31
+Comes with Toolkit 1.9.202. **Restart WoW once:** there are new files.
+### Added
+- **Auras (`/tk` > Auras), off until you switch it on:** debuffs on me, debuffs on my co-tank (for tanks in a raid) and my defensives, as icons or bars. Place them with **Move on screen**. A look you change in a fight waits until the fight is over.
+- **Guild sounds:** with Auras on, the debuffs officers picked play a sound. The list on the Auras page has Play and Mute for each; a mute is yours only and stays.
+- **Ready for patch 12.2:** not called out of date on patch day, and boss timers keep their icons.
+### Changed
+- **A ready check sends every changed plan of this week,** the loaded boss's first, so the next boss's first pull has the right plan too. Whoever joined late gets the loaded boss's plan at the next ready check.
+### Fixed
+- **Flex Mythic raids (Kith'ix)** count as Mythic: plans, your own edits, boss timers, the combat log and loot rolls work there. For loot, the leader and the raiders need this version.
+- `/tk` stays open and says why when a button can't open its window. The bags button works right after a promotion, and Escape closes the window on top first.
+- Half-typed text is dropped when the profile switches, not saved to the other profile.
 
 ## [0.2.13] - 2026-12-30
 **Restart WoW once:** there are new files. Until then the icons in `/tk` are blank or green and `/tk loot bags` isn't known.
