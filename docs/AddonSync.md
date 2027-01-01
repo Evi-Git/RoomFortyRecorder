@@ -328,6 +328,8 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 - Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
   them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
   their session is gone, or when the module is switched off; never for tests.
+- A change to a session from a raid (`s.raid`) never goes to a party or LFR. Once we
+  have left that raid (`s.left`) it waits for a raid that is mostly guild.
 - An `L_AWARD` still unsent when its sender loses assist or leaves the council is
   taken back on their screen (the ledger row is tombstoned), said in chat, and the
   council is asked for the session again (`L_SYNC`).

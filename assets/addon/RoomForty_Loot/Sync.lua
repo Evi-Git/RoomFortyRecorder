@@ -404,6 +404,30 @@ local function stale(entry)
       and not (handOver() and handOver().q == entry.data.q and handOver().c == entry.data.c))
 end
 
+--- A session is its raid's business. What a pull held back until after we left (an
+--- answer, an award) waits for that raid, or the next of ours: a party, LFR or a pug
+--- would swallow it, and sent is gone.
+local function waitsForRaid(entry)
+  local s = entry.data.s and db().lootSessions[entry.data.s]
+  if not s or not s.raid then return false end
+  return not inRaid() or s.left == true and not Loot.IsGuildRaid()
+end
+
+--- The place in line of the first message that may go out in this group, or nil.
+local function nextOut()
+  for n, key in ipairs(outOrder) do
+    local entry = outbox[key]
+    if not entry or stale(entry) or not waitsForRaid(entry) then return n end
+  end
+end
+
+--- We are in no group: the next raid may be another one.
+local function leaveSessions()
+  for _, s in pairs(db().lootSessions) do
+    if s.raid then s.left = true end
+  end
+end
+
 --- Why the others would no longer take an award from us, or nil. A roster without
 --- ourselves (a loading screen) says nothing.
 local function lostRight()
@@ -475,7 +499,9 @@ end
 --- it is out, as Comms forgets its queue on /reload and can drop from it.
 pump = function()
   if registered and inGroup() then takeBackUnsent() end
-  while registered and inGroup() and (inflight or outOrder[1]) do
+  while registered and inGroup() do
+    local n = not inflight and nextOut()
+    if not (inflight or n) then return end
     if RF.Comms.IsLockedDown() or RF.Comms.GetQueueLength() > 0 then
       schedulePump()
       return
@@ -494,7 +520,7 @@ pump = function()
       forget(was.key, was.entry)
       settle(was.entry)
     else
-      local key = table.remove(outOrder, 1)
+      local key = table.remove(outOrder, n)
       queued[key] = nil
       local entry = outbox[key]
       if entry and stale(entry) then
@@ -612,6 +638,7 @@ local function openSession(sid, m, q, by)
   local isNew = s == nil
   if isNew then
     s = Session.New(sid, m.t)
+    s.raid = inRaid() or nil
     store[sid] = s
   elseif s.x then
     return
@@ -1063,6 +1090,7 @@ end
 --- Drop what was meant for the group we left. Saved changes stay for later;
 --- L_SYNC and L_STATE would only reach strangers.
 local function forgetGroup()
+  leaveSessions()
   replies, lastReply, early, earlyLead = {}, {}, {}, {}
   runs, saidRun = {}, false
   replyEra = replyEra + 1
@@ -1174,6 +1202,7 @@ function Loot.Open(spec)
   local sid = newSessionId(t)
   local store = db().lootSessions
   local s = Session.New(sid, t)
+  s.raid = not spec.x and inRaid() or nil
   store[sid] = s
   if spec.x then Loot.TouchTest(sid) end
   local open = { b = spec.b or 0, d = spec.d or 0, t = t, n = #items, x = spec.x and 1 or nil, e = spec.e }
@@ -1432,7 +1461,10 @@ function Loot:OnEnable()
     eventFrame:RegisterEvent("READY_CHECK")
   end
   Session.Prune(db().lootSessions, RF.ServerTime())
-  if not inGroup() then db().lootLead = nil end
+  if not inGroup() then
+    db().lootLead = nil
+    leaveSessions()
+  end
   loadOutbox()
   pump()
   Loot.MaybeSync()
@@ -1477,6 +1509,7 @@ if RF.IsWoW then
       -- Everyone says it anew: a leader who took the addon off the game's list and did a
       -- /reload never told us. A moment later, so it can't come before we forget.
       runs = {}
+      pump() -- the guild may have loaded since the last look at who is here
       return Loot.TellRunSoon()
     end
     Loot.OnRosterUpdate()

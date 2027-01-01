@@ -1112,6 +1112,81 @@ local lootWorld = t.world
     assertTrue(a ~= nil and a.a == "tmog")
   end)
 
+  --- `who` is in another group for a while: `kind` is "party", "pug" or "lfr".
+  local function elsewhere(w, who, kind, seconds)
+    local ours, inRaid = w.group, who.env.IsInRaid
+    w.clients, w.away = { who }, w.clients
+    w.group = {}
+    who.Loot.OnRosterUpdate() -- left
+    w.group = { who.name, "Stranger", "Other" }
+    w.strangers = { Stranger = true, Other = true }
+    who.env.IsInRaid = function() return kind ~= "party" end
+    if kind == "lfr" then
+      who.env.LE_PARTY_CATEGORY_INSTANCE = 2
+    end
+    w.log = {}
+    who.Loot.OnRosterUpdate()
+    advance(w, seconds or 10)
+    local heardThere = 0 -- asking a raid what we missed is fine
+    for _, msg in ipairs(w.log) do
+      if not string.find(msg.wire, "|L_SYNC|", 1, true) then heardThere = heardThere + 1 end
+    end
+    w.group = {}
+    who.Loot.OnRosterUpdate()
+    who.env.IsInRaid, who.env.LE_PARTY_CATEGORY_INSTANCE = inRaid, nil
+    w.group, w.clients = ours, w.away
+    who.Loot.OnRosterUpdate()
+    return heardThere
+  end
+
+  test("6.2a loot: an answer held back in the raid waits for it, not for the next party (#375 C6)", function()
+    for _, kind in ipairs({ "party", "pug", "lfr" }) do
+      local w, old, _, raider = raid()
+      local sid = openBoss(w, old)
+      raider.RF.Comms.SetInEncounter(true)
+      assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+      raider.RF.Comms.SetInEncounter(false)
+      assertEqual(saved(raider), 1)
+      assertEqual(elsewhere(w, raider, kind), 0, kind .. ": nobody there knows the session")
+      advance(w, 10)
+      assertEqual((heard(old, sid) or {}).a, "tmog", kind)
+      assertEqual(saved(raider), 0, kind)
+    end
+  end)
+
+  test("6.2a loot: an award held back in the raid isn't spent on a party we lead (#375 C6)", function()
+    local w, old, new = raid()
+    local sid = openBoss(w, old)
+    old.RF.Comms.SetInEncounter(true)
+    assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
+    old.RF.Comms.SetInEncounter(false)
+    assertEqual(elsewhere(w, old, "party"), 0)
+    advance(w, 10)
+    assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), key("Raider"))
+    assertEqual(saved(old), 0)
+  end)
+
+  test("6.2a loot: loot in a party inside an old raid still goes out at once (#375 C6)", function()
+    local w, old, _, raider = raid()
+    for _, c in ipairs(w.clients) do
+      local others = {}
+      for _, name in ipairs(w.group) do
+        if name ~= c.name then others[#others + 1] = name end
+      end
+      local function name(unit)
+        return unit == "player" and c.name or others[tonumber(string.match(unit, "^party(%d)$"))]
+      end
+      c.env.IsInRaid, c.env.UnitName = function() return false end, name
+      c.env.UnitIsGroupLeader = function(unit) return name(unit) == w.leader end
+      c.env.UnitIsConnected = function() return true end
+    end
+    local sid = openBoss(w, old)
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+    advance(w, 2)
+    assertEqual(heard(old, sid).a, "tmog")
+    assertEqual(saved(raider), 0)
+  end)
+
   test("6.2a loot: an empty roster behind a loading screen ends no hand-over", function()
     local w, old, _, raider = raid()
     assertTrue(old.Loot.HandOver(key("Officer")))
