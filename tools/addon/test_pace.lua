@@ -33,8 +33,8 @@ local function look(value)
   return value
 end
 
--- The calls that take a hidden value, and the mark it needs since 12.2. Every other call
--- of a widget refuses one.
+-- The calls that take a hidden value, and the mark it needs since 12.2. Every other call is
+-- refused here, also the few the game would allow.
 local TAKES = {
   SetValue = "Scalar", SetMinMaxValues = "Scalar", SetStatusBarColor = "Color", SetTextColor = "Color",
   SetText = "any", SetFormattedText = "any",
@@ -269,6 +269,35 @@ local function everyVersion(opts, fn)
     if not ok then error(version .. ": " .. tostring(err), 0) end
   end
 end
+
+test("Pace: the stand-in refuses what the game refuses", function()
+  everyVersion({}, function(g)
+    local health, color = hide(5, "Scalar", "Format"), hide(0.5, "Color")
+    for name, touch in pairs({
+      compare = function() return health < 5 end, equal = function() return health == hide(5) end,
+      add = function() return health + 1 end, turn = function() return -health end, join = function() return health .. "%" end,
+      look_into = function() return health.r end, print = function() return tostring(health) end,
+      chat = function() g.RF.Print(health) end, format = function() return string.format("%d", health) end,
+    }) do assertFalse(pcall(touch), name) end
+    local bar = _G.CreateFrame("StatusBar")
+    local text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    assertTrue(pcall(bar.SetValue, bar, health))
+    assertTrue(pcall(text.SetFormattedText, text, "%+.1f%%", health))
+    assertFalse(pcall(text.SetWidth, text, health))
+    assertFalse(pcall(bar.SetMinMaxValues, bar, 0, {}))
+    -- Marks are 12.2's.
+    assertEqual(pcall(text.SetTextColor, text, health, health, health, 1), not g.marks)
+    assertEqual(pcall(bar.SetStatusBarColor, bar, health, health, health, 1), not g.marks)
+    assertEqual(pcall(bar.SetValue, bar, color), not g.marks)
+    assertTrue(pcall(text.SetTextColor, text, color, color, color, 1))
+    local curve = _G.C_CurveUtil.CreateColorCurve()
+    curve:SetType(0)
+    curve:AddPoint(0, _G.CreateColor(1, 0, 0, 1))
+    assertFalse(pcall(curve.AddPoint, curve, health, _G.CreateColor(1, 0, 0, 1)))
+    assertEqual(pcall(curve.Evaluate, curve, health), g.marks)
+    assertEqual(_G.Enum.SecretCapability ~= nil, g.marks)
+  end)
+end)
 
 local function day(at) return (string.gsub(os.date("%b %d", at), " 0", " ")) end
 
@@ -577,9 +606,18 @@ test("Pace: switched on, off and over in the middle of a fight", function()
       assertTrue(g.shown(), key)
       assertEqual(g.tickers, 1, key)
     end
+    local styled = 0
+    g.frame().bar.SetStatusBarTexture = function() styled = styled + 1 end
+    g.set("core.barTexture", "Blizzard")
+    assertEqual(styled, 1, "the shared bar texture, at once")
     g.set("qol.paceWidth", 300)
     assertEqual(g.frame():GetWidth(), 300)
     assertEqual(g.color(), "green", "a new look doesn't wash the color out")
+    g.finish()
+    g.set("qol.pace", false)
+    g.start()
+    g.run(20, 80)
+    assertFalse(g.shown(), "off, it stays off at the next pull")
   end)
   -- The other one stands in for the one we don't have.
   game({ pace = { ["3540-16"] = { kill = STEADY } }, settings = { ["qol.pace"] = true, ["qol.paceWith"] = "best" } }, function(g)
@@ -788,10 +826,9 @@ test("Pace: an update makes no garbage of ours", function()
       end
     end
     assertEqual(curves, 3)
-    local tick = assert(g.timers[1]).fn
-    local _, redraw = debug.getupvalue(tick, 3)
-    for i = 1, 5 do
-      local key, value = debug.getupvalue(tick, i)
+    local redraw
+    for i = 1, 9 do -- what the ticker calls
+      local key, value = debug.getupvalue(g.timers[1].fn, i)
       if key == "tick" then redraw = value end
     end
     redraw()
@@ -864,11 +901,14 @@ test("/tk pace test: a real pull wins, and it needs the module", function()
     g.finish()
     g.run(0.5)
     assertEqual(g.text(), "test: against 50% health")
-    g.slash("pace test")
     g.set("modules.QoL.enabled", false)
+    assertFalse(g.shown())
+    assertEqual(g.tickers, 0)
     g.slash("pace test")
     assertFalse(g.shown())
     assertEqual(g.said("comfort tools are off"), 1)
+    g.set("modules.QoL.enabled", true)
+    assertFalse(g.shown(), "the test went with the module")
   end)
 end)
 

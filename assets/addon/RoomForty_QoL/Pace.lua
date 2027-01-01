@@ -249,7 +249,7 @@ local function create(name, parent)
   d.bar = CreateFrame("StatusBar", nil, d.body)
   d.bar:SetPoint("TOPLEFT", d.body, "TOPLEFT", 1, -1)
   d.bar:SetPoint("BOTTOMRIGHT", d.body, "BOTTOMRIGHT", -1, 1)
-  d.middle = d.bar:CreateTexture(nil, "OVERLAY") -- the same as then
+  d.middle = d.bar:CreateTexture(nil, "OVERLAY", nil, -1) -- the same as then; under the words
   d.middle:SetPoint("CENTER", d.bar, "CENTER", 0, 0)
   d.name = d.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   d.number = d.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -372,6 +372,7 @@ function Pace.Refresh()
   for event, fn in pairs(EVENTS) do
     if on then RF.RegisterCallback(event, Pace, fn) else RF.UnregisterCallback(event, Pace) end
   end
+  testing = testing and QoL.IsEnabled()
   if on then begin() else finish() end
 end
 
