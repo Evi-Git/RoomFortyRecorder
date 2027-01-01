@@ -33,7 +33,9 @@ const STEADY = 0.5;
 const fits = (d: Debuff, maxDur: number | undefined) => {
   if (maxDur === undefined) return 'yes';
   if (!d.seconds) return 'unsure';
-  if (d.seconds <= maxDur + SLACK) return 'yes';
+  // With a length of its own, a longer one is only a late line in the log.
+  const length = d.seconds - d.typical <= STEADY ? d.typical : d.seconds;
+  if (length <= maxDur + SLACK) return 'yes';
   // Renewed while it was on: each one may be shorter than the time we saw.
   return d.refreshed ? 'unsure' : 'no';
 };
@@ -130,16 +132,16 @@ const lengthOf = (spellId: number, seen: SeenDebuffs) => {
  * show. Without a length, that is all there is.
  */
 export const firstLook = (spellId: number, seen: SeenDebuffs | null): Look => {
-  const { longest, steady } = lengthOf(spellId, seen ?? new Map());
+  const { mostly, steady } = lengthOf(spellId, seen ?? new Map());
   const [min, max] = PICTURE_LIMITS.maxDur;
-  const maxDur = Math.max(min, Math.ceil(longest - SLACK));
+  const maxDur = Math.max(min, Math.ceil(mostly - SLACK));
   return steady && maxDur <= max ? { maxDur } : { boss: true };
 };
 
 /** What our pulls say about the debuff's own length, for under the boxes. */
 export const lengthHint = (rule: AuraRule, seen: SeenDebuffs) => {
   const { longest, mostly, steady } = lengthOf(rule.spellId, seen);
-  if (steady) return `Our pulls saw it last ${longest} s.`;
+  if (steady) return `Our pulls saw it last ${mostly} s.`;
   return [
     longest
       ? `Our pulls saw it last up to ${longest} s, mostly ${mostly} s.`

@@ -64,6 +64,23 @@ test('"at most" takes the number itself, and nothing longer', () => {
   );
 });
 
+test('a steady one is as long as it mostly was, not as its longest', () => {
+  const steady = (seconds: number, typical: number) =>
+    mixUps(rule({ maxDur: 8 }), mythic(debuff(1, 'Mark', seconds, { typical })))
+      .also;
+  expect(steady(8.5, 8)).toEqual(['Mark']);
+  expect(steady(8.6, 8)).toEqual([]); // not steady: it did last longer
+  expect(steady(9, 9)).toEqual([]);
+  const own = new Map([
+    [16, [debuff(900101, 'Synthetic Brand', 8.5, { typical: 8 })]],
+  ]);
+  expect(firstLook(900101, own)).toEqual({ maxDur: 8 });
+  expect(mixUps(rule({ maxDur: 8 }), own).own).toBe('yes');
+  expect(lengthHint(rule({ maxDur: 8 }), own)).toMatch(
+    /^Our pulls saw it last 8 s\./,
+  );
+});
+
 test('a length nobody measured never counts as the only one', () => {
   const text = mixUpText(rule({ maxDur: 8 }), mythic(debuff(1, 'Endless', 0)));
   expect(text).toBe('Length not known, so maybe also for: Endless.');
@@ -226,7 +243,7 @@ test('a length that changes, or was seen once, is not taken for the real one', (
     `Our pulls saw it last up to 77.4 s, mostly 23 s.${tooltip}`,
   ]);
   expect(of({ typical: 76.4 })[0]).toEqual({ boss: true });
-  expect(of({ typical: 77.2 })[0]).toEqual({ maxDur: 78 });
+  expect(of({ typical: 77.2 })[0]).toEqual({ maxDur: 77 });
   expect(of({ pulls: 1, people: 1 })[0]).toEqual({ boss: true });
   expect(of({ pulls: 1, people: 2 })).toEqual([
     { maxDur: 78 },
