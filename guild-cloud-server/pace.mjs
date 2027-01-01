@@ -44,8 +44,8 @@ export const pickPulls = (pulls) => {
     const [judge] = judges.sort((a, b) => b.duration - a.duration);
     if (judge?.pace.bosses !== 1) continue;
     const ofBoss = (pull) => pull.pace.bosses === 1 && pull.pace.npc === judge.pace.npc;
-    // Where the boss gets health back (a rebirth), only the app's own percent
-    // says how far a pull got.
+    // Where the boss gets a second health bar (a rebirth), only the app's own
+    // percent says how far a pull got.
     const byApp = group.some((pull) => pull.pace.healed);
     const leftIn = (pull) => (byApp && Number.isFinite(pull.bossPercent) ? Math.round(pull.bossPercent * 10) : pull.pace.left);
     let best = null;

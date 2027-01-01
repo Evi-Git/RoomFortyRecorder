@@ -122,15 +122,30 @@ test('adds with more health than the boss are never taken for it', () => {
   assert.ok(analyzePull(fight([...steady(1000, 400, 60), ...big(1)], { seconds: 60 })).bossPercent < 5);
 });
 
+test('a heal that is no second health bar leaves the line whole', () => {
+  // A missed interrupt at 1:00: up by `points`, then on as before.
+  const healing = (points, kill) => {
+    const hits = [];
+    for (let t = 1; t < 300; t += 1) hits.push(hit(t, 1000 - (t * 1000) / 300 - (t > 60 ? 0 : points * 10)));
+    return paceOf(fight(hits, { seconds: 300, kill }));
+  };
+  for (const points of [2, 5, 15]) {
+    const pace = healing(points, true);
+    assert.equal(pace.healed, undefined, `${points} points`);
+    assert.equal(shortBy(pace, 300), 0, `${points} points`);
+    assert.ok(numbers(pace)[21] > numbers(pace)[20], 'the line shows it');
+  }
+  // The line says what was left, not the app.
+  assert.deepEqual([healing(15, false).healed, healing(15, false).left], [undefined, 3]);
+  assert.equal(healing(25, true).healed, true);
+});
+
 test('a boss that gets health back: the line ends where it was lowest', () => {
   const hits = [...steady(1000, 100, 30), ...steady(1000, 700, 60, {}, 31)];
   const pace = paceOf(fight(hits, { seconds: 60 }));
   assert.equal(pace.healed, true);
   assert.equal(numbers(pace).length, 10, 'up to 27 s; its lowest was seen at 29 s');
   assert.equal(pace.left, 705, 'what was left is from the end of the pull');
-  // Half a point is no new health bar.
-  const small = paceOf(fight([hit(3, 900), hit(6, 905), hit(9, 800)], { seconds: 9 }));
-  assert.deepEqual([small.healed, small.hp], [undefined, '1000,900,905,800']);
 });
 
 test('no line: the boss came later, nothing was hit, or the log has no end', () => {

@@ -281,9 +281,9 @@ Mythic by default; `mythic-only` for just Mythic).
 Next to the coarse `bossHpCurve` on the report page (whole percents, at most one
 every 5 s, the enemy with the most health), every report has `pace`:
 `{ step: 3, bosses, npc, left, hp, healed? }`. `hp` is the boss's health in tenths of
-a percent every 3 s, `left` what it had at the end, `healed` says it got health back
-(a point or more), which is where `hp` stops. What the addon gets of it:
-[AddonSync.md](AddonSync.md#pace).
+a percent every 3 s, `left` what it had at the end, `healed` says it got a second health
+bar (20 points or more above its lowest), which is where `hp` stops. After a smaller heal
+it goes on. What the addon gets of it: [AddonSync.md](AddonSync.md#pace).
 
 - **One boss.** The boss is the enemy with the most health among those hit in the
   first 10 s. `bosses` counts it and every other enemy with at least 30% of its health,

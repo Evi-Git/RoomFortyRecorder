@@ -311,8 +311,9 @@ const PACE_START_SECONDS = 10;
 // kind (the timelines' rule, boss-timeline-extract.mjs).
 const BOSS_SHARE = 0.3;
 const BOSS_COPIES = 3;
-// A rise of one point (in tenths of a percent) is health the boss got back.
-const HEALED = 10;
+// A rise of this much (20 points) above its lowest is a second health bar. After
+// a smaller heal the line goes on.
+const HEALED = 200;
 // More health than this lost in a stretch without a hit: part of the log is missing.
 const UNSEEN_SECONDS = 15;
 const UNSEEN_DROP = 50;
@@ -324,8 +325,9 @@ const NOT_AN_ENEMY = 0x10 | 0x100;
  *   { step, bosses, npc, left, hp, healed? }  one boss, hit from the start on
  *   { step, bosses }                          several (2 or more), or none clear (0)
  * `hp`: its health in tenths of a percent, comma-separated, one value every
- * `step` seconds from the pull on; it ends where the boss got health back, or
- * lost some that the log doesn't show. `left`: its health when the pull ended.
+ * `step` seconds from the pull on; it ends where the boss got a second health
+ * bar (`healed`), or lost some that the log doesn't show. `left`: its health when
+ * the pull ended.
  */
 const paceReader = () => {
   const units = new Map(); // guid -> { npc, max, samples: [t, health][] or null }
