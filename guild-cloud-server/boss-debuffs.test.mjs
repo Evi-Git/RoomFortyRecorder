@@ -438,9 +438,6 @@ test('a log that cannot be read is left alone for 12 hours by every pass, and a 
   const readsOf = (id) => s.reads.filter((r) => r === id).length;
   await s.debuffs.backfill();
   assert.deepEqual([readsOf('p1'), readsOf('p2')], [1, 1]);
-  s.debuffs.onFullLog(s.desk.pulls[0]);
-  await s.debuffs.idle();
-  assert.equal(readsOf('p1'), 1);
   // The clean-up asks for a pass after every upload of the night.
   for (let pass = 0; pass < 3; pass += 1) {
     t.mock.timers.tick(HOUR);
@@ -451,10 +448,36 @@ test('a log that cannot be read is left alone for 12 hours by every pass, and a 
   t.mock.timers.tick(9 * HOUR);
   await s.debuffs.backfill();
   assert.equal(readsOf('p1'), 2);
-  // A bigger log is another log: read at once.
-  s.debuffs.onFullLog(s.desk.pulls[0], { replaced: true });
+});
+
+test('a log that arrives after a damaged one is read at once, also when that one was gone already', async () => {
+  for (const replaced of [true, false]) {
+    let damaged = true;
+    const s = await setup([pull('p1', 1)], {
+      answer: () => {
+        if (damaged) throw Object.assign(new Error('incorrect data check'), { code: 'Z_DATA_ERROR' });
+        return [debuff(1)];
+      },
+    });
+    await s.debuffs.backfill();
+    damaged = false;
+    s.debuffs.onFullLog(s.desk.pulls[0], { replaced });
+    await s.debuffs.idle();
+    assert.equal((await s.get()).body.pulls, 1, `replaced: ${replaced}`);
+  }
+});
+
+test('a log that was locked for a moment is read by the next pass', async () => {
+  const s = await setup([pull('p1', 1)]);
+  const { readFullLog } = s.desk;
+  s.desk.readFullLog = async () => {
+    throw Object.assign(new Error('EBUSY: resource busy or locked, open'), { code: 'EBUSY', syscall: 'open' });
+  };
+  s.debuffs.onFullLog(s.desk.pulls[0]);
   await s.debuffs.idle();
-  assert.equal(readsOf('p1'), 3);
+  assert.equal(s.logs.filter((l) => l.includes('EBUSY')).length, 1);
+  s.desk.readFullLog = readFullLog;
+  assert.equal(await s.debuffs.backfill(), 1);
 });
 
 test('a bigger log that arrives during the read is still read after a restart', async () => {

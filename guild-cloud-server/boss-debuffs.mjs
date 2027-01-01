@@ -204,8 +204,8 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
       debuffs = await desk.readDebuffs(() => desk.readFullLog(pull.id), { encounterId: pull.encounterId }, { priority: 'background' });
       failedAt.delete(pull.id);
     } catch (error) {
-      // A log that is gone is not a failure: the pull just has nothing.
-      if (error?.code !== 'ENOENT') failedAt.set(pull.id, Date.now());
+      // Only a log that was opened counts: one that is gone or locked costs nothing to try again.
+      if (error?.code !== 'ENOENT' && !error?.syscall) failedAt.set(pull.id, Date.now());
       throw error;
     } finally {
       reading = null;
@@ -252,6 +252,7 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
   /** A pull's full log was just stored (pulldesk.mjs). */
   const onFullLog = (pull, { replaced = false } = {}) => {
     if (!wanted(pull)) return;
+    failedAt.delete(pull.id); // the one that failed was another log
     const item = {
       id: pull.id,
       encounterId: pull.encounterId,
