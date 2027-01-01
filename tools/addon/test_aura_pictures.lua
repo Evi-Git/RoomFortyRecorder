@@ -161,6 +161,41 @@ test("aura pictures: the traits become the game's filters, and the spell never d
   end)
 end)
 
+test("aura pictures: the shared fixture's rules draw as it says", function()
+  local pictures = world.readContract().pictures
+  game(pictures.sample.auraRules, function(G)
+    G.addFrames(3)
+    G.difficulty = 15
+    G.on()
+    G.pull(3009)
+    assertEqual(showing(on(G, "player")) .. " " .. showing(on(G, "raid2")), "text2 bar3")
+    local bar = on(G, "raid2").slots.bar3.candidates
+    assertTrue(bar.maxDuration == 8 and bar.isBossAura == true and bar.includeDispelTypes == nil)
+    assertEqual(on(G, "raid3", true), nil, "the glow is for healers")
+    G.over()
+    G.pull(3010)
+    assertEqual(showing(on(G, "player")), "ring1")
+    G.over()
+    G.spec = "HEALER"
+    G.fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+    G.pull(3009)
+    assertEqual(showing(on(G, "raid3", true)), "pic1")
+    assertEqual(on(G, "raid3", true).slots.pic1.candidates.includeDispelTypes.Poison, true)
+  end)
+  -- Of what the server refuses, these would still be drawn right.
+  local harmless = { ["an empty sound next to a picture (leave it out instead)"] = true, ["a field of show that does not exist"] = true,
+    ["words too long"] = true, ["words with a line break"] = true }
+  game({}, function(G)
+    local function drawn(one)
+      one.id = "uvalid0"
+      _G.RoomForty_Data = data({ always = { one } })
+      return #G.RF.Auras.Rules.Pictures()
+    end
+    for _, entry in ipairs(pictures.valid) do assertEqual(drawn(entry.rule), entry.rule.show and 1 or 0, entry.why) end
+    for _, entry in ipairs(pictures.invalid) do assertEqual(drawn(entry.rule), harmless[entry.why] and 1 or 0, entry.why) end
+  end)
+end)
+
 test("aura pictures: big text says the rule's words, else its name", function()
   game({ always = { rule("ua", "me", "text", nil, { show = { as = "text", text = "Spread" } }), rule("ub", "me", "text"),
     rule("uc", "cotank", "text", nil, { show = { as = "text", text = "Taunt" } }), rule("ud", "cotank", "icon") } }, function(G)

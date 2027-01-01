@@ -3,9 +3,9 @@
 -- glows of the guild's pictures (Pictures.lua says which, and when).
 --
 -- Each raider gets a seat: one of Blizzard's aura containers with a button for the glow,
--- one for the row and one for each picture. Those buttons are locked in a fight, so they hang on plain frames
--- of ours, and only these are moved. Nothing hangs on a raid frame or is written to it,
--- and we never learn who has a debuff.
+-- one for the row and one for each picture. Those buttons are locked in a fight, so they
+-- hang on plain frames of ours, and only these are moved. Nothing hangs on a raid frame or
+-- is written to it, and we never learn who has a debuff.
 
 local RF = _G.RoomForty
 local Auras = RF.Auras
@@ -290,7 +290,9 @@ end
 -- `picture` and its number `i`, or nil for the healers' glow.
 local function buildGlow(seat, key, picture, i)
   seat.holder = seat.holder or CreateFrame("Frame", nil, root)
-  addSlot(seat, key, picture and "HARMFUL" or GLOW_FILTER, picture and picture.candidates, picture and PICTURE or GLOW, function(button)
+  local filter, candidates = GLOW_FILTER, nil
+  if picture then filter, candidates = "HARMFUL", picture.candidates end
+  addSlot(seat, key, filter, candidates, picture and PICTURE or GLOW, function(button)
     seat.above = seat.above or findFrame(seat)
     RF.Glow.RaiseAbove(button, seat.above or root)
     button:SetAllPoints(seat.holder)
