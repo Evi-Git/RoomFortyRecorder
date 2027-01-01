@@ -38,7 +38,7 @@ local function raid()
     return send(prefix, wire)
   end
   local heard = {}
-  for _, kind in ipairs({ "PLAN_PUSH", "L_OPEN", "L_ROLL", "QOL_DROP", "L_STATE" }) do
+  for _, kind in ipairs({ "PLAN_PUSH", "PLAN_MORE", "L_OPEN", "L_ROLL", "QOL_DROP", "L_STATE" }) do
     raider.RF.Comms.RegisterHandler(kind, "test", function(_, data)
       heard[#heard + 1] = { kind = kind, at = w.clock, data = data }
     end)
@@ -60,7 +60,7 @@ local function raid()
   local function plansHeard()
     local ids = {}
     for _, h in ipairs(heard) do
-      if h.kind == "PLAN_PUSH" then ids[#ids + 1] = h.data.encounterId end
+      if h.kind == "PLAN_PUSH" or h.kind == "PLAN_MORE" then ids[#ids + 1] = h.data.encounterId end
     end
     return table.concat(ids, " ")
   end

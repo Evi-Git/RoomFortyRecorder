@@ -680,19 +680,20 @@ local function bossPlan(enc, lines, extra)
   return plan
 end
 
---- The plans in what went out, in the order they finished: `{ boss, extra, at }`.
+--- The plans in what went out, in the order they finished: `{ boss, kind, extra, at }`.
+--- `kind` is "PUSH", "MORE", or "BOSS" for the leader's word, which holds no plan.
 local function plansSent(g, out, from)
   local parts, list = {}, {}
   for i = from or 1, #out do
-    local id, idx, total, kind, chunk = string.match(out[i].wire, "^RF1|([^|]+)|(%d+)/(%d+)|([^|]+)|(.*)$")
-    if kind == "PLAN_PUSH" then
+    local id, idx, total, kind, chunk = string.match(out[i].wire, "^RF1|([^|]+)|(%d+)/(%d+)|PLAN_(%u+)|(.*)$")
+    if kind then
       parts[id] = parts[id] or {}
       parts[id][tonumber(idx)] = chunk
       local n = 0
       for _ in pairs(parts[id]) do n = n + 1 end
       if n == tonumber(total) then
         local plan = g.RF.Comms.DecodePayload(table.concat(parts[id]))
-        list[#list + 1] = { boss = plan.encounterId, extra = plan.extra == true, at = out[i].at }
+        list[#list + 1] = { boss = plan.encounterId or plan.e, kind = kind, extra = plan.extra == true, at = out[i].at }
       end
     end
   end
@@ -701,7 +702,9 @@ end
 
 local function bosses(g, out, from)
   local ids = {}
-  for i, p in ipairs(plansSent(g, out, from)) do ids[i] = p.boss end
+  for _, p in ipairs(plansSent(g, out, from)) do
+    if p.kind ~= "BOSS" then ids[#ids + 1] = p.boss end
+  end
   return table.concat(ids, " ")
 end
 
@@ -725,12 +728,13 @@ test("A6-F7: a ready check sends this week's other changed plans, after the load
     g.run(5)
     assertEqual(bosses(g, out), "3429 3430 3431")
     local sent = plansSent(g, out)
-    assertFalse(sent[1].extra)
-    assertTrue(sent[2].extra and sent[3].extra)
+    -- 0.2.13 and older don't know `PLAN_MORE`: every `PLAN_PUSH` changes their boss.
+    assertEqual(sent[1].kind .. " " .. sent[2].kind .. " " .. sent[3].kind, "PUSH MORE MORE")
+    assertTrue(sent[1].extra and sent[2].extra and sent[3].extra)
     assertEqual(said(g, "Sending the plans of 2 more bosses to the raid."), 1)
     assertEqual(said(g, "earlier raid week"), 0)
 
-    -- A second ready check sends and says nothing, also after another boss was loaded.
+    -- A second ready check sends and says nothing, also after another boss loaded by itself.
     local before = #out
     assertFalse(g.Rem.LivePush.OnReadyCheck())
     g.Rem.Engine.LoadBoss(3430, 16)
@@ -780,7 +784,7 @@ test("A6-F7: a newer pushed copy of another boss is what goes out; no loaded pla
     g.run(5)
     assertEqual(bosses(g, out), "3430")
     local id, chunks = nil, {}
-    for _, o in ipairs(out) do chunks[#chunks + 1] = string.match(o.wire, "|PLAN_PUSH|(.*)$") end
+    for _, o in ipairs(out) do chunks[#chunks + 1] = string.match(o.wire, "|PLAN_MORE|(.*)$") end
     id = g.RF.Comms.DecodePayload(table.concat(chunks))
     assertEqual(id.planRev, pushed.planRev)
   end)
@@ -1110,6 +1114,186 @@ test("A6-F7: another boss's plan is taken without a line or a boss change", func
     LivePush.PushPlan(_G.RoomFortyDB.livePush["3433-16"], true)
     g.run(5)
     assertFalse(plansSent(g, out)[1].extra)
+  end)
+end)
+
+-- ---- Raiders follow the leader to the next boss ------------------------------
+
+--- All that went out about plans: "BOSS 3430, PUSH 3430, MORE 3431".
+local function told(g, out, from)
+  local list = {}
+  for i, p in ipairs(plansSent(g, out, from)) do list[i] = p.kind .. " " .. p.boss end
+  return table.concat(list, ", ")
+end
+
+test("next boss: every ready check says which one the leader picked; its plan goes to older addons once", function()
+  local plans = { bossPlan(3429), bossPlan(3430), bossPlan(3431), bossPlan(3432, 1, { difficultyId = 15 }) }
+  fightGame({ plans = plans }, function(g)
+    local out = throttled(g)
+    local function check(want, why)
+      local from = #out + 1
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(20)
+      assertEqual(told(g, out, from), want, why)
+    end
+    local function pick(arg) g.RF.FireCallback("SELECT_BOSS", arg) end
+    check("PUSH 3429, MORE 3430, MORE 3431", "the first one loaded by itself")
+    check("", "nothing new")
+    pick("3430")
+    check("BOSS 3430, PUSH 3430", "all that 0.2.13 and older know is PLAN_PUSH")
+    check("BOSS 3430", "for someone who reloaded since")
+    g.start()
+    g.run(5)
+    g.finish()
+    check("BOSS 3429", "pulled without picking it")
+    g.start()
+    g.run(5)
+    g.inEncounter = false
+    g.fire("ENCOUNTER_END", 3429, "Boss", 16, 20, 1)
+    check("", "killed, and the next one isn't picked yet")
+    pick("3432-15")
+    check("", "not a boss of this difficulty")
+    pick("3431")
+    check("BOSS 3431, PUSH 3431")
+    local from = #out + 1
+    g.RF.FireCallback("PUSH_LIVE_PLAN")
+    g.run(20)
+    assertEqual(told(g, out, from), "BOSS 3431, PUSH 3431", "/tk push too")
+    _G.UnitIsGroupLeader = function(u) return u == "raid2" end
+    _G.UnitIsGroupAssistant = function(u) return u == "player" end
+    pick("3430")
+    check("", "an assistant doesn't say")
+  end)
+end)
+
+test("next boss: who plays which plan changes only by the leader's word, not by a plan that comes later", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    local out = throttled(g)
+    g.RF.FireCallback("SELECT_BOSS", "3430")
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    local sent = plansSent(g, out)
+    assertEqual(told(g, out), "BOSS 3430, PUSH 3430, MORE 3429")
+    assertTrue(sent[2].extra and sent[3].extra)
+  end)
+  -- An assistant's word isn't asked for, so the boss they picked goes with its plan.
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    local out = throttled(g)
+    _G.UnitIsGroupLeader = function(u) return u == "raid2" end
+    _G.UnitIsGroupAssistant = function(u) return u == "player" end
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    g.RF.FireCallback("SELECT_BOSS", "3430")
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(20)
+    local sent = plansSent(g, out)
+    assertEqual(told(g, out), "PUSH 3429, PUSH 3430")
+    assertTrue(sent[1].extra, "it loaded by itself: nobody's boss changes")
+    assertFalse(sent[2].extra)
+  end)
+end)
+
+test("next boss: a raider changes at once, with or without the plan, and never in a fight", function()
+  local function prePull(enc, text)
+    local plan = bossPlan(enc, 0)
+    plan.cds.pre = { row = "r1", spellId = 1, countdown = 0, note = text, t = -5, timer = "pull" }
+    return plan
+  end
+  fightGame({ plans = { prePull(3429, "first"), prePull(3430, "second") } }, function(g)
+    local Comms, Engine = g.RF.Comms, g.Rem.Engine
+    local function hear(data, sender)
+      for _, wire in ipairs(Comms.SplitChunks("PLAN_BOSS", Comms.EncodePayload(data))) do
+        Comms.ReceiveRaw("RF40", wire, "RAID", sender or "Officer-Area52")
+      end
+      return g.rt.encounterId
+    end
+    local second = { e = 3430, d = 16 }
+    -- Our own word, back after we picked another boss.
+    Engine.LoadBoss(3429, 16, nil, true)
+    assertEqual(hear(second, "Tester-Area52"), 3429)
+    _G.UnitIsGroupLeader = function(u) return u == "raid2" end
+    _G.UnitIsGroupAssistant = function() return false end
+    assertEqual(hear(second, "Nobody-Area52"), 3429)
+    for _, junk in ipairs({ "x", {}, { e = "x", d = 16 }, { e = -1, d = 16 }, { e = 3430 } }) do
+      assertEqual(hear(junk), 3429)
+    end
+
+    assertEqual(hear(second), 3430)
+    g.RF.EncounterBus.StartPull(10, "Officer-Area52")
+    g.run(9)
+    assertEqual(#g.spoken, 1)
+    assertEqual(g.spoken[1].text, "second")
+
+    g.start() -- 3429
+    assertEqual(hear(second), 3429, "not in the fight")
+    g.run(5)
+    g.finish()
+    assertEqual(g.rt.encounterId, 3429)
+    Engine.RunLiveTest(g.now)
+    assertEqual(hear(second), 0, "the test goes on")
+    Engine.CancelTest()
+    assertEqual(g.rt.encounterId, 3430)
+
+    assertEqual(hear({ e = 3435, d = 16 }), 3435, "no plan here: better none than the last boss's")
+    assertEqual(#g.rt.reminders, 0)
+    assertEqual(#g.chat, 2, "the test's two lines, none for a boss")
+    g.RF.SetModuleEnabled("Reminders", false)
+    assertEqual(hear(second), 3435)
+  end)
+end)
+
+test("next boss: picked while its plan waits behind the others, the plan goes ahead", function()
+  fightGame({ plans = eightPlans() }, function(g)
+    local out = throttled(g)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(15) -- 3430 is half out as PLAN_MORE
+    g.RF.FireCallback("SELECT_BOSS", "3430")
+    local from = #out + 1
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(2)
+    assertTrue(string.find(out[from].wire, "|PLAN_BOSS|", 1, true) ~= nil, out[from].wire)
+    g.run(400)
+    local list = told(g, out, from)
+    assertEqual(string.sub(list, 1, 32), "BOSS 3430, PUSH 3430, MORE 3430,")
+    from = #out + 1
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(60)
+    assertEqual(told(g, out, from), "BOSS 3430", "both copies are out: nobody missed it")
+  end)
+end)
+
+test("next boss: someone who joined since gets the plan again when its boss is picked again", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    local out = throttled(g)
+    local names = { "Tester", "Officer" }
+    _G.GetNumGroupMembers = function() return #names end
+    _G.GetRaidRosterInfo = function(i) return names[i], 0, 1, 80, "Priest", "PRIEST", nil, true end
+    local function check(boss, want)
+      local from = #out + 1
+      g.RF.FireCallback("SELECT_BOSS", boss)
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(20)
+      assertEqual(told(g, out, from), want)
+    end
+    check("3429", "BOSS 3429, PUSH 3429, MORE 3430")
+    check("3430", "BOSS 3430, PUSH 3430")
+    check("3429", "BOSS 3429")
+    names[3] = "Late"
+    check("3429", "BOSS 3429, PUSH 3429, MORE 3430")
+    check("3430", "BOSS 3430, PUSH 3430")
+    check("3430", "BOSS 3430")
+  end)
+end)
+
+test("next boss: a word held up by a fight isn't said after it", function()
+  fightGame({ plans = { bossPlan(3429) } }, function(g)
+    local out = throttled(g)
+    g.start()
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(60)
+    g.finish()
+    g.run(20)
+    assertEqual(told(g, out), "PUSH 3429")
   end)
 end)
 

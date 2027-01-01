@@ -52,13 +52,13 @@ local RETRY_RESULTS = {
 }
 
 -- What goes out ahead of a plan that is still being sent: timers first, then the version
--- check and whether the leader's addon rolls, as a ready check starts all of it and the
--- pull is soon after.
-local URGENT = { PULL = 1, BREAK = 1, VER_REQ = 2, VER_RES = 2, L_RUN = 2 }
+-- check, the leader's boss and whether the leader's addon rolls, as a ready check starts
+-- all of it and the pull is soon after.
+local URGENT = { PULL = 1, BREAK = 1, VER_REQ = 2, VER_RES = 2, L_RUN = 2, PLAN_BOSS = 2 }
 
 -- Seconds after which a message says something untrue ("10 seconds to the pull")
 -- and isn't sent any more, for example after the fight that held it up.
-local LIFETIME = { PULL = 2, BREAK = 2, QOL_DROP = 2 }
+local LIFETIME = { PULL = 2, BREAK = 2, QOL_DROP = 2, PLAN_BOSS = 10 }
 
 local handlers = {}
 local assemblies = {}
