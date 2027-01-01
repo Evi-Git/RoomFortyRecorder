@@ -74,10 +74,17 @@ test("aura healers: off by default, and then nothing is made and nothing heard",
   healer(20, function(G)
     G.on()
     assertEqual(#G.containers, 0)
-    for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }) do
+    for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "GROUP_ROSTER_UPDATE",
+      "PLAYER_ROLES_ASSIGNED", "UNIT_NAME_UPDATE" }) do
       assertFalse(G.registered(event), event)
     end
     assertEqual(#G.made, 1, "only the module's own event frame")
+    G.set("auras.cotank", true) -- hears the roster, and nothing of ours runs then
+    G.clock = {}
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(#G.clock, 0)
+    G.set("auras.cotank", false)
+    G.clock = nil
 
     -- On with the module off: the same.
     G.RF.SetModuleEnabled("Auras", false)
@@ -597,16 +604,28 @@ test("aura healers: someone whose name isn't known yet gets a seat when it is", 
     G.both()
     assertEqual(#G.containers, 2)
     G.roster[3][1] = "Known"
-    G.tick()
+    G.tick() -- by itself, a few seconds later
     assertEqual(nameOn(seat(G, "raid3")), "Known")
     assertEqual(#G.containers, 3)
-    -- The same name from two realms is two people.
-    G.roster[3].realm = "Area52"
-    G.roster[2][1] = "Known"
+    -- Or at once, when the game says so. Raid frames sorted by name move then, too.
+    G.roster[3][1] = "Unknown"
     G.fire("GROUP_ROSTER_UPDATE")
     G.tick()
-    assertTrue(seat(G, "raid2") ~= nil and seat(G, "raid3") ~= nil)
-    assertEqual(nameOn(seat(G, "raid2")), "Known")
+    assertEqual(seat(G, "raid3"), nil)
+    G.roster[3][1] = "Early"
+    G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
+    G.clock = {}
+    G.fire("UNIT_NAME_UPDATE")
+    G.tick()
+    assertEqual(nameOn(seat(G, "raid3")), "Early")
+    assertEqual(glowsOn(seat(G, "raid2")), G.frames[3])
+    -- The same name from two realms is two people.
+    G.roster[3].realm = "Area52"
+    G.roster[2][1] = "Early"
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick()
+    assertEqual(nameOn(seat(G, "raid2")), "Early")
+    assertEqual(nameOn(seat(G, "raid3")), "Early")
   end)
 end)
 

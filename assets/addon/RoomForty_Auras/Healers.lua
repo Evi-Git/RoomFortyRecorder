@@ -213,7 +213,7 @@ local function addPulse(button, layer)
 end
 
 local function buildGlow(seat)
-  seat.holder = seat.holder or CreateFrame("Frame", nil, root)
+  seat.holder = CreateFrame("Frame", nil, root)
   addSlot(seat, "glow", GLOW_FILTER, nil, GLOW, function(button)
     button:SetFrameStrata("HIGH")
     button:SetFrameLevel(GLOW_LEVEL)
@@ -494,7 +494,7 @@ end
 --- Look at the settings, the group and the raid frames again. `active` is false while
 --- Auras is off or not where it should show. Safe at any time, also in a fight.
 function Healers.Update(active)
-  wanted = active == true
+  wanted = active == true and (RF.Profile.Get("auras.glow") == true or RF.Profile.Get("auras.overview") == true)
   tries = 0
   update()
 end

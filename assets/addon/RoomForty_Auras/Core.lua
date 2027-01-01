@@ -9,6 +9,7 @@ RF.Auras = Auras
 local WORLD_EVENT = "PLAYER_ENTERING_WORLD"
 local ROSTER_EVENTS = { "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }
 local FIGHT_EVENT, SPEC_EVENT = "PLAYER_REGEN_DISABLED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED"
+local NAME_EVENT = "UNIT_NAME_UPDATE" -- raid frames sorted by name are sorted again
 -- Blizzard locks the buttons while auras are secret. A changed look waits for these.
 local RETRY_EVENTS = { "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_REGEN_ENABLED" }
 
@@ -66,7 +67,7 @@ function Auras.Refresh()
   local healers = on and (RF.Profile.Get("auras.glow") == true or RF.Profile.Get("auras.overview") == true)
   listen({ WORLD_EVENT }, on)
   listen(ROSTER_EVENTS, healers or on and RF.Profile.Get("auras.cotank") == true)
-  listen({ FIGHT_EVENT, SPEC_EVENT }, healers)
+  listen({ FIGHT_EVENT, SPEC_EVENT, NAME_EVENT }, healers)
   if on and wasOn == false then tellAboutOthers() end -- switched on, not logged in with it on
   wasOn = on
   local active = on and inPlace()
@@ -85,6 +86,8 @@ function Auras.OnEvent(event)
     Auras.Healers.OnFightStart()
   elseif event == SPEC_EVENT then
     Auras.Healers.Later(true)
+  elseif event == NAME_EVENT then
+    Auras.Healers.Later()
   else
     Auras.Display.UpdateCoTank(Auras.IsOn() and inPlace())
     Auras.Healers.Later()
