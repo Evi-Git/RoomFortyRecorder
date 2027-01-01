@@ -791,6 +791,17 @@ return function(env)
     events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
     assertEqual(Glow.FindUnit("Healera"), nil, "someone left mid-fight: raidN may have shifted")
 
+    -- Another raid of the same size, joined while glows were off.
+    names = { raid1 = "Tankadin", raid2 = "Healera" }
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    names = { raid1 = "SECRET", raid2 = "SECRET" }
+    assertEqual(Glow.FindUnit("Healera"), "raid2")
+    MRF.Profile.SetOverride("reminders.glowUnits", false)
+    events:Fire("OnEvent", "GROUP_ROSTER_UPDATE")
+    MRF.Profile.SetOverride("reminders.glowUnits", true)
+    assertEqual(Glow.FindUnit("Healera"), nil, "who was there before says nothing")
+    MRF.Profile.ResetToGuildDefault("reminders.glowUnits")
+
     Glow.Stop("g")
     _G.issecretvalue, _G.CompactRaidFrame9 = nil, nil
     _G.UnitName, _G.C_Timer.After, _G.CreateFrame = realUnitName, realAfter, realCreate

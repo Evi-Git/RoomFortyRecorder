@@ -395,6 +395,7 @@ if RF.IsWoW then
   events:SetScript("OnEvent", function()
     lastPattern = nil -- the preferred frames may be there only now
     if not wanted() then
+      roster.size = -1 -- who is who may be different when it is switched on again
       return
     end
     Glow.CacheRoster()
