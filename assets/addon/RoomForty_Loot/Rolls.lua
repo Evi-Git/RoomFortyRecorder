@@ -664,7 +664,8 @@ local function recover()
   for mark, at in pairs(store.proven) do
     if RF.ServerTime() - at > KILL_AGE then store.proven[mark] = nil end
   end
-  if not (type(IsInGroup) == "function" and IsInGroup()) then store.dead = nil end
+  -- Outside, the raid may have been reset: then the same bosses live again in there.
+  if notOurs() or not (type(IsInGroup) == "function" and IsInGroup()) then store.dead = nil end
   for boss, at in pairs(store.dead or {}) do
     if RF.ServerTime() - at > DEAD_AGE then store.dead[boss] = nil end
   end

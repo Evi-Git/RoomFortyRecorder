@@ -513,6 +513,39 @@ test("6.2 check: the loot leader hears before the pull which bosses they already
   assertEqual(warned(old), 4)
 end)
 
+test("6.2 rolls: the same raid again after a reset: the leader is warned, and nobody passes (#407 C3)", function()
+  local w, old, new, raider, officer, all = savedRaid()
+  local function zone(where)
+    for _, c in ipairs(all) do
+      c.instance = where
+      c.fire("PLAYER_ENTERING_WORLD", false, false)
+      c.env.RequestRaidInfo() -- as the game's raid frame does
+    end
+    W.advance(w, 5)
+  end
+  readyCheck(w)
+  kill(all, 3421)
+  for _, c in ipairs(all) do c.killed["3421-15"] = true end
+  drop(all, 1, RING)
+  W.advance(w, 10)
+  assertEqual(list(raider.rolls), "1:0")
+  -- Back in after a loading screen: still the boss this raid killed.
+  zone("raid")
+  readyCheck(w)
+  assertEqual(said(old, "You already killed"), 0)
+  assertTrue(raider.Loot.LeaderRuns(3421))
+
+  -- Everyone out, the leader resets it, everyone in. Nobody left the group.
+  zone("none")
+  zone("raid")
+  readyCheck(w)
+  assertEqual(said(old, "You already killed Second this week"), 1)
+  kill(all, 3421)
+  drop({ new, raider, officer }, 2, HELM)
+  W.advance(w, 30)
+  for _, c in ipairs({ new, raider, officer }) do assertEqual(list(c.rolls), "1:0", c.name) end
+end)
+
 test("6.2 rolls: a leader who reloads with the addon on is trusted again by themselves", function()
   local w, old, _, raider = raid(true)
   local back = W.client(w, old.name, old.env.RoomFortyDB, true, game, FILES)

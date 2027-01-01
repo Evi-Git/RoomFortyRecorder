@@ -402,8 +402,8 @@ a drop that everyone passes and nobody rolled for is gone.
   did a `/reload` never says so. `L_RUN` skips the outbox and goes ahead of a plan in `RF.Comms`.
 - **A leader already saved to a boss** may get no roll on it [VERIFY], and then a drop that
   everyone passes is gone. Their addon reads the lockouts of the raid they are in
-  (`C_RaidLocks.IsEncounterComplete` per journal boss, without those this raid killed), says
-  so at a ready check or pull timer and on `/tk loot`, and lists them in `L_RUN` (`x`). On those bosses,
+  (`C_RaidLocks.IsEncounterComplete` per journal boss, without those this raid killed since the
+  leader came in: outside, it may have been reset), says so at a ready check or pull timer and on `/tk loot`, and lists them in `L_RUN` (`x`). On those bosses,
   and when the drop's boss isn't known, raiders wait for the word of each roll. No word of any
   after 5 s: one chat line that says to roll themselves. Until the game has read the lockouts
   (`UPDATE_INSTANCE_INFO`), and outside the raid, the leader's addon sends no `x`.
