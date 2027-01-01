@@ -11,6 +11,7 @@ import {
 import Spinner from '../components/Spinner/Spinner';
 import { StatusPill } from '../components/StatusPill/StatusPill';
 import { checkForAppUpdate, restartToUpdate, useAppUpdate } from './store';
+import TestVersions from './TestVersions';
 
 const describe = (status: UpdateStatus, ready: boolean): string => {
   if (ready) {
@@ -104,6 +105,7 @@ const AppCard = () => {
             </Button>
           )}
         </SettingRow>
+        <TestVersions />
       </div>
     </SettingsSection>
   );

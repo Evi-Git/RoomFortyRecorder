@@ -103,7 +103,11 @@ const OwnSims = () => {
       <SettingsSection title="Our sims">
         <SettingRow
           label="Our own sims are off"
-          help='The guild server can run SimulationCraft itself. To switch it on, see docs/GuildCloudServer.md, "Our own sims".'
+          help={
+            answer.old
+              ? 'The guild server needs an update first. Ask the owner to run the server update.'
+              : 'The guild server can run SimulationCraft itself. To switch it on, see docs/GuildCloudServer.md, "Our own sims".'
+          }
         />
       </SettingsSection>
     );
