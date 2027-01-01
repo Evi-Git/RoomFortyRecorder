@@ -551,6 +551,69 @@ test('a newer log that arrives while its pull is being read is taken, and has th
   }
 });
 
+test('a pull being analyzed gets its line from that, never from its older log', async () => {
+  const first = await setup();
+  const [id] = await sendContract(first);
+  await first.close(true);
+  asOldServer(first.dir);
+  // The newer log's report is written, and the server still works out whose run it is.
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let working = false;
+  const s = await setup({
+    storage: first.dir,
+    runsOf: async (pulls) => {
+      working = true;
+      await gate;
+      return new Map(pulls.map((p) => [p.id, 'guild']));
+    },
+  });
+  try {
+    const sending = s.call('PUT', ['pulls', id, 'log'], zlib.gzipSync(fight(steady(1000, 0, 24), { seconds: 24, kill: true }) + METERS(2)), '?rules=2');
+    await until(() => working, 'the analysis');
+    await s.desk.addPace(id);
+    release();
+    assert.equal((await sending).body.status, 'ready');
+    assert.equal(reportOf(s.dir, id).pace.hp, '1000,875,750,625,500,375,250,125,0');
+  } finally {
+    release();
+    await s.close();
+  }
+});
+
+test('of each boss the last kill and the best wipe are read first, and the addon is told right after', async () => {
+  const read = [];
+  const is = (id, encounterId, result, more) => pull({ id, encounterId, result, pace: null, ...more });
+  const todo = [
+    is('A, 30%', 3540, 'wipe', { bossPercent: 30 }),
+    is('A, older kill', 3540, 'kill', { startedAt: 1000 }),
+    is('B, 60%', 3541, 'wipe', { bossPercent: 60 }),
+    is('A, 5%', 3540, 'wipe', { bossPercent: 5 }),
+    is('A, last kill', 3540, 'kill', { startedAt: 2000 }),
+    is('A, 5%, longer', 3540, 'wipe', { bossPercent: 5, duration: 400 }),
+    is('B, 20%', 3541, 'wipe', { bossPercent: 20 }),
+  ];
+  const desk = {
+    busy: () => null,
+    withoutPace: () => todo,
+    addPace: async (id) => {
+      read.push(id);
+      Object.assign(todo.find((p) => p.id === id), left(300));
+    },
+    pullsFor: () => todo,
+    paceLine: async () => '1000,500,0',
+  };
+  const pace = createPace({ pullDesk: () => desk, onChange: () => read.push('told'), pauseMs: 0, log: quiet });
+  await pace.changed();
+  await pace.catchUp();
+  const first = read.slice(0, 3);
+  assert.deepEqual(first, ['A, last kill', 'A, 5%, longer', 'B, 20%']);
+  assert.ok(read.indexOf('told') < 5, read.join(' | '));
+  assert.deepEqual(read.filter((id) => id !== 'told').slice(3), ['A, older kill', 'A, 5%', 'B, 60%', 'A, 30%']);
+});
+
 test('a restart goes on where it stopped; a log that cannot be read stops nothing', async () => {
   const first = await setup();
   const sent = [];
@@ -668,6 +731,25 @@ test('the real server reads older pulls into the bundle before the clean-up dele
     await until(() => !logs.some((file) => fs.existsSync(file)), 'the clean-up', 40000);
     const bundle = await (await server.ask('addon/bundle')).json();
     assert.deepEqual(bundle.pace, expected);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('the first pull after a restart already tells the addon', { timeout: 60000 }, async () => {
+  const server = await startServer(await fsp.mkdtemp(path.join(os.tmpdir(), 'pd-pace-')));
+  try {
+    const events = await until(() => server.ask('events'), 'the server to be up', 20000);
+    let heard = '';
+    (async () => {
+      for await (const chunk of events.body) heard += Buffer.from(chunk).toString();
+    })().catch(() => {});
+    const sent = { encounterId: 3540, encounterName: 'Test Boss', difficultyId: 16, startedAt: Date.now() - 600000, duration: 30, result: true };
+    const claim = await (await server.ask('pulldesk/backfill', { method: 'POST', body: JSON.stringify(sent) })).json();
+    const log = zlib.gzipSync(fight(steady(1000, 0, 30), { seconds: 30, kill: true }));
+    const put = await server.ask(`pulldesk/pulls/${claim.pullId}/log`, { method: 'PUT', body: log });
+    assert.equal((await put.json()).status, 'ready');
+    await until(() => /event: addonBundle\ndata: .*"pace"/.test(heard), 'the hint');
   } finally {
     await server.stop();
   }
