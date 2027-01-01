@@ -123,7 +123,23 @@ describe('durations', () => {
 });
 
 describe('dates', () => {
-  const year = new Date().getFullYear();
+  // Labels leave the year out only in the current year.
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: new Date(2026, 10, 30, 12),
+      doNotFake: [
+        'setTimeout',
+        'setInterval',
+        'setImmediate',
+        'queueMicrotask',
+        'nextTick',
+      ],
+    });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+  const year = 2026;
   it('labels days', () => {
     const d = new Date(year, 9, 21, 12);
     expect(dayLabel(new Date(2026, 9, 21, 12))).toBe('Wed, Oct 21');
