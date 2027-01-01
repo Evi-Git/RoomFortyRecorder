@@ -208,6 +208,12 @@ export default class AppUpdater {
     if (this.downloadTimer) clearTimeout(this.downloadTimer);
     this.downloadTimer = undefined;
 
+    // Another check is running: it may find something newer than this one.
+    if (fromTimer && this.isWorking()) {
+      this.downloadTimer = setTimeout(() => this.onUpdateFound(true), 60_000);
+      return;
+    }
+
     if (!mayDownloadUpdate(currentBusyReason(), manual)) {
       console.info('[AutoUpdater] Busy, will download the update when idle');
       this.setStatus({ state: 'idle' });

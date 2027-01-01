@@ -28,7 +28,7 @@ jobs:
     steps:
       # No token left in .git/config: npm packages run during install and
       # build, and a write token there could make a matching checksum list.
-      # Only the draft step gets the token, through GH_TOKEN.
+      # Only the release step gets the token, through GH_TOKEN.
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -83,14 +83,11 @@ jobs:
               exit 1
             fi
           done
-          existing=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .draft")
-          if [ "$existing" = "false" ]; then
-            echo "::error::$tag already exists. Bump the version in release/app/package.json."
+          # A draft counts too: never replace one somebody is about to publish.
+          existing=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .id")
+          if [ -n "$existing" ]; then
+            echo "::error::$tag already exists. Bump the version in release/app/package.json, or delete the draft if a run left it unfinished."
             exit 1
-          elif [ "$existing" = "true" ]; then
-            # Left by a run that stopped halfway; nobody could see it.
-            echo "Replacing the unfinished draft of $tag"
-            gh release delete "$tag" --yes -R "${{ github.repository }}"
           fi
           gh release create "$tag" "$exe" "$exe.blockmap" release/build/latest.yml "$sums" \
             --prerelease --latest=false --title "$version" --target "${{ github.sha }}" \
