@@ -328,6 +328,13 @@ describe('last seen', () => {
     lastLogin: 0,
     signedOut: false,
   });
+  // Labels leave the year out only in the current year.
+  beforeEach(() => {
+    jest.useFakeTimers({ now });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
   test('online, minutes, today, yesterday, older, none', () => {
     expect(lastSeenLabel(seen(null, true), now)).toBe('Online now');
     expect(lastSeenLabel(seen(now - 20000), now)).toBe('Just now');
