@@ -384,9 +384,10 @@ local function shown(frame, on)
   if on then frame:Show() else frame:Hide() end
 end
 
-local function button(parent, label, width, height, onClick, variant)
+-- `fixed`: as wide as its place, whatever it says.
+local function button(parent, label, width, height, onClick, variant, fixed)
   return RF.Widgets.CreateButton(parent,
-    { label = label, width = width, height = height, onClick = onClick, variant = variant })
+    { label = label, width = width, height = height, onClick = onClick, variant = variant, fixed = fixed })
 end
 
 local function itemTooltip(frame)
@@ -545,6 +546,16 @@ local function createTile(n)
   return t
 end
 
+-- One text in the middle of the row, or two around it: what stands alone lines up with
+-- the answer and the vote.
+local function stack(row, x, upper, lower)
+  local both = (upper:GetText() or "") ~= "" and (lower:GetText() or "") ~= ""
+  upper:ClearAllPoints()
+  lower:ClearAllPoints()
+  upper:SetPoint(both and "BOTTOMLEFT" or "LEFT", row, "LEFT", x, both and 1 or 0)
+  lower:SetPoint(both and "TOPLEFT" or "LEFT", row, "LEFT", x, both and -3 or 0)
+end
+
 local function createRow(n)
   local r = CreateFrame("Button", nil, ui.list.child)
   r:SetSize(LIST_W - 10, ROW_H)
@@ -555,26 +566,22 @@ local function createRow(n)
   r.mark:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
   r.mark:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
   r.line = r:CreateTexture(nil, "BORDER")
-  r.line:SetHeight(1)
+  r.line:SetHeight(RF.Theme.Pixel(r))
   r.line:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
   r.line:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 0, 0)
   local hair = RF.Theme.GetColor("divider")
   r.line:SetColorTexture(hair[1], hair[2], hair[3], hair[4])
   r.name = text(r, 13)
-  r.name:SetPoint("TOPLEFT", r, "TOPLEFT", COL.raider, -11)
   r.spec = text(r, 11.5, "textSecondary")
   r.spec:SetPoint("LEFT", r.name, "RIGHT", 8, 0)
   r.note = text(r, 11.5, "textSecondary", COL.answer - COL.raider - 10)
-  r.note:SetPoint("TOPLEFT", r, "TOPLEFT", COL.raider, -31)
   r.dot = r:CreateTexture(nil, "ARTWORK")
   r.dot:SetSize(8, 8)
   r.dot:SetPoint("LEFT", r, "LEFT", COL.answer, 0)
   r.answer = text(r, 12.5, "textPrimary", COL.worn - COL.answer - 18)
   r.answer:SetPoint("LEFT", r.dot, "RIGHT", 7, 0)
   r.gain = text(r, 12.5, "textPrimary", COL.last - COL.worn - 8)
-  r.gain:SetPoint("TOPLEFT", r, "TOPLEFT", COL.worn, -11)
   r.worn = text(r, 11.5, "textSecondary", COL.last - COL.worn - 8)
-  r.worn:SetPoint("TOPLEFT", r, "TOPLEFT", COL.worn, -31)
   r.last = text(r, 12.5, "textSecondary", COL.votes - COL.last - 8)
   r.last:SetPoint("LEFT", r, "LEFT", COL.last, 0)
   r.vote = button(r, "0", 80, 28, function()
@@ -585,7 +592,7 @@ local function createRow(n)
       Loot.Vote(s.id, state.item, r.key, not on)
       schedule()
     end
-  end)
+  end, nil, true)
   r.vote:SetPoint("LEFT", r, "LEFT", COL.votes, 0)
   r:SetScript("OnClick", function(self)
     state.who = self.key
@@ -600,7 +607,7 @@ local function createFold(kind)
   local f = button(ui.list.child, "", LIST_W - 10, FOLD_H, function()
     state.unfolded[kind] = not state.unfolded[kind]
     schedule()
-  end, "ghost")
+  end, "ghost", true)
   ui.fold[kind] = f
   return f
 end
@@ -690,7 +697,7 @@ local function build()
   p.award = button(side, "Award", SIDE - 32, 38, function()
     local s = session()
     if s and state.item then award(s, state.item, state.who) end
-  end, "accent")
+  end, "accent", true)
   p.award:SetPoint("BOTTOM", side, "BOTTOM", 0, 14)
   p.undo = button(side, "Undo", SIDE - 32, 28, function()
     local s, i, copy, key = session(), state.item, p.undo.copy, p.undo.key
@@ -705,7 +712,7 @@ local function build()
     else
       go()
     end
-  end)
+  end, nil, true)
   p.frame = side
 
   local head = CreateFrame("Frame", nil, body)
@@ -878,6 +885,8 @@ local function drawRow(n, row, y, lastText)
   r.gain:SetText(row.gain and string.format("%+d", row.gain) or "")
   themed(r.gain, (row.gain or 0) >= 10 and "statusGreen" or "textPrimary")
   r.worn:SetText(row.worn or "")
+  stack(r, COL.raider, r.name, r.note)
+  stack(r, COL.worn, r.gain, r.worn)
   r.last:SetText(lastText)
   local label
   if row.votes == nil then

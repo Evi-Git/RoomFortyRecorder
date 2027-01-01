@@ -304,7 +304,7 @@ Profile.PAGES = {
       } },
     } },
 
-  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen, and the guild's debuff sounds. Off by default: BigWigs or NSRT can show the same debuffs.",
+  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs and defensives on your screen, and the guild's debuff sounds.",
     master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, defensives on you, and the guild's sounds." },
     groups = {
       { "Where and how", {
@@ -1100,12 +1100,13 @@ end
 function Profile.QuerySchema(opts)
   opts = opts or {}
   local query = string.lower(RF.Trim(opts.search or ""))
-  local everywhere = query ~= "" or opts.overridesOnly == true
+  local everywhere = query ~= "" or opts.overridesOnly == true or opts.updatedOnly == true
   local out = {}
   for i = 1, #Profile.SCHEMA do
     local item = Profile.SCHEMA[i]
     if (everywhere or not opts.page or item.page == opts.page)
       and (not opts.overridesOnly or Profile.GetProvenance(item.key) ~= "guild")
+      and (not opts.updatedOnly or Profile.GetProvenance(item.key) == "updated")
       and (query == "" or string.find(item.find, query, 1, true)) then
       out[#out + 1] = item
     end

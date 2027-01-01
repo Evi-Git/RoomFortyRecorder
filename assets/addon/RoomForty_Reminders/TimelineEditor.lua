@@ -1381,7 +1381,7 @@ local function buildForm()
   w.kindItem = button(row, 48, "Item", function()
     setKind("item")
   end)
-  at(w.kindItem, row, FIELD_X + 50, 0)
+  w.kindItem:SetPoint("LEFT", w.kindSpell, "RIGHT", 2, 0)
   input(row, "spell", FIELD_X + 106, 84, nil, "ID")
   w.spellIcon = row:CreateTexture(nil, "ARTWORK")
   w.spellIcon:SetSize(20, 20)
@@ -1389,7 +1389,7 @@ local function buildForm()
   RF.Theme.ApplyIconCrop(w.spellIcon)
   hintAt(row, "spell", FIELD_X + 26, -32, FORM_W - FIELD_X - 26)
   w.pickBtn = button(row, 84, "Spellbook", togglePicker)
-  at(w.pickBtn, row, FORM_W - 84, 0)
+  w.pickBtn:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
 
   row = newRow(26, "Shows before")
   w.durationRow = row
@@ -1418,7 +1418,7 @@ local function buildForm()
     closeWheel()
     typed("color", "")
   end)
-  at(w.colorReset, row, FIELD_X + 126, 0)
+  w.colorReset:SetPoint("LEFT", w.colorBtn, "RIGHT", 4, 0)
   for i = 1, #CLASSES do
     local c = RF.Theme.CLASS_COLORS[CLASSES[i]]
     local hex = hexOf(c)
@@ -1513,9 +1513,9 @@ local function buildFooter(frame)
   RF.Theme.ApplyBackdrop(bar, "bgCard", "statusAmber")
   fontString(bar, 12, "textPrimary", 10, -12, 180):SetText("Discard changes?")
   w.discardBtn = button(bar, 80, "Discard", confirmDiscard, "danger")
-  w.discardBtn:SetPoint("RIGHT", bar, "RIGHT", -116, 0)
   w.keepBtn = button(bar, 104, "Keep editing", hideAsk)
   w.keepBtn:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
+  w.discardBtn:SetPoint("RIGHT", w.keepBtn, "LEFT", -6, 0)
   bar:Hide()
   w.ask = bar
 end
@@ -1537,7 +1537,7 @@ local function build()
   w.frame = frame
 
   w.title = fontString(frame, 13, "textPrimary", PAD + 2, -9, WIDTH - 60)
-  w.closeBtn = button(frame, 24, "X", Editor.RequestClose)
+  w.closeBtn = RF.Widgets.CreateButton(frame, { glyph = "close", width = 24, height = 24, iconSize = 11, onClick = Editor.RequestClose })
   w.closeBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -4)
   buildPreview(frame)
   w.scroll = RF.Widgets.CreateScrollContainer(frame, {
@@ -1592,9 +1592,9 @@ local function show(T, line)
   w.frame:ClearAllPoints()
   -- Beside the line: on the left when it is in the right half.
   if Canvas.NAMES_W + (T - view.from) * view.pps > ui.frame:GetWidth() / 2 then
-    w.frame:SetPoint("TOPLEFT", ui.frame, "TOPLEFT", 6, top)
+    w.frame:SetPoint("TOPLEFT", ui.frame, "TOPLEFT", 2, top) -- to the edge: over the colors of the abilities too
   else
-    w.frame:SetPoint("TOPRIGHT", ui.frame, "TOPRIGHT", -6, top)
+    w.frame:SetPoint("TOPRIGHT", ui.frame, "TOPRIGHT", -2, top)
   end
   local scale = ui.frame:GetScale()
   for _, d in pairs(w.drops) do

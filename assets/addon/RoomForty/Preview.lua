@@ -596,6 +596,50 @@ local function openSizes(def)
   sizes:Show()
 end
 
+-- ---- The names -------------------------------------------------------------
+
+local hangTag
+
+local function rectOf(box)
+  local left, top = box:GetLeft(), box:GetTop()
+  return left and top and { left, top, left + box:GetWidth(), top - box:GetHeight() }
+end
+
+local function covers(a, b)
+  return a[1] < b[3] and b[1] < a[3] and a[4] < b[2] and b[4] < a[2]
+end
+
+-- Each name goes to the first corner of its box where it covers no other box or name.
+local function placeTags()
+  local taken, groups = {}, {}
+  for _, def in ipairs(Preview.ANCHORS) do
+    local f = frames[def.id]
+    local rect = f and f:IsShown() and rectOf(f.box)
+    if rect then
+      groups[#groups + 1] = { f = f, rect = rect, first = def.tagAt or "TOPLEFT" }
+      taken[#taken + 1] = rect
+    end
+  end
+  local most = UIParent:GetHeight()
+  for _, g in ipairs(groups) do
+    local width, found = g.f.tag:GetWidth(), nil
+    for _, corner in ipairs({ g.first, "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT" }) do
+      local left = string.find(corner, "RIGHT", 1, true) and g.rect[3] - width or g.rect[1]
+      local top = string.find(corner, "TOP", 1, true) and g.rect[2] + 2 + TAG_H or g.rect[4] - 2
+      local at, free = { left, top, left + width, top - TAG_H }, top <= most and top - TAG_H >= 0
+      for _, other in ipairs(taken) do
+        free = free and (other == g.rect or not covers(at, other))
+      end
+      if free then
+        found = { corner, at }
+        break
+      end
+    end
+    hangTag(g.f, found and found[1] or g.first)
+    if found then taken[#taken + 1] = found[2] end
+  end
+end
+
 -- ---- The bar and the picked box --------------------------------------------
 
 local function savedAnchor(def)
@@ -646,6 +690,7 @@ local function paintBar()
   bar.snapBtn:SetActiveState(RF.Profile.Get("core.snapGrid") == true)
   bar.sizesBtn:SetEnabledState(#selected.rows > 0)
   bar.backBtn:SetEnabledState(at ~= selected.default)
+  bar.Arrange()
   dockBar()
 end
 
@@ -664,12 +709,14 @@ function Preview.Select(id)
   if sizes and sizes:IsShown() and sizes.def ~= def then
     if #def.rows > 0 then openSizes(def) else closeSizes() end
   end
+  placeTags()
   paintBar()
 end
 
 local function applyPosition(def)
   RF.Mover.ApplyAnchor(def.anchorKey) -- the live one, hidden meanwhile
   frames[def.id].SyncPosition()
+  placeTags()
   paintBar()
 end
 
@@ -742,10 +789,18 @@ local function ensureBar()
   bar:Hide()
   W.CloseOnEscape(bar, function() Preview.Done() end)
 
-  local x = 16
+  -- In a row, from the left. Without a width it is a button, as wide as its words.
+  local parts = {}
   local function put(widget, width, gap)
-    widget:SetPoint("LEFT", bar, "LEFT", x, 0)
-    x = x + width + gap
+    parts[#parts + 1] = { widget, width, gap }
+  end
+  function bar.Arrange()
+    local x = 16
+    for _, part in ipairs(parts) do
+      part[1]:SetPoint("LEFT", bar, "LEFT", x, 0)
+      x = x + (part[2] or part[1]:GetWidth()) + part[3]
+    end
+    bar:SetWidth(x)
   end
   local function button(label, width, tip, onClick, variant)
     return W.CreateButton(bar, { label = label, width = width, height = 32, fontSize = 14, variant = variant, tooltip = tip, onClick = onClick })
@@ -772,19 +827,19 @@ local function ensureBar()
   bar.snapBtn = button("", 106, "Drag and step along a grid. The step is on the page Fonts and look.", function()
     RF.Profile.SetOverride("core.snapGrid", RF.Profile.Get("core.snapGrid") ~= true)
   end)
-  put(bar.snapBtn, 106, 8)
+  put(bar.snapBtn, nil, 8)
   bar.sizesBtn = button("Size and look", 106, nil, function()
     if Preview.GetOpenSizesId() == selected.id then closeSizes() else openSizes(selected) end
   end)
-  put(bar.sizesBtn, 106, 8)
+  put(bar.sizesBtn, nil, 8)
   bar.backBtn = button("Put it back", 92, "Where it was at first.", function()
     RF.Profile.ResetAnchor(selected.anchorKey)
     applyPosition(selected)
   end)
-  put(bar.backBtn, 92, 8)
+  put(bar.backBtn, nil, 8)
   bar.doneBtn = button("Done", 70, "Escape does the same.", function() Preview.Done() end, "accent")
-  put(bar.doneBtn, 70, 14)
-  bar:SetWidth(x)
+  put(bar.doneBtn, nil, 14)
+  bar.Arrange()
 end
 
 -- The screen a little darker, with lines from its middle.
@@ -822,6 +877,18 @@ local function ensureGrid()
 end
 
 -- ---- A group on the screen -------------------------------------------------
+
+-- The name on a corner of its box, outside it.
+local CORNERS = {
+  TOPLEFT = { "BOTTOMLEFT", 0, 2 }, TOPRIGHT = { "BOTTOMRIGHT", 0, 2 },
+  BOTTOMLEFT = { "TOPLEFT", 0, -2 }, BOTTOMRIGHT = { "TOPRIGHT", 0, -2 },
+}
+
+function hangTag(f, corner)
+  local c = CORNERS[corner]
+  f.tag:ClearAllPoints()
+  f.tag:SetPoint(c[1], f.box, corner, c[2], c[3])
+end
 
 local function createStage(def)
   -- The stage is the live display's own frame: same size, same corner. The box stands
@@ -868,13 +935,12 @@ local function createStage(def)
   local tag = handle()
   tag:SetFrameStrata("FULLSCREEN")
   tag:SetHeight(TAG_H)
-  local corner = def.tagAt or "TOPLEFT"
-  local top = string.sub(corner, 1, 3) == "TOP"
-  tag:SetPoint(top and "BOTTOMLEFT" or (string.gsub(corner, "BOTTOM", "TOP")), box, corner, 0, top and 2 or -2)
   tag.label = tag:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   tag.label:SetPoint("LEFT", tag, "LEFT", 7, 0)
   RF.Theme.StyleFontString(tag.label, 13, "textPrimary", "window")
   f.tag = tag
+
+  hangTag(f, def.tagAt or "TOPLEFT")
 
   runGroup(def, def.build, f, f.samples)
 
@@ -923,6 +989,7 @@ local function refreshAll()
       f:SetShown(isWanted(def))
     end
   end
+  placeTags()
   paintBar()
 end
 

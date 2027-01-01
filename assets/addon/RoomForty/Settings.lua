@@ -20,6 +20,7 @@ local ui = {
   page = "overview",
   search = "",
   overridesOnly = false,
+  updatedOnly = false, -- what the guild changed since you set it
   rowPool = {},
   groupPool = {},
   actionButtons = {},
@@ -136,7 +137,7 @@ local function onlyMine()
 end
 
 local function isFiltered()
-  return ui.overridesOnly or RF.Trim(ui.search) ~= ""
+  return ui.overridesOnly or ui.updatedOnly or RF.Trim(ui.search) ~= ""
 end
 
 local function refreshMineButton()
@@ -146,7 +147,7 @@ end
 
 local function clearFilter()
   ui.search = ""
-  ui.overridesOnly = false
+  ui.overridesOnly, ui.updatedOnly = false, false
   ui.frame.searchBox:SetText("")
   ui.frame.searchBox:ClearFocus() -- a click on a button doesn't, and the next key press would search
 end
@@ -243,7 +244,7 @@ local function acquireRow(parent, idx)
   row.hover:SetColorTexture(hov[1], hov[2], hov[3], 1)
   row.hover:Hide()
   row.line = row:CreateTexture(nil, "BORDER")
-  row.line:SetHeight(1)
+  row.line:SetHeight(RF.Theme.Pixel(parent))
   row.line:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
   row.line:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
   local div = RF.Theme.GetColor("divider")
@@ -772,7 +773,9 @@ end
 -- The matches, under the page and group they are in.
 local function filteredGroups()
   local mine = onlyMine()
-  local items = RF.Profile.QuerySchema({ search = not mine and ui.search or "", overridesOnly = mine })
+  local items = RF.Profile.QuerySchema({
+    search = not mine and not ui.updatedOnly and ui.search or "", overridesOnly = mine, updatedOnly = ui.updatedOnly,
+  })
   local out = {}
   for _, item in ipairs(items) do
     local title = RF.Profile.GetPage(item.page).label
@@ -793,6 +796,9 @@ local function paintPageHeader(page, count, mine)
   local title, intro
   if page then
     title, intro = page.label, page.intro
+  elseif ui.updatedOnly then
+    title = "Changed by the guild"
+    intro = count == 0 and "Nothing new." or "You had set these yourself. Keep yours, or accept the guild's."
   elseif mine then
     title, intro = "Changed by me", count == 0 and "You use the guild's settings everywhere." or plural(count, "setting") .. " you set differently from the guild."
   else
@@ -1026,6 +1032,8 @@ local function ensureWindow()
     headerHeight = HEADER_H,
     title = "Toolkit",
     titleSize = 18,
+    subtitleSize = 13,
+    logoSize = 30,
     subtitle = "by Room Forty · v" .. RF.VERSION,
   })
   ui.frame = f
@@ -1033,19 +1041,17 @@ local function ensureWindow()
   f:HookScript("OnShow", function() RF.RegisterCallback("LOOT_CHANGED", rosterWatch, repaintBags) end)
   f:HookScript("OnHide", function() RF.UnregisterCallback("LOOT_CHANGED", rosterWatch) end)
 
-  f.accentDot:Hide()
-  f.logo = f.header:CreateTexture(nil, "OVERLAY")
-  f.logo:SetSize(30, 30)
-  f.logo:SetPoint("LEFT", f.header, "LEFT", 12, 0)
-  RF.Theme.SetIcon(f.logo, "logo")
-  local grey = RF.Theme.GetColor("textSecondary") -- as "by Room Forty" beside it
-  f.logo:SetVertexColor(grey[1], grey[2], grey[3], 1)
-  f.titleText:ClearAllPoints()
-  f.titleText:SetPoint("LEFT", f.logo, "RIGHT", 9, 0)
-  RF.Theme.StyleFontString(f.subtitleText, 13, "textSecondary", "window")
-
   f.syncPill = W.CreateSyncStatusPill(f.header, {
-    height = 28, minWidth = 100, maxWidth = 175, tooltip = "Click for the details in chat.", onClick = printSyncStatus,
+    height = 28, minWidth = 100, maxWidth = 190, fontSize = 13.5,
+    tooltip = "What the guild changed, or how fresh the plan is.",
+    onClick = function()
+      if RF.Profile.CountGuildUpdated() == 0 then return printSyncStatus() end
+      local on = not ui.updatedOnly
+      clearFilter()
+      ui.updatedOnly = on
+      Settings.Refresh()
+      f.scrollWrap.ScrollToTop()
+    end,
   })
   f.syncPill:SetPoint("RIGHT", f.closeBtn, "LEFT", -8, 0)
 
@@ -1074,7 +1080,7 @@ local function ensureWindow()
     onTextChanged = function(text)
       if text == ui.search then return end
       ui.search = text
-      ui.overridesOnly = false
+      ui.overridesOnly, ui.updatedOnly = false, false
       Settings.Refresh()
       f.scrollWrap.ScrollToTop()
     end,

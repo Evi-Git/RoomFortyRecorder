@@ -542,11 +542,12 @@ local function label(parent, size, colorKey, point, x, width)
   return fs
 end
 
-local function button(parent, x, width, text, onClick, tooltip)
+-- `after`: the control on its left.
+local function button(parent, after, width, text, onClick, tooltip)
   local b = RF.Widgets.CreateButton(parent, {
     label = text, width = width, height = 26, fontSize = 11.5, onClick = onClick, tooltip = tooltip,
   })
-  b:SetPoint("LEFT", parent, "LEFT", x, 0)
+  b:SetPoint("LEFT", after, "RIGHT", 6, 0)
   return b
 end
 
@@ -743,18 +744,18 @@ local function build()
       pick(state.encounterId, difficultyId)
     end,
   })
-  ui.diffDrop:SetPoint("LEFT", toolbar, "LEFT", 276, 0)
-  ui.zoomOutBtn = button(toolbar, 388, 26, "-", function()
+  ui.diffDrop:SetPoint("LEFT", ui.bossDrop, "RIGHT", 8, 0)
+  ui.zoomOutBtn = button(toolbar, ui.diffDrop, 26, "-", function()
     zoomAt(state.view.width / 2, 1 / ZOOM_STEP)
   end, "Zoom out")
-  ui.zoomInBtn = button(toolbar, 418, 26, "+", function()
+  ui.zoomInBtn = button(toolbar, ui.zoomOutBtn, 26, "+", function()
     zoomAt(state.view.width / 2, ZOOM_STEP)
   end, "Zoom in")
-  ui.fitBtn = button(toolbar, 448, 44, "Fit", function()
+  ui.fitBtn = button(toolbar, ui.zoomInBtn, 44, "Fit", function()
     Reminders.TimelineModel.Fit(state.view)
     redraw()
   end, "Show the whole fight")
-  ui.hiddenBtn = button(toolbar, 500, 100, "Show hidden", function()
+  ui.hiddenBtn = button(toolbar, ui.fitBtn, 100, "Show hidden", function()
     state.showHidden = not state.showHidden
     ui.hiddenBtn:SetActiveState(state.showHidden)
     ui.stale = true

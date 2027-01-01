@@ -390,6 +390,7 @@ function t.mocked(fn)
     function f:SetStatusBarTexture(t) self._barTex = t end
     function f:SetStatusBarColor(r, g, b, a) self._barColor = { r, g, b, a } end
     function f:SetMinMaxValues(lo, hi) self._minVal, self._maxVal = lo, hi end
+    function f:GetMinMaxValues() return self._minVal or 0, self._maxVal or 0 end
     function f:SetValue(v)
       local changed = v ~= self._val -- as the game does
       self._val = v

@@ -118,7 +118,7 @@ end
 
 local function label(panel, y, words)
   local fs = text(panel, 11.5, "textSecondary")
-  at(fs, panel, 14, y + 6)
+  at(fs, panel, 14, y + 8) -- in line with the middle of its control
   fs:SetText(words)
   return fs
 end
@@ -132,7 +132,7 @@ local function buildPanel(parent)
   panel.bar = RF.Widgets.CreateToggleSwitch(panel, { onChange = function(on) change("bar", on) end })
   at(panel.bar, panel, 170, 8)
   local msg = text(panel, 11.5, "textSecondary")
-  at(msg, panel, 280, 12)
+  at(msg, panel, 280, 14)
   msg:SetText("Warning message")
   panel.message = RF.Widgets.CreateToggleSwitch(panel, { onChange = function(on) change("message", on) end })
   at(panel.message, panel, 400, 8)
@@ -406,7 +406,7 @@ local function renderList(raids)
       buttons = buttons + 1
       local b = ui.bosses[buttons]
       if not b then
-        b = RF.Widgets.CreateButton(child, { width = LIST_W - 24, height = 24, fontSize = 11.5, variant = "ghost",
+        b = RF.Widgets.CreateButton(child, { width = LIST_W - 24, height = 24, fontSize = 11.5, variant = "ghost", fixed = true, justify = "LEFT",
           onClick = function(self) Window.Select(self.encounterId) end })
         ui.bosses[buttons] = b
       end

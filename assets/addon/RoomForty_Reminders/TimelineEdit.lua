@@ -992,12 +992,17 @@ local function label(parent, size, colorKey, x, width)
   return fs
 end
 
+-- `x`: its place, or the control on its left.
 local function button(parent, x, width, text, onClick, tooltip, tooltipTitle)
   local b = RF.Widgets.CreateButton(parent, {
     label = text, width = width, height = 26, fontSize = 11.5, onClick = onClick,
     tooltip = tooltip, tooltipTitle = tooltipTitle,
   })
-  b:SetPoint("LEFT", parent, "LEFT", x, 0)
+  if type(x) == "table" then
+    b:SetPoint("LEFT", x, "RIGHT", 6, 0)
+  else
+    b:SetPoint("LEFT", parent, "LEFT", x, 0)
+  end
   return b
 end
 
@@ -1033,11 +1038,11 @@ local function buildStrip(footer)
   w.strip = strip
   w.title = label(strip, 11.5, "textPrimary", 10, 270)
   w.editBtn = button(strip, 288, 48, "Edit", Edit.OpenSelected, "Change what it says and how it shows")
-  w.hideBtn = button(strip, 340, 58, "Hide", Edit.ToggleHidden, "A hidden line doesn't show or play")
-  w.muteBtn = button(strip, 402, 66, "Mute", Edit.ToggleMuted, "A muted line shows without sound")
-  w.resetBtn = button(strip, 472, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
+  w.hideBtn = button(strip, w.editBtn, 58, "Hide", Edit.ToggleHidden, "A hidden line doesn't show or play")
+  w.muteBtn = button(strip, w.hideBtn, 66, "Mute", Edit.ToggleMuted, "A muted line shows without sound")
+  w.resetBtn = button(strip, w.muteBtn, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
   -- Yours can be deleted, a plan line only reset: they share the place.
-  w.deleteBtn = button(strip, 472, 104, "Delete", Edit.DeleteSelected, "Delete your line (Undo brings it back)")
+  w.deleteBtn = button(strip, w.muteBtn, 104, "Delete", Edit.DeleteSelected, "Delete your line (Undo brings it back)")
   w.info = label(strip, 11, "statusAmber", 584, 1)
   w.info:SetWordWrap(true) -- the longest explanations take the footer's second line
   w.info:SetMaxLines(2)
@@ -1117,13 +1122,13 @@ function Edit.Build(windowHost)
   ui.help:SetText(ui.helpText)
   local toolbar, footer = host.toolbar, host.footer
 
-  w.undoBtn = button(toolbar, 612, 52, "Undo", Edit.Undo, function()
+  w.undoBtn = button(toolbar, ui.hiddenBtn, 52, "Undo", Edit.Undo, function()
     return history:CanUndo(ui.model.bossKey) or ""
   end, "Undo (Ctrl+Z)")
-  w.redoBtn = button(toolbar, 668, 52, "Redo", Edit.Redo, function()
+  w.redoBtn = button(toolbar, w.undoBtn, 52, "Redo", Edit.Redo, function()
     return history:CanRedo(ui.model.bossKey) or ""
   end, "Redo (Ctrl+Y)")
-  w.orphanBtn = button(toolbar, 728, 140, "", toggleOrphans, "Your edits to lines the plan no longer has")
+  w.orphanBtn = button(toolbar, w.redoBtn, 140, "", toggleOrphans, "Your edits to lines the plan no longer has")
   w.simBtn = button(toolbar, 0, 100, "Simulate", Edit.ToggleSimulate,
     "Play your reminders from the marker on the time ruler")
   w.simBtn:ClearAllPoints()

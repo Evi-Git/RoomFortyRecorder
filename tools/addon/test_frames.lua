@@ -175,7 +175,14 @@ return function(env)
           local under = gid == "icons" and 14 or 0 -- the name below it
           assertTrue(item:GetTop() - item:GetHeight() - under >= bottom, name .. ": bottom")
         end
-        assertTrue(af.tag:GetTop() - af.tag:GetHeight() >= t, "the name stands above it")
+        local tagTop, tagLeft = af.tag:GetTop(), af.tag:GetLeft()
+        assertTrue(tagTop - af.tag:GetHeight() >= t or tagTop <= bottom, gid .. " " .. grow .. ": the name stands outside")
+        for _, other in ipairs({ "bars", "icons", "text", "circles" }) do
+          local o = MRF.Preview.GetAnchorFrame(other).box
+          local apart = tagTop - af.tag:GetHeight() >= o:GetTop() or tagTop <= o:GetTop() - o:GetHeight()
+            or tagLeft >= o:GetLeft() + o:GetWidth() or tagLeft + af.tag:GetWidth() <= o:GetLeft()
+          assertTrue(apart, gid .. " " .. grow .. ": its name covers " .. other)
+        end
       end
       MRF.Preview.Exit()
     end
