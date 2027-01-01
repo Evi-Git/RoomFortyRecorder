@@ -1297,6 +1297,12 @@ local function handleSlash(msg)
     else
       RF.Print("The loot council needs a full WoW restart after the update.")
     end
+  elseif cmd == "pace" then
+    if RF.QoL and RF.QoL.Pace then
+      RF.FireCallback("PACE_CMD", rest)
+    else
+      RF.Print("Pace needs a full WoW restart after the update.")
+    end
   elseif cmd == "qol" then
     local sub, arg = string.match(rest or "", "^(%S+)%s*(.*)$")
     if string.lower(sub or "") == "test" then
@@ -1323,7 +1329,7 @@ local function handleSlash(msg)
       RF.Comms and RF.Comms.GetQueueLength() or 0
     ))
   else
-    RF.Print("Commands: /tk (settings) · /tk move · /tk test [cancel] · /tk qol [test [cancel]] · /tk ver · /tk status · /tk boss [id|next] · /tk timeline [test|boss [difficulty]] · /tk profile [name|spec <name>] · /tk push [clear] · /tk paste [clear] · /tk personal [test [cancel]|clear] · /tk pull [s|cancel] · /tk break [m|cancel] · /tk timers [on|off|test|check|stats] · /tk loot [on|off|test|open|answer|council|trades|bags|add] · /tk mute")
+    RF.Print("Commands: /tk (settings) · /tk move · /tk test [cancel] · /tk qol [test [cancel]] · /tk ver · /tk status · /tk boss [id|next] · /tk timeline [test|boss [difficulty]] · /tk profile [name|spec <name>] · /tk push [clear] · /tk paste [clear] · /tk personal [test [cancel]|clear] · /tk pull [s|cancel] · /tk break [m|cancel] · /tk timers [on|off|test|check|stats] · /tk loot [on|off|test|open|answer|council|trades|bags|add] · /tk pace [test [cancel]] · /tk mute")
   end
 end
 
