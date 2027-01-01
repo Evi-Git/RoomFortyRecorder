@@ -25,6 +25,8 @@ local toldBig = {} -- by boss: the leader heard its plan is too large to send
 local others = {} -- other bosses still to send after a ready check, in order
 local clears = {} -- by boss, and "" for all: how often `/tk push clear` took it back
 local killed = nil -- the boss killed last: still loaded, but not the next one
+local leaderSaid = nil -- when the leader last told us which boss is next
+local LEADER_HOLDS = 60 -- for how long no officer's plan changes it
 local EVENING = 8 * 3600 -- how long "who had it" counts
 local pasteFrame = nil
 
@@ -101,7 +103,8 @@ local function markSent(bossKey, rev, names, more)
   local old, at = bosses[bossKey], RF.ServerTime()
   -- An older plan that was still waiting while a newer one overtook it.
   if old and old.rev > rev then return end
-  local had = old and old.rev == rev and whoHad(old)
+  -- Who only got `PLAN_MORE` may have missed this one, and needs it on 0.2.13 and older.
+  local had = old and old.rev == rev and (more or not old.more) and whoHad(old)
   if had then
     at = old.at
     local new = false
@@ -133,6 +136,20 @@ end
 
 local function isLeader()
   return type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader("player")
+end
+
+--- Does `sender` lead the group? Also true when the game doesn't name who does.
+local function isFromLeader(sender)
+  local prefix, key = IsInRaid() and "raid" or "party", RF.AddonKey(sender)
+  for i = 1, GetNumGroupMembers() do
+    if UnitIsGroupLeader(prefix .. i) then
+      local name, realm = UnitName(prefix .. i)
+      if RF.IsSecret(name) or RF.IsSecret(realm) or not name then return true end
+      if not realm or realm == "" then realm = GetNormalizedRealmName() end
+      return key == RF.AddonKey(name, realm) or key == RF.AddonKey(name)
+    end
+  end
+  return not isLeader()
 end
 
 --- The loaded boss, `encounterId, difficultyId`, if this officer picked it: with
@@ -331,6 +348,9 @@ function LivePush.ApplyPastedNote(text, pushToRaid)
     end
     RF.FireCallback("PLAN_UPDATED", blk.encounterId, blk.difficultyId)
   end
+  if pushedCount > 0 then
+    tellBoss() -- the note's boss is the loaded one now
+  end
   local suffix
   if pushedCount > 0 then
     suffix = string.format(" and pushed %d block(s) to raid", pushedCount)
@@ -486,7 +506,9 @@ function LivePush.HandleInboundPlanPush(payload, sender)
   if RF.Comms and not RF.Comms.IsAuthorizedOfficerSender(sender) then
     return false, "unauthorized_sender"
   end
-  local extra = payload.extra == true
+  -- What the leader picked stays: another officer's plan is only kept for later.
+  local extra = payload.extra == true or (leaderSaid and RF.Now() - leaderSaid < LEADER_HOLDS)
+    or (isLeader() and pickedBoss() ~= nil)
   payload.extra = nil
   local accepted, bossKeyOrErr = Reminders.PlanMerge.AcceptLivePush(payload)
   if accepted then
@@ -516,6 +538,9 @@ function LivePush.HandleBoss(data, sender)
   -- Our own word comes back to us, maybe after we picked another boss.
   if not diff or not RF.Comms.IsAuthorizedOfficerSender(sender) or RF.AddonKey(sender) == RF.GetPlayerKey() then
     return false
+  end
+  if isFromLeader(sender) then
+    leaderSaid = RF.Now()
   end
   local rt = Reminders.Engine.GetRuntime()
   if rt.encounterId ~= enc or rt.difficultyId ~= diff then
@@ -734,6 +759,12 @@ if RF.IsWoW then
 
   RF.RegisterCallback("ENCOUNTER_ENDED", LivePush, function(_, info)
     killed = info.success and Reminders.PlanMerge.BossKey(info.encounterId, info.difficultyId) or nil
+  end)
+
+  RF.RegisterCallback("SELECT_BOSS", LivePush, function(_, arg)
+    if RF.Trim(tostring(arg or "")) ~= "" then
+      killed = nil -- picked again, for another run
+    end
   end)
 
   RF.RegisterCallback("READY_CHECK_STARTED", LivePush, function()

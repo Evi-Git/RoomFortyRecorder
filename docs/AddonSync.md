@@ -68,8 +68,8 @@ online then, is kept in `RoomFortyDB.sentPlans` for the week, so a /reload sends
 nothing again.
 
 Which boss the raid has loaded (raid note, `assign:` lines, callouts of the pull
-timer) follows the leader. At each ready check, and at `/tk push`, the leader's
-addon says it in one small message:
+timer) follows the leader. At each ready check, at `/tk push` and when they push a
+pasted note, the leader's addon says it in one small message:
 
 | Message | Holds | What a receiver does |
 | --- | --- | --- |
@@ -78,9 +78,15 @@ addon says it in one small message:
 | `PLAN_MORE` | a plan, always `extra` | The same. |
 
 `PLAN_BOSS` only goes out when the leader picked the boss: with `/tk boss`, or by
-pulling it. Not for the one that loads by itself at login, nor for one just killed.
-So every plan of a leader's ready check is `extra`, and so is an assistant's when
-they didn't pick its boss.
+pulling it. Not for the one that loads by itself at login, nor for one just killed
+(until it is picked again). So every plan of a leader's ready check is `extra`, and so
+is an assistant's when they didn't pick its boss.
+
+The leader's pick stays. For a minute after their `PLAN_BOSS` every plan counts as
+`extra`, and at a leader who picked a boss it always does. So an assistant's ready
+check, `/tk push` or pushed note for another boss is only kept for later; one for the
+loaded boss shows at once. Without such a word, or after the minute, it loads its
+boss. A `PLAN_BOSS` of someone who no longer leads is followed, but holds nothing off.
 
 Addon 0.2.13 and older only know `PLAN_PUSH`, don't read `extra`, and load the boss
 of every plan they take. That is why the other plans have a kind of their own, and

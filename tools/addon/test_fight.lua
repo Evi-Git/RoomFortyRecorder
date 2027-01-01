@@ -424,7 +424,7 @@ test("A6-F4: a note for eight bosses reaches the raid whole through the game's t
     g.Rem.LivePush.ApplyPastedNote(bigNote(8, 12), true)
     g.run(130)
     assertEqual(g.RF.Comms.GetQueueLength(), 0)
-    assertEqual(whole(), 8)
+    assertEqual(whole(), 9, "the eight, and which one is loaded")
   end)
 end)
 
@@ -453,7 +453,7 @@ test("A7-F1: a pull timer goes ahead of a waiting plan, and never out after the 
     g.finish()
     g.run(60)
     assertEqual(#pullsSent(out, at), 1)
-    assertEqual(whole(), 2, "the note and the pull timer")
+    assertEqual(whole(), 3, "the note, its boss and the pull timer")
   end)
   -- Pulled before it was out: it must not start a countdown after the wipe.
   fightGame({}, function(g)
@@ -1151,6 +1151,10 @@ test("next boss: every ready check says which one the leader picked; its plan go
     g.inEncounter = false
     g.fire("ENCOUNTER_END", 3429, "Boss", 16, 20, 1)
     check("", "killed, and the next one isn't picked yet")
+    pick("")
+    check("", "only asked for the list")
+    pick("3429")
+    check("BOSS 3429", "picked again, for another run")
     pick("3432-15")
     check("", "not a boss of this difficulty")
     pick("3431")
@@ -1241,6 +1245,101 @@ test("next boss: a raider changes at once, with or without the plan, and never i
     assertEqual(#g.chat, 2, "the test's two lines, none for a boss")
     g.RF.SetModuleEnabled("Reminders", false)
     assertEqual(hear(second), 3435)
+  end)
+end)
+
+--- Three in the raid, we are Tester: `leader` leads, the others assist.
+local function threeOfUs(leader)
+  local names = { "Tester", "Officer", "Second" }
+  _G.UnitName = function(u) return u == "player" and "Tester" or names[tonumber(string.match(u, "^raid(%d)$")) or 0] end
+  _G.GetNumGroupMembers = function() return #names end
+  _G.UnitIsGroupLeader = function(u) return _G.UnitName(u) == leader end
+  _G.UnitIsGroupAssistant = function(u) return _G.UnitName(u) ~= leader end
+end
+
+--- A message of `sender` reaches us. Returns the boss we have loaded then.
+local function reaches(g, kind, data, sender)
+  local Comms = g.RF.Comms
+  for _, wire in ipairs(Comms.SplitChunks(kind, Comms.EncodePayload(data))) do
+    Comms.ReceiveRaw("RF40", wire, "RAID", sender .. "-Area52")
+  end
+  return g.rt.encounterId
+end
+
+--- Plans of an assistant on 0.2.13, which marks nothing: each newer than the last.
+local function newerPlans(g)
+  local rev = 1797400000000000
+  return function(enc, lines)
+    rev = rev + 1
+    return reaches(g, "PLAN_PUSH", bossPlan(enc, lines or 1, { planRev = rev }), "Second")
+  end
+end
+
+test("next boss: for a minute after the leader's word no officer's plan changes it", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    threeOfUs("Officer")
+    local push, word = newerPlans(g), { e = 3430, d = 16 }
+    assertEqual(reaches(g, "PLAN_BOSS", word, "Officer"), 3430)
+    g.run(20)
+    assertEqual(push(3431), 3430)
+    assertTrue(_G.RoomFortyDB.livePush["3431-16"] ~= nil, "kept for later")
+    assertEqual(said(g, "Live plan update"), 0)
+    assertEqual(push(3430, 2), 3430)
+    assertEqual(#g.rt.reminders, 2, "the loaded boss's shows at once")
+    assertEqual(said(g, "Live plan update for 3430-16"), 1)
+    g.run(41)
+    assertEqual(push(3431), 3431, "after the minute, as before")
+    -- Who doesn't lead holds off nobody.
+    assertEqual(reaches(g, "PLAN_BOSS", word, "Second"), 3430)
+    assertEqual(push(3431), 3431)
+  end)
+end)
+
+test("next boss: no officer's plan changes the boss a leader picked, so the raid isn't told that one", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    local out = throttled(g)
+    threeOfUs("Tester")
+    local push = newerPlans(g)
+    g.RF.FireCallback("SELECT_BOSS", "3430")
+    assertEqual(push(3431), 3430)
+    g.Rem.LivePush.OnReadyCheck()
+    g.run(5)
+    assertEqual(string.sub(told(g, out), 1, 9), "BOSS 3430")
+    for _, ev in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END" }) do g.fire(ev, 3430, "Boss", 16, 20, 1) end
+    assertEqual(push(3431), 3431, "after the kill an officer may say what is next")
+  end)
+end)
+
+test("next boss: a note the leader pushes says its boss too", function()
+  fightGame({ plans = { bossPlan(3429) } }, function(g)
+    local out = throttled(g)
+    local note = "EncounterID:3430;Difficulty:Mythic;Name:X;\ntime:10;ph:1;tag:everyone;text:Go;"
+    g.Rem.LivePush.ApplyPastedNote(note, false)
+    g.run(5)
+    assertEqual(told(g, out), "")
+    g.Rem.LivePush.ApplyPastedNote(note, true)
+    g.run(5)
+    assertEqual(told(g, out), "PUSH 3430, BOSS 3430")
+  end)
+end)
+
+test("next boss: someone offline while a picked boss's plan goes out gets it when they are back", function()
+  fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+    local out, offline = throttled(g), false
+    _G.GetRaidRosterInfo = function(i) return i == 1 and "Tester" or "Officer", 0, 1, 80, "Priest", "PRIEST", nil, i == 1 or not offline end
+    local function check(want, why)
+      local from = #out + 1
+      g.Rem.LivePush.OnReadyCheck()
+      g.run(20)
+      assertEqual(told(g, out, from), want, why)
+    end
+    check("PUSH 3429, MORE 3430")
+    offline = true
+    g.RF.FireCallback("SELECT_BOSS", "3430")
+    check("BOSS 3430, PUSH 3430")
+    offline = false
+    check("BOSS 3430, PUSH 3430", "0.2.13 and older only saw PLAN_MORE, and not this one")
+    check("BOSS 3430")
   end)
 end)
 
