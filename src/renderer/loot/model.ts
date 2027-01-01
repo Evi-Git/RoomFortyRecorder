@@ -431,9 +431,9 @@ export type SimJob = {
   reason: 'person' | 'weekly';
 };
 
-/** GET /loot/simc. `available: false`: SimC isn't set up on the server. */
+/** GET /loot/simc. `available: false`: SimC isn't set up on the server, or the server is too `old`. */
 export type SimQueueAnswer =
-  | { available: false }
+  | { available: false; old?: true }
   | {
       available: true;
       running: (SimJob & { stage: number; stages: number }) | null;

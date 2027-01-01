@@ -19,7 +19,11 @@ local function usable(rule)
   if type(spell) ~= "number" or spell < 1 or spell > 9999999 or spell % 1 ~= 0 then return false end
   if not TRIGGERS[rule.on] or not UNITS[rule.unit] then return false end
   -- A filter we can't read must not widen who hears it.
-  return (rule.who == nil or type(rule.who) == "table") and (rule.diffs == nil or type(rule.diffs) == "table")
+  if rule.who ~= nil and type(rule.who) ~= "table" then return false end
+  for _, who in pairs(rule.who or {}) do
+    if type(who) ~= "string" then return false end
+  end
+  return rule.diffs == nil or type(rule.diffs) == "table"
 end
 
 -- The bosses with a plan this raid week, by doc id. The week is read as the plans do.

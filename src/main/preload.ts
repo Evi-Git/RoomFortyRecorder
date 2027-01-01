@@ -35,6 +35,8 @@ export type Channels =
   | 'doAppUpdate'
   | 'checkForUpdates'
   | 'getUpdateStatus'
+  | 'findTestVersion'
+  | 'downloadTestVersion'
   | 'updateStatus'
   | 'volmeter'
   | 'audioSettingsOpen'
