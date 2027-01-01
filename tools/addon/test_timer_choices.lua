@@ -187,6 +187,44 @@ return function(env)
     assertEqual(world.tier, 4)
   end)
 
+  test("Combat N5: reading the journal leaves the player's own on the raid and boss it was on", function()
+    local opened, boss
+    _G.EJ_SelectInstance = function(id) opened, boss = id, nil end
+    _G.EJ_SelectEncounter = function(id) boss = id end
+    local function read(instanceID, encounterID)
+      reset()
+      local selectTier = _G.EJ_SelectTier
+      _G.EJ_SelectTier = function(n)
+        selectTier(n)
+        opened, boss = nil, nil -- as the game does
+      end
+      opened, boss = instanceID, encounterID
+      _G.EncounterJournal = { IsShown = function() return false end, instanceID = instanceID, encounterID = encounterID }
+      assertTrue(select(2, Abilities.Raids()))
+      assertEqual(world.tier, 4)
+      assertEqual(opened, instanceID)
+      assertEqual(boss, encounterID)
+    end
+    read(777, 2601)
+    read(777, nil) -- a raid's page, no boss yet
+    read(nil, nil) -- never opened
+    _G.EncounterJournal, _G.EJ_SelectInstance, _G.EJ_SelectEncounter = nil, nil, nil
+  end)
+
+  test("Choices list: an empty Current Season falls back to the tier before it (#369 A1)", function()
+    reset()
+    _G.EJ_GetNumTiers = function() return 14 end
+    local raids, read = Abilities.Raids()
+    assertTrue(read)
+    assertEqual(raids[1].name, "New Raid")
+    assertEqual(world.tier, 4, "put back")
+    reset()
+    _G.EJ_GetNumTiers = function() return 14 end
+    world.tier = 14
+    assertTrue(select(2, Abilities.Raids()))
+    assertEqual(world.tier, 14)
+  end)
+
   test("Choices list: the journal is left alone while shown or in a fight", function()
     reset()
     _G.EncounterJournal = { IsShown = function() return true end }
