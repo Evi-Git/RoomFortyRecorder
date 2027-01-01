@@ -38,6 +38,9 @@ import { picturesNeeded } from './pictures';
 import RuleCard from './RuleCard';
 import { useSeen } from './useSeen';
 
+/** The last addon that only plays sounds. */
+const LAST_WITHOUT_PICTURES = '0.2.14';
+
 const OLD =
   'The guild server needs an update for aura sounds. Ask the owner to run the server update.';
 
@@ -296,7 +299,8 @@ const AuraSounds = ({
       <p className="m-0 text-[13px] text-foreground">
         The Auras module in /tk must be on to hear these. Sounds don&apos;t know
         phases: a rule plays whenever it happens, for at most 5 seconds.
-        {pictures && ' A rule can also show a picture, or only a picture.'}
+        {pictures &&
+          ` A rule can also show a picture, or only a picture. Raiders need an addon newer than ${LAST_WITHOUT_PICTURES} to see it.`}
         {canEdit
           ? !pictures && ' For pictures, the guild server needs an update.'
           : ' Only officers can change them.'}

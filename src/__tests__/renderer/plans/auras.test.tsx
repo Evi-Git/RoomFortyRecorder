@@ -1007,6 +1007,7 @@ const type = (
 
 test('a picture starts with the length our pulls saw and names who else it shows for', async () => {
   await openPictures({ rules: { uaaa000001: RULE } });
+  expect(screen.getByText(/need an addon newer than 0\.2\.14/)).toBeTruthy();
   expect(await change(() => pick(card(), 'Picture', 'icon'))).toEqual([
     { op: 'set', path: ['rules', 'uaaa000001', 'look'], value: { maxDur: 8 } },
     { op: 'set', path: ['rules', 'uaaa000001', 'show'], value: { as: 'icon' } },
@@ -1282,6 +1283,7 @@ test('a server from before pictures: none offered, and it says so', async () => 
   };
   await open();
   expect(screen.getByText(/For pictures, the guild server needs/)).toBeTruthy();
+  expect(screen.queryByText(/need an addon newer/)).toBeNull();
   expect(
     screen.getAllByRole('listitem', { name: / (sound|picture)$/ }),
   ).toHaveLength(1);

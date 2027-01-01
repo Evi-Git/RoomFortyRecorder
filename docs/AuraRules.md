@@ -42,7 +42,7 @@ Text has no control characters.
   the whole rule. So an older Toolkit can't break or drop a picture by editing the
   rule's other fields. A `look` without `show` is allowed and not sent. Neither is a
   picture that doesn't fit, which only a rollback to an older server can leave behind;
-  the rule stays editable.
+  the rule stays editable and the page says nobody sees it.
 - **Two officers on one rule.** The page sends single fields, so two people can change
   different ones, and Ctrl+Z only takes back one's own. Two changes write the whole
   rule: taking a sound off or putting one on, and, without a sound, going to or from
@@ -102,5 +102,6 @@ read and play; `planEditAll` edits, live between officers, with Undo (Ctrl+Z).
 - The game takes 200 sounds in all. A rule with a sound takes one for each unit it watches
   (30 for anyone in the raid, 5 for the boss, else 1); the page warns when the
   guild's rules together need more.
+- Pictures need an addon newer than 0.2.14; the page says so.
 - Raiders need the Auras module in `/tk` on. Sounds don't know phases and are cut
   off after 5 seconds.
