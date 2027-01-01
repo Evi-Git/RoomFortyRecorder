@@ -25,6 +25,7 @@ local toldBig = {} -- by boss: the leader heard its plan is too large to send
 local others = {} -- other bosses still to send after a ready check, in order
 local clears = {} -- by boss, and "" for all: how often `/tk push clear` took it back
 local killed = nil -- the boss killed last: still loaded, but not the next one
+local ownPick = nil -- the boss we picked ourselves, not by a pull or through another officer
 local leaderSaid = nil -- when the leader last told us which boss is next
 local LEADER_HOLDS = 60 -- for how long no officer's plan changes it
 local EVENING = 8 * 3600 -- how long "who had it" counts
@@ -162,6 +163,19 @@ local function pickedBoss()
   if enc > 0 and Reminders.PlanMerge.BossKey(enc, diff) ~= killed then
     return enc, diff
   end
+end
+
+--- We picked the loaded boss ourselves, maybe the one just killed for another run.
+function LivePush.OnPicked()
+  killed = nil
+  local enc, diff = pickedBoss()
+  ownPick = enc and Reminders.PlanMerge.BossKey(enc, diff)
+end
+
+--- Do we lead, with the boss loaded that we picked ourselves?
+local function holdsPick()
+  local enc, diff = pickedBoss()
+  return isLeader() and enc ~= nil and Reminders.PlanMerge.BossKey(enc, diff) == ownPick
 end
 
 --- Tell the raid which boss the leader picked, if it is one of this difficulty (nil: any).
@@ -349,6 +363,7 @@ function LivePush.ApplyPastedNote(text, pushToRaid)
     RF.FireCallback("PLAN_UPDATED", blk.encounterId, blk.difficultyId)
   end
   if pushedCount > 0 then
+    LivePush.OnPicked()
     tellBoss() -- the note's boss is the loaded one now
   end
   local suffix
@@ -507,8 +522,9 @@ function LivePush.HandleInboundPlanPush(payload, sender)
     return false, "unauthorized_sender"
   end
   -- What the leader picked stays: another officer's plan is only kept for later.
-  local extra = payload.extra == true or (leaderSaid and RF.Now() - leaderSaid < LEADER_HOLDS)
-    or (isLeader() and pickedBoss() ~= nil)
+  -- Only what they picked: a boss they just pulled, an officer may change.
+  local held = leaderSaid and RF.Now() - leaderSaid < LEADER_HOLDS and not isFromLeader(sender)
+  local extra = holdsPick() or held or payload.extra == true
   payload.extra = nil
   local accepted, bossKeyOrErr = Reminders.PlanMerge.AcceptLivePush(payload)
   if accepted then
@@ -759,12 +775,6 @@ if RF.IsWoW then
 
   RF.RegisterCallback("ENCOUNTER_ENDED", LivePush, function(_, info)
     killed = info.success and Reminders.PlanMerge.BossKey(info.encounterId, info.difficultyId) or nil
-  end)
-
-  RF.RegisterCallback("SELECT_BOSS", LivePush, function(_, arg)
-    if RF.Trim(tostring(arg or "")) ~= "" then
-      killed = nil -- picked again, for another run
-    end
   end)
 
   RF.RegisterCallback("READY_CHECK_STARTED", LivePush, function()
