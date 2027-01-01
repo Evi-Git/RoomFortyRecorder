@@ -154,7 +154,9 @@ local function raid(trust)
     W.advance(w, 3)
     w.log = {}
   else
-    for _, c in ipairs(w.clients) do c.Loot.LeaderRuns = function() return false end end
+    for _, c in ipairs(w.clients) do
+      c.Loot.RealLeaderRuns, c.Loot.LeaderRuns = c.Loot.LeaderRuns, function() return false end
+    end
   end
   old.RF.Profile.SetOverride("loot.run", true)
   return w, old, new, raider, officer, { old, new, raider, officer }
@@ -697,6 +699,54 @@ test("6.2 rolls: an officer who hasn't loaded the raid leader's name yet doesn't
   W.advance(w, 15)
   assertEqual(list(old.rolls), "1:1")
   assertEqual(list(raider.rolls), "1:0")
+end)
+
+test("6.2 rolls: an officer doesn't roll too when the raid leader's name never loads (#375 C8)", function()
+  local w, old, new, raider, _, all = raid()
+  for _, c in ipairs(all) do
+    c.Loot.LeaderRuns = c.Loot.RealLeaderRuns
+    c.RF.Profile.SetOverride("loot.run", true)
+  end
+  local names = new.env.UnitName
+  new.env.UnitName = function(unit)
+    if unit == "raid1" then return nil end
+    return names(unit)
+  end
+  assertTrue(new.Loot.Running(), "nothing heard of the leader yet")
+  w.log = {}
+  for _, c in ipairs(all) do c.fire("READY_CHECK") end
+  W.advance(w, 5)
+  assertEqual(new.Loot.LootLeader(), key("Oldlead"))
+  assertFalse(new.Loot.Running())
+  drop({ old, new, raider }, 1, RING)
+  W.advance(w, 15)
+  assertEqual(list(old.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
+  assertEqual(list(new.rolls), "1:0", "passes on the leader's word")
+  assertEqual(#sessions(raider), 1)
+
+  -- A raid leader who isn't on the council says nothing of loot: the officer still leads.
+  w, old, new, raider, _, all = raid()
+  for _, c in ipairs(all) do
+    c.Loot.LeaderRuns = c.Loot.RealLeaderRuns
+    c.RF.Profile.SetOverride("loot.run", true)
+    local council = c.env.RoomForty_Data.loot.setup.council
+    for i = #council, 1, -1 do
+      if council[i] == key("Oldlead") then table.remove(council, i) end
+    end
+  end
+  names = new.env.UnitName
+  new.env.UnitName = function(unit)
+    if unit == "raid1" then return nil end
+    return names(unit)
+  end
+  for _, c in ipairs(all) do c.fire("READY_CHECK") end
+  W.advance(w, 5)
+  assertEqual(new.Loot.LootLeader(), key("Newlead"))
+  drop({ old, new, raider }, 1, RING)
+  W.advance(w, 15)
+  assertEqual(list(new.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0", "nobody passes what isn't rolled on")
 end)
 
 test("6.2 rolls: while we look at the group, a new drop under the same id and a change of lead are safe (#375 C5)", function()

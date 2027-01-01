@@ -373,6 +373,9 @@ a drop that everyone passes and nobody rolled for is gone.
   don't roll there. Without `L_RUN` (an older addon) they wait for the word of each roll, as below. A ready
   check forgets what was said before: a leader who took the addon off the game's list and
   did a `/reload` never says so. `L_RUN` skips the outbox and goes ahead of a plan in `RF.Comms`.
+- **A raid leader whose name never loads** on someone's client: a council member they hear
+  but can't find, while only the leader's place has no name, is the leader. Without that an
+  officer with assist thought they led, and rolled too.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
   opens one session per boss, and sends `L_ROLL` for drops not told yet. The boss is the
   last kill of the past 10 minutes, else 0. A later roll opens another session.

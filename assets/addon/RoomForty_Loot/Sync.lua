@@ -40,6 +40,7 @@ local runs = {} -- council key -> their addon said it rolls for the raid (L_RUN)
 local saidRun = false -- the same about ours, as this group last heard it
 local runMsg = nil -- our last L_RUN, while Comms may still hold it
 local runSoon = false
+local heardLead = nil -- the raid leader's key when their name doesn't load here (`inOurGroup`)
 
 local function db()
   return RF.Profile.GetDB()
@@ -179,14 +180,16 @@ local function units()
   return list
 end
 
---- Members by character key, and whether every name has loaded.
+--- Members by character key, whether every name has loaded, and whether the group
+--- leader's is the only one that hasn't.
 local function roster()
-  local members, complete = {}, true
+  local members, nameless, leadNameless = {}, 0, false
   local raid = type(IsInRaid) == "function" and IsInRaid()
   local function add(unit)
     local name, realm = UnitName(unit)
     if not name or RF.IsSecret(name) or name == UNKNOWNOBJECT then
-      complete = false
+      nameless = nameless + 1
+      leadNameless = UnitIsGroupLeader and UnitIsGroupLeader(unit) and true or false
       return
     end
     if not realm or RF.IsSecret(realm) or realm == "" then
@@ -203,7 +206,7 @@ local function roster()
     }
   end
   for _, unit in ipairs(units()) do add(unit) end
-  return members, complete
+  return members, nameless == 0, nameless == 1 and leadNameless
 end
 
 --- The sender's character key, or nil. Same-realm senders may come bare.
@@ -219,8 +222,17 @@ end
 
 local function inOurGroup(sender)
   local key = senderKey(sender)
-  if key and roster()[key] then return key end
-  return nil
+  if not key then return nil end
+  local members, _, onlyLead = roster()
+  if members[key] then return key end
+  -- Someone on the council whom we can't find, and only the raid leader has no name
+  -- here: that is them, and their name may never load.
+  if not (onlyLead and Setup.IsCouncil(key)) then return nil end
+  if heardLead ~= key then
+    heardLead = key
+    Loot.TellRunSoon() -- it isn't us who leads loot, then
+  end
+  return key
 end
 
 local function councilSender(sender)
@@ -271,11 +283,12 @@ function Loot.LootLeader()
   if #Setup.Council() == 0 then
     return nil, Setup.Reason() or "Nobody is on the loot council"
   end
-  local members = roster()
+  local members, _, onlyLead = roster()
   local hand = handOver()
   if hand and hand.c and Setup.IsCouncil(hand.c) and members[hand.c] and members[hand.c].assist then
     return hand.c, "handed over"
   end
+  if onlyLead and heardLead then return heardLead, "group leader" end
   local first
   for key, m in pairs(members) do
     if Setup.IsCouncil(key) then
@@ -1092,7 +1105,7 @@ end
 local function forgetGroup()
   leaveSessions()
   replies, lastReply, early, earlyLead = {}, {}, {}, {}
-  runs, saidRun = {}, false
+  runs, saidRun, heardLead = {}, false, nil
   replyEra = replyEra + 1
   for key, entry in pairs(outbox) do
     if not SAVED[entry.kind] then outbox[key] = nil end
