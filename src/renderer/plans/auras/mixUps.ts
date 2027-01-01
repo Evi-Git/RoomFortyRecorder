@@ -23,6 +23,8 @@ export type MixUps = {
 
 /** The times in a log are this close to the real ones, in seconds. */
 const SLACK = 0.3;
+/** With a length of its own, a debuff mostly lasts as long as the longest one. */
+const STEADY = 0.5;
 
 const fits = (d: Debuff, maxDur: number | undefined) => {
   if (maxDur === undefined) return 'yes';
@@ -102,7 +104,7 @@ const lengthOf = (spellId: number, seen: SeenDebuffs) => {
   return {
     longest,
     mostly,
-    steady: longest > 0 && often && longest - mostly <= 1,
+    steady: longest > 0 && often && longest - mostly <= STEADY,
   };
 };
 

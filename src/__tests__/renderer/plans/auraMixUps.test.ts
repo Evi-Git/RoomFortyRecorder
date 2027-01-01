@@ -196,6 +196,8 @@ test('a length that changes, or was seen once, is not taken for the real one', (
     { boss: true },
     `Our pulls saw it last up to 77.4 s, mostly 23 s.${tooltip}`,
   ]);
+  expect(of({ typical: 76.4 })[0]).toEqual({ boss: true });
+  expect(of({ typical: 77.2 })[0]).toEqual({ maxDur: 78 });
   expect(of({ pulls: 1, people: 1 })[0]).toEqual({ boss: true });
   expect(of({ pulls: 1, people: 2 })).toEqual([
     { maxDur: 78 },
