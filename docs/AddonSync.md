@@ -409,7 +409,7 @@ a drop that everyone passes and nobody rolled for is gone.
   and when the drop's boss isn't known, raiders wait for the word of each roll. No word of any
   after 5 s: one chat line that says to roll themselves. Until the game has read the lockouts
   (`UPDATE_INSTANCE_INFO`), and outside the raid, the leader's addon sends no `x`.
-  No ready-check line on Mythic (16), where a boss you killed is dead in the one raid
+  No warning on Mythic (16), where a boss you killed is dead in the one raid
   you can enter. A second night in the same Heroic raid gives one line too many.
 - **Mixed versions** (#407): a window that shows for a moment beats a drop that nobody rolled
   on. A leader on 0.2.14 or older sends `on` without `x`, so we wait for their word too, and the

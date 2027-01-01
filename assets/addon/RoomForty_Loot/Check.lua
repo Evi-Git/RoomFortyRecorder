@@ -73,18 +73,18 @@ end
 --- What the loot leader should know about them before a pull, or nil.
 function Check.SavedText()
   local bosses, difficulty = Loot.SavedBosses()
-  if not bosses or #bosses == 0 then return nil end
+  if not bosses or #bosses == 0 or difficulty == MYTHIC then return nil end
   local names = {}
   for i, boss in ipairs(bosses) do names[i] = boss.name end
   local one = #names == 1
   return "You already killed " .. table.concat(names, ", ") .. " this week. If this raid kills "
     .. (one and "it" or "one of them") .. " again, you may get no roll on the loot, and raiders are told to roll for themselves. "
-    .. "Give the raid lead to a council member who hasn't killed it, or use Hand over in /tk loot council.", difficulty
+    .. "Give the raid lead to a council member who hasn't killed it, or use Hand over in /tk loot council."
 end
 
 local function warnSaved()
-  local text, difficulty = Check.SavedText()
-  if text and text ~= saidSaved and difficulty ~= MYTHIC then RF.PrintError("Loot: " .. text) end
+  local text = Check.SavedText()
+  if text and text ~= saidSaved then RF.PrintError("Loot: " .. text) end
   saidSaved = text
 end
 

@@ -1121,13 +1121,14 @@ local lootWorld = t.world
     assertTrue(a ~= nil and a.a == "tmog")
   end)
 
-  --- `who` is in another group for a while: `kind` is "party", "pug" or "lfr".
-  --- `back`: called just before they are in our raid again.
+  --- `who` leaves our raid, maybe in a pull, and is in another group for a while: `kind`
+  --- is "party", "pug" or "lfr". `back`: called just before they are in our raid again.
   local function elsewhere(w, who, kind, seconds, back)
     local ours, inRaid = w.group, who.env.IsInRaid
     w.clients, w.away = { who }, w.clients
     w.group = {}
     who.Loot.OnRosterUpdate() -- left
+    who.RF.Comms.SetInEncounter(false)
     w.group = { who.name, "Stranger", "Other" }
     w.strangers = { Stranger = true, Other = true }
     who.env.IsInRaid = function() return kind ~= "party" end
@@ -1156,7 +1157,6 @@ local lootWorld = t.world
       local sid = openBoss(w, old)
       raider.RF.Comms.SetInEncounter(true)
       assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
-      raider.RF.Comms.SetInEncounter(false)
       assertEqual(saved(raider), 1)
       assertEqual(elsewhere(w, raider, kind), 0, kind .. ": nobody there knows the session")
       advance(w, 10)
@@ -1170,11 +1170,31 @@ local lootWorld = t.world
     local sid = openBoss(w, old)
     old.RF.Comms.SetInEncounter(true)
     assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
-    old.RF.Comms.SetInEncounter(false)
     assertEqual(elsewhere(w, old, "party"), 0)
     advance(w, 10)
     assertEqual(new.Loot.Session.Winner(new.Loot.Get(sid), 1, 1), key("Raider"))
     assertEqual(saved(old), 0)
+  end)
+
+  test("6.2a loot: what waits out a pull sets no timers, and goes out when it is over (#407 C7)", function()
+    local w, old, _, raider = raid()
+    local sid = openBoss(w, old)
+    advance(w, 3)
+    raider.RF.Comms.SetInEncounter(true)
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+    advance(w, 2)
+    local timers, real = 0, raider.env.C_Timer.After
+    raider.env.C_Timer.After = function(...)
+      timers = timers + 1
+      return real(...)
+    end
+    advance(w, 60)
+    assertEqual(timers, 0)
+    assertEqual(saved(raider), 1)
+    raider.RF.Comms.SetInEncounter(false)
+    advance(w, 3)
+    assertEqual((heard(old, sid) or {}).a, "tmog")
+    assertEqual(saved(raider), 0)
   end)
 
   --- Everyone in `clients` is in the party `names`, led by `leader`, after their raid.
@@ -1223,7 +1243,6 @@ local lootWorld = t.world
       local sid = openBoss(w, old)
       old.RF.Comms.SetInEncounter(true)
       assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
-      old.RF.Comms.SetInEncounter(false)
       w.leader = "Stranger"
       local back = 0
       old.RF.RegisterCallback("LOOT_AWARD_TAKEN_BACK", {}, function() back = back + 1 end)
@@ -1239,7 +1258,6 @@ local lootWorld = t.world
       sid = openBoss(w, old)
       old.RF.Comms.SetInEncounter(true)
       assertTrue(old.Loot.Award(sid, 1, 1, key("Raider"), "tmog"))
-      old.RF.Comms.SetInEncounter(false)
       local leader = w.leader
       w.leader = "Stranger"
       elsewhere(w, old, kind, 10, function() w.leader = leader end)
@@ -1279,10 +1297,10 @@ local lootWorld = t.world
     advance(w, 3)
     raider.RF.Comms.SetInEncounter(true)
     assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
-    raider.RF.Comms.SetInEncounter(false)
     local group = w.group
     w.group = {}
     raider.Loot.OnRosterUpdate()
+    raider.RF.Comms.SetInEncounter(false)
     local ours, since = raider.env.UnitIsInMyGuild, w.clock
     raider.env.UnitIsInMyGuild = function(unit) return w.clock > since + 20 and ours(unit) end
     w.group = group

@@ -510,6 +510,7 @@ test("6.2 check: the loot leader hears before the pull which bosses they already
   -- On Mythic what you killed is dead in the one raid you can enter.
   for _, c in ipairs(all) do c.difficulty = 16 end
   readyCheck(w)
+  old.Loot.Command("")
   assertEqual(warned(old), 4)
 end)
 
@@ -1002,6 +1003,31 @@ test("6.2 rolls: whoever can't load the raid leader's name still gets the sessio
   assertEqual(new.Loot.LootLeader(), key("Oldlead"))
   say(old, "RAID", "L_CLOSE", { s = sid, q = q })
   assertTrue(sessions(new)[1].closed and true or false)
+end)
+
+test("6.2 rolls: someone we found in the roster isn't the leader without a name after they left (#407 C7)", function()
+  local w, old, new, raider, officer, all = raid()
+  for _, c in ipairs(all) do
+    c.RF.Profile.SetOverride("loot.run", true)
+    local council = c.env.RoomForty_Data.loot.setup.council
+    for i = #council, 1, -1 do
+      if council[i] == key("Oldlead") then table.remove(council, i) end
+    end
+  end
+  namelessLeader(new)
+  w.group = { "Oldlead", "Newlead", "Raider" }
+  W.sendRaw(w, officer, "L_RUN", { on = 0, f = 1 }, new) -- here before the game says that they joined
+  assertEqual(new.Loot.LootLeader(), key("Officer"))
+  for _, group in ipairs({ { "Oldlead", "Newlead", "Raider", "Officer" }, { "Oldlead", "Newlead", "Raider" } }) do
+    w.group = group
+    for _, c in ipairs(all) do c.Loot.OnRosterUpdate() end
+    W.advance(w, 3)
+    assertEqual(new.Loot.LootLeader(), key("Newlead"), #group .. " in the raid")
+  end
+  drop({ old, new, raider }, 1, RING)
+  W.advance(w, 15)
+  assertEqual(list(new.rolls), "1:1")
+  assertEqual(list(raider.rolls), "1:0")
 end)
 
 test("6.2 rolls: our own name missing for a moment doesn't make us the leader without one (#407 C4)", function()

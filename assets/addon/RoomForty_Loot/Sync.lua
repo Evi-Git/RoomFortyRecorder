@@ -367,10 +367,11 @@ end
 
 local pump, post
 
---- Look again in `seconds`, unless we do so sooner.
+--- Look again in `seconds`, unless we do so sooner. Not in a pull: nothing leaves then,
+--- and its end calls `pump`.
 local function schedulePump(seconds)
   local at = RF.Now() + seconds
-  if outDue and outDue <= at then return end
+  if RF.Comms.InPull() or outDue and outDue <= at then return end
   outDue = at
   local set = after(seconds, function()
     if outDue ~= at then return end -- a sooner look took its place
@@ -576,6 +577,8 @@ pump = function()
     end
   end
 end
+
+RF.RegisterCallback("COMMS_PULL_OVER", Loot, function() pump() end)
 
 --- Keep the saved outbox bounded by dropping what has waited longest.
 local function trimSaved()
@@ -1157,6 +1160,8 @@ end
 
 function Loot.OnRosterUpdate()
   if not registered then return end
+  -- Found in the roster after all, so they weren't the leader without a name.
+  if heardLead and roster()[heardLead] then heardLead = nil end
   if inGroup() and next(runs) then
     -- Who left or went offline may come back with their addon off.
     local members, complete = roster()

@@ -473,8 +473,15 @@ function Comms.OnRestrictionChanged(rType, state)
   end
 end
 
+--- In a pull? Then nothing goes out before `COMMS_PULL_OVER`, and looking again by
+--- timer is wasted.
+function Comms.InPull()
+  return inEncounter
+end
+
 function Comms.SetInEncounter(flag)
-  if inEncounter and flag ~= true then
+  local over = inEncounter and flag ~= true
+  if over then
     for _, asm in pairs(assemblies) do
       asm.updatedAt = RF.Now()
     end
@@ -483,6 +490,7 @@ function Comms.SetInEncounter(flag)
   if not inEncounter and #outboundQueue > 0 then
     Comms.FlushQueue() -- or, while the game still says no, looks again every second
   end
+  if over then RF.FireCallback("COMMS_PULL_OVER") end
 end
 
 --- Packets waiting to go out, background ones not counted.
