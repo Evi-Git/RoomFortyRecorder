@@ -14,6 +14,7 @@ import {
   WISHLIST_TYPE,
   simKey,
 } from './loot.mjs';
+import { createTierSets } from './tier-sets.mjs';
 
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (v, k) => (isPlain(v) && Object.hasOwn(v, k) ? v[k] : undefined);
@@ -50,8 +51,23 @@ const tableItemIds = (table) => {
   return ids.size ? ids : null;
 };
 
+/**
+ * What a sim says of a drop. A token is simmed as the piece it gives (`pieces`: the
+ * class's, by slot); one for any slot counts as its best piece.
+ */
+const simItemOf = (sim, item, cls, pieces = {}) => {
+  const mine = !item.classes?.length || item.classes.includes(cls);
+  const given = !item.tokenSlot || !mine ? [] : item.tokenSlot === 'ANY' ? Object.values(pieces) : [pieces[item.tokenSlot]];
+  return [item.id, ...given]
+    .map((id) => own(sim?.items, String(id)))
+    .filter(isPlain)
+    .reduce((best, x) => (!best || x.gain > best.gain ? x : best), null);
+};
+
 export const createLootOverview = (context) => {
   const now = context.now ?? Date.now;
+  // Only reads what the sims have found: without a journal it asks for nothing.
+  const tierSets = context.dir ? createTierSets({ dir: context.dir, journal: () => null, now }) : null;
 
   const build = async () => {
     const [team, season, tableData] = await Promise.all([
@@ -78,6 +94,7 @@ export const createLootOverview = (context) => {
     ]);
 
     const wishByPid = new Map(wishDocs);
+    const tier = (await tierSets?.of(tableData?.raids))?.sets ?? {};
     const inTable = tableItemIds(tableData);
 
     // Index ledger counts per character for the current season.
@@ -201,8 +218,8 @@ export const createLootOverview = (context) => {
                 wishSpec !== null && wishSpec !== ch.spec
                   ? pickRaidSim(charSims, content, wishSpec)
                   : raidSims[content];
-              const simItem = sim ? own(sim.items, itemKey) : undefined;
-              if (isPlain(simItem)) {
+              const simItem = simItemOf(sim, it, ch.class, tier[ch.class]);
+              if (simItem) {
                 gains[content] = {
                   gain: simItem.gain,
                   pct: simItem.pct,

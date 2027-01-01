@@ -337,3 +337,42 @@ test('a rank from before the season stays counted when a sim puts it in this rai
   items = { '900001': item(99), '900002': item(99) };
   assert.equal(await ranked(), 0);
 });
+
+test("a token's row shows the sim of the piece it gives the character's class", async () => {
+  const collab = await makeCollab(); // a paladin and a priest
+  const dir = tmp();
+  const pieces = (first) => ({ set: 1, HEAD: first, SHOULDER: first + 1, CHEST: first + 2, HAND: first + 3, LEGS: first + 4 });
+  const entry = { at: 1, next: null, sets: { PALADIN: pieces(910001), PRIEST: pieces(920001) } };
+  fs.writeFileSync(path.join(dir, 'tier-sets.json'), JSON.stringify({ v: 1, raids: { '2055-2067': entry } }));
+  const sim = (specId, items) => ({ [`raid-myth.${specId}.st`]: { content: 'raid-myth', specId, targets: 'st', simmedAt: 1, items } });
+  const row = (pct, ilvl = 341) => ({ gain: pct * 1000, pct, ilvl });
+  const overview = createLootOverview({
+    dir,
+    team: async () => (await collab.peek('roster', 'team')).data,
+    table: async () => ({
+      pending: 0,
+      raids: [{
+        id: 1320,
+        name: 'The Venomous Abyss',
+        bosses: [{ journalId: 1, encounterId: 1, name: 'B', items: [
+          { id: 800001, name: 'Helm token', classes: ['PALADIN', 'WARRIOR'], tokenSlot: 'HEAD' },
+          { id: 800002, name: 'Curio', classes: [], tokenSlot: 'ANY' },
+          { id: 800003, name: 'Some junk', classes: [], tokenSlot: null },
+        ] }],
+      }],
+    }),
+    sims: {
+      simsOf: async () => ({
+        halice01: sim(66, { '910001': row(1.5), '910003': row(2.5, 347), '910005': row(-1) }),
+        hbob0001: sim(257, { '910001': row(9), '920001': row(0.5) }),
+      }),
+    },
+    collab,
+  });
+  const gains = (await overview.build()).bosses[0].items.map((it) => it.entries.map((e) => [e.cid, e.gains['raid-myth']]));
+  assert.deepEqual(gains, [
+    [['halice01', row(1.5)]],
+    [['halice01', row(2.5, 347)], ['hbob0001', row(0.5)]],
+    [],
+  ]);
+});

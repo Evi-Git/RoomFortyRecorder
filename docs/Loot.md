@@ -298,7 +298,9 @@ only; bonus and personal rows are listed but counted apart.
 `GET /loot/overview` (`lootEdit`): built server-side from `wishlist/<pid>` via
 `collab.peek`, `sims.simsOf`, `ledger.rowsOf`, and the current season's loot
 table so officers don't subscribe to up to 60 wishlists. Refetched on
-`lootWishlists` / `lootSims` / `lootLedger`.
+`lootWishlists` / `lootSims` / `lootLedger`. A token shows the sim of the piece it
+gives the character's class, the best one for a token of any slot, once our own
+sims know the pieces (`tier-sets.mjs`).
 
 ```json
 {
