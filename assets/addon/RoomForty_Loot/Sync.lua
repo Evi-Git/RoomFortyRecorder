@@ -1439,6 +1439,7 @@ end
 function Loot.SetItemState(sid, i, state)
   local s = actOn(sid, i)
   if not s or not STATES[state] or not (s.x or Loot.AmLead()) then return false end
+  if s.x then Loot.TouchTest(sid) end -- asked again by hand, so its window may open by itself
   local q = nextQ()
   Session.ApplyState(s, i, state, q, RF.GetPlayerKey())
   -- Keyed by state too: a waiting "ask again" must not be replaced by "done".

@@ -802,6 +802,15 @@ local lootWorld = t.world
     c.chat = {}
     c.Loot.Command("test undo 1 2")
     assertTrue(said("copy 2: not awarded"))
+
+    -- "Ask again" in the council window wakes a test from before a /reload (#357 A3).
+    c = client(w, "Raider", c.env.RoomFortyDB, true)
+    local sid, old = next(c.Loot.Sessions())
+    assertFalse(c.Loot.MayPopUp(old))
+    assertTrue(c.Loot.SetItemState(sid, 1, "again"))
+    assertTrue(c.Loot.MayPopUp(old))
+    assertTrue(c.Loot.SetItemState(sid, 1, "open"))
+    c.chat = {}
     c.Loot.Command("test again 2")
     assertTrue(said("Test Token (tier) x1, again"))
     c.Loot.Command("test skip 1")
