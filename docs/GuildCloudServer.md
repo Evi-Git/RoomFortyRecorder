@@ -532,9 +532,9 @@ until a role map is saved, and what a reset goes back to.
 
 ## Updating the server
 
-The server code is updated from **published** GitHub releases. A draft does
-nothing, so clicking Publish on a release is what approves it for the server
-as well as for the app.
+The server code is updated from the **latest** GitHub release. A test version
+(a pre-release) does nothing, so making a release the latest one is what
+approves it for the server as well as for the app.
 
 **One-time setup:** copy `update-server.ps1` and `update-server.cmd` from
 `guild-cloud-server/` into `C:\RoomFortyRecorder\guild-cloud-server`.
@@ -645,8 +645,8 @@ the app can't pick a version, and the server never updates itself.
   server, from any folder. A failed start and the rollback are tested in CI
   (`update-server.test.ps1`), not on the server PC.
 - **"… is the latest published release, and the server is already on it"** after
-  a press means the new one isn't published yet: the button goes by the version
-  of your own app, which may be a draft you are testing.
+  a press means the new one isn't live yet: the button goes by the version of
+  your own app, which may be a test version.
 
 `http://127.0.0.1:8787/health` shows the running version, for example
 `{"ok":true,"version":"v1.8.7"}`.

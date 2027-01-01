@@ -1,8 +1,11 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { ADDON_RELEASES_URL } from './addon/addonUpdater';
 import { currentBusyReason, requestInstall } from './busy';
 import { mayDownloadUpdate } from './busyLogic';
+import { pickTestVersion, type TestVersion } from './testVersion';
 import { BUSY_RECHECK_MS, nextRetryDelay, retryAction } from './updateRetry';
+import { githubGet } from './WowAddonSync';
 
 const customConsoleLogger = {
   log: (...args: string[]) => console.log('[AutoUpdater]', ...args),
@@ -24,6 +27,18 @@ export type UpdateStatus =
   | { state: 'downloading'; version?: string; percent: number }
   | { state: 'ready'; version?: string }
   | { state: 'error'; message: string; retryAt?: number };
+
+/** Where published versions come from; the same as app-update.yml says. */
+const PUBLISHED = {
+  provider: 'github',
+  owner: 'Evi-Git',
+  repo: 'RoomFortyRecorder',
+} as const;
+
+/** `version: null`: none is newer. `ok: false`: GitHub didn't answer. */
+export type TestVersionAnswer =
+  | { ok: true; version: string | null }
+  | { ok: false };
 
 export default class AppUpdater {
   private window: BrowserWindow;
@@ -93,7 +108,70 @@ export default class AppUpdater {
       return this.status;
     });
 
+    ipcMain.handle('findTestVersion', async (): Promise<TestVersionAnswer> => {
+      try {
+        const found = await AppUpdater.findTestVersion();
+        return { ok: true, version: found?.version ?? null };
+      } catch (err) {
+        console.warn('[AutoUpdater] No list of test versions:', err);
+        return { ok: false };
+      }
+    });
+
+    ipcMain.handle('downloadTestVersion', async () => {
+      console.info('[AutoUpdater] User asked for the test version');
+      await this.downloadTestVersion();
+      return this.status;
+    });
+
     this.periodicallyCheckUpdate();
+  }
+
+  private static async findTestVersion(): Promise<TestVersion | null> {
+    const { status, data } = await githubGet(ADDON_RELEASES_URL, {});
+    if (status !== 200) throw new Error(`GitHub answered ${status}`);
+    return pickTestVersion(data, app.getVersion());
+  }
+
+  private async downloadTestVersion() {
+    let found: TestVersion | null;
+    try {
+      found = await AppUpdater.findTestVersion();
+    } catch (err) {
+      console.warn('[AutoUpdater] No list of test versions:', err);
+      // Not over a download that started meanwhile.
+      if (this.isWorking()) return;
+      this.setStatus({
+        state: 'error',
+        message: "Couldn't reach GitHub. Check your connection.",
+      });
+      return;
+    }
+    // Gone live or taken back since the page asked: the normal check finds it.
+    await this.check(true, found);
+  }
+
+  /** The last check was for a test version, so the updater still points there. */
+  private onTestFeed = false;
+
+  /** A test version has its own address; every other check is for published ones. */
+  private pointAt(test: TestVersion | null) {
+    if (test) {
+      autoUpdater.setFeedURL({
+        provider: 'generic',
+        url: test.feed,
+        // GitHub answers only one range at a time.
+        useMultipleRangeRequest: false,
+      });
+    } else if (this.onTestFeed) {
+      autoUpdater.setFeedURL(PUBLISHED);
+    }
+    this.onTestFeed = Boolean(test);
+  }
+
+  /** A check or download runs, or one is ready: don't start another. */
+  private isWorking() {
+    return ['checking', 'downloading', 'ready'].includes(this.status.state);
   }
 
   private installing = false;
@@ -129,6 +207,12 @@ export default class AppUpdater {
     if (!fromTimer) this.manualCheck = false;
     if (this.downloadTimer) clearTimeout(this.downloadTimer);
     this.downloadTimer = undefined;
+
+    // Another check is running: it may find something newer than this one.
+    if (fromTimer && this.isWorking()) {
+      this.downloadTimer = setTimeout(() => this.onUpdateFound(true), 60_000);
+      return;
+    }
 
     if (!mayDownloadUpdate(currentBusyReason(), manual)) {
       console.info('[AutoUpdater] Busy, will download the update when idle');
@@ -218,15 +302,9 @@ export default class AppUpdater {
     return 'Update check failed. See the log for details.';
   }
 
-  private async check(manual = false) {
+  private async check(manual = false, test: TestVersion | null = null) {
     // Don't restart a download that's running or finished.
-    if (
-      this.status.state === 'downloading' ||
-      this.status.state === 'ready' ||
-      this.status.state === 'checking'
-    ) {
-      return;
-    }
+    if (this.isWorking()) return;
 
     if (!app.isPackaged) {
       if (!manual) return;
@@ -244,6 +322,7 @@ export default class AppUpdater {
     if (manual) this.errorsInARow = 0;
 
     try {
+      this.pointAt(test);
       await autoUpdater.checkForUpdates();
     } catch (err) {
       // The 'error' event usually fires too, but make sure we never leave

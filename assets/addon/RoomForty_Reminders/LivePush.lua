@@ -4,7 +4,8 @@
 -- Features (Wave 6 Contract Invariants 2 & 3):
 --   * Officers push active boss plans over `RF40` (`PLAN_PUSH`) manually via
 --     `/tk push` or automatically on Ready Check when their `planRev` is newer.
---     The raid leader's ready check also sends this week's other changed plans.
+--     The raid leader's ready check also sends this week's other changed plans, and
+--     tells everyone which boss the leader picked (`PLAN_BOSS`).
 --     What was sent, and who had it, is kept for the week (`RoomFortyDB.sentPlans`).
 --   * Strictly lockdown-gated through `RoomForty.Comms`.
 --   * Receivers accept ONLY when `incoming.planRev > current.planRev` (within a
@@ -18,11 +19,15 @@ local Reminders = RF.GetModule("Reminders") or RF.RegisterModule("Reminders", {}
 local LivePush = {}
 Reminders.LivePush = LivePush
 
-local waiting = {} -- by boss: { rev, msg } last handed to the send queue
+local waiting = {} -- by boss: { rev, msg, more } last handed to the send queue
 local toldOld = {} -- by boss: a ready check said its plan is from an earlier week
 local toldBig = {} -- by boss: the leader heard its plan is too large to send
 local others = {} -- other bosses still to send after a ready check, in order
 local clears = {} -- by boss, and "" for all: how often `/tk push clear` took it back
+local killed = nil -- the boss killed last: still loaded, but not the next one
+local ownPick = nil -- the boss we picked ourselves, not by a pull or through another officer
+local leaderSaid = nil -- when the leader last told us which boss is next
+local LEADER_HOLDS = 60 -- for how long no officer's plan changes it
 local EVENING = 8 * 3600 -- how long "who had it" counts
 local pasteFrame = nil
 
@@ -75,8 +80,8 @@ local function raidNames()
   return names
 end
 
---- By boss: `{ rev, who, at }`, what went out this raid week, who was online then
---- and when.
+--- By boss: `{ rev, who, at, more }`, what went out this raid week, who was online then
+--- and when. `more`: some of them were only sent it as `PLAN_MORE`.
 --- Saved, as new plans only arrive with a /reload.
 local function sentPlans()
   local db = RF.Profile.GetDB()
@@ -94,21 +99,25 @@ local function whoHad(sent)
   return RF.ServerTime() - (sent.at or 0) < EVENING and sent.who or nil
 end
 
-local function markSent(bossKey, rev, names)
+local function markSent(bossKey, rev, names, more)
   local bosses = sentPlans()
   local old, at = bosses[bossKey], RF.ServerTime()
   -- An older plan that was still waiting while a newer one overtook it.
   if old and old.rev > rev then return end
-  if old and old.rev == rev then
-    local had = whoHad(old)
-    if had then
-      at = old.at
-      for name in pairs(had) do
-        names[name] = true
-      end
+  -- Who only got `PLAN_MORE` may have missed this one, and needs it on 0.2.13 and older.
+  local had = old and old.rev == rev and (more or not old.more) and whoHad(old)
+  if had then
+    at = old.at
+    local new = false
+    for name in pairs(names) do
+      new = new or not had[name]
+    end
+    more = more and (old.more or new)
+    for name in pairs(had) do
+      names[name] = true
     end
   end
-  bosses[bossKey] = { rev = rev, who = names, at = at }
+  bosses[bossKey] = { rev = rev, who = names, at = at, more = more or nil }
 end
 
 --- Is there a newer revision than what went out, or someone online who missed it?
@@ -126,6 +135,58 @@ local function isDue(bossKey, rev)
   return false
 end
 
+local function isLeader()
+  return type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader("player")
+end
+
+--- Does `sender` lead the group? Also true when the game doesn't name who does.
+local function isFromLeader(sender)
+  local prefix, key = IsInRaid() and "raid" or "party", RF.AddonKey(sender)
+  for i = 1, GetNumGroupMembers() do
+    if UnitIsGroupLeader(prefix .. i) then
+      local name, realm = UnitName(prefix .. i)
+      if RF.IsSecret(name) or RF.IsSecret(realm) or not name then return true end
+      if not realm or realm == "" then realm = GetNormalizedRealmName() end
+      return key == RF.AddonKey(name, realm) or key == RF.AddonKey(name)
+    end
+  end
+  return not isLeader()
+end
+
+--- The loaded boss, `encounterId, difficultyId`, if this officer picked it: with
+--- `/tk boss` or by pulling it. The week's first one loads by itself, and after a kill
+--- the next one isn't picked yet.
+local function pickedBoss()
+  local rt = Reminders.Engine and Reminders.Engine.GetRuntime()
+  local enc = rt and rt.bossExplicit and tonumber(rt.encounterId) or 0
+  local diff = rt and tonumber(rt.difficultyId) or 16
+  if enc > 0 and Reminders.PlanMerge.BossKey(enc, diff) ~= killed then
+    return enc, diff
+  end
+end
+
+--- We picked the loaded boss ourselves, maybe the one just killed for another run.
+function LivePush.OnPicked()
+  killed = nil
+  local enc, diff = pickedBoss()
+  ownPick = enc and Reminders.PlanMerge.BossKey(enc, diff)
+end
+
+--- Do we lead, with the boss loaded that we picked ourselves?
+local function holdsPick()
+  local enc, diff = pickedBoss()
+  return isLeader() and enc ~= nil and Reminders.PlanMerge.BossKey(enc, diff) == ownPick
+end
+
+--- Tell the raid which boss the leader picked, if it is one of this difficulty (nil: any).
+--- Most have its plan already, and it can't change their boss.
+local function tellBoss(difficultyId)
+  local enc, diff = pickedBoss()
+  if enc and isLeader() and RF.Comms and diff == (difficultyId or diff) then
+    RF.Comms.Send("PLAN_BOSS", { e = enc, d = diff })
+  end
+end
+
 local sendNext
 
 -- Not from inside the queue's own flush, so messages of other modules get in first.
@@ -137,10 +198,11 @@ local function sendNextSoon()
   end
 end
 
---- Broadcast the active boss plan over `RF40` (`PLAN_PUSH`). `extra` marks a plan
---- of a boss other than the sender's: it doesn't change the receiver's boss, and
---- it waits behind every other message.
-function LivePush.PushPlan(plan, silent, extra)
+--- Broadcast the active boss plan over `RF40` (`PLAN_PUSH`). `extra` marks a plan that
+--- doesn't change the receiver's boss. 0.2.13 and older don't read the mark: there every
+--- `PLAN_PUSH` does. So the plan of another boss (`more`) goes out as `PLAN_MORE`, which
+--- they ignore, and waits behind every other message.
+function LivePush.PushPlan(plan, silent, extra, more)
   if type(plan) ~= "table" or not plan.encounterId or tonumber(plan.encounterId) <= 0 then
     if not silent then
       RF.PrintError("No active boss plan loaded to push.")
@@ -174,12 +236,12 @@ function LivePush.PushPlan(plan, silent, extra)
     return (clears[bossKey] or 0) + (clears[""] or 0)
   end
   local before = cleared()
-  local chunks, sent, bytes, err, msg = RF.Comms.Send("PLAN_PUSH", copy, nil, nil, function()
+  local chunks, sent, bytes, err, msg = RF.Comms.Send(more and "PLAN_MORE" or "PLAN_PUSH", copy, nil, nil, function()
     if cleared() == before then
-      markSent(bossKey, rev, names)
+      markSent(bossKey, rev, names, more)
     end
     sendNextSoon()
-  end, extra)
+  end, more)
   if err == "payload_too_large" then
     if not silent then
       RF.PrintError(string.format(
@@ -191,7 +253,7 @@ function LivePush.PushPlan(plan, silent, extra)
     end
     return false, 0, bytes, err
   end
-  waiting[bossKey] = { rev = rev, msg = msg }
+  waiting[bossKey] = { rev = rev, msg = msg, more = more }
   if not silent then
     RF.Print(string.format(
       "Pushed plan %s (rev %s) — %d packet(s), %d bytes%s.",
@@ -214,6 +276,7 @@ function LivePush.PushActive(silent)
       plan = data.plans[1]
     end
   end
+  tellBoss()
   return LivePush.PushPlan(plan, silent)
 end
 
@@ -298,6 +361,10 @@ function LivePush.ApplyPastedNote(text, pushToRaid)
       Reminders.PlanMerge.StorePaste(blk, at, base and tonumber(base.planRev) or 0, db)
     end
     RF.FireCallback("PLAN_UPDATED", blk.encounterId, blk.difficultyId)
+  end
+  if pushedCount > 0 then
+    LivePush.OnPicked()
+    tellBoss() -- the note's boss is the loaded one now
   end
   local suffix
   if pushedCount > 0 then
@@ -446,7 +513,7 @@ local function openPasteModal()
   pasteFrame.edit:SetFocus()
 end
 
---- Handle an inbound `PLAN_PUSH` message (exposed for unit tests).
+--- Handle an inbound `PLAN_PUSH` or `PLAN_MORE` message (exposed for unit tests).
 function LivePush.HandleInboundPlanPush(payload, sender)
   if type(payload) ~= "table" or not payload.encounterId then
     return false, "invalid_plan"
@@ -454,7 +521,10 @@ function LivePush.HandleInboundPlanPush(payload, sender)
   if RF.Comms and not RF.Comms.IsAuthorizedOfficerSender(sender) then
     return false, "unauthorized_sender"
   end
-  local extra = payload.extra == true
+  -- What the leader picked stays: another officer's plan is only kept for later.
+  -- Only what they picked: a boss they just pulled, an officer may change.
+  local held = leaderSaid and RF.Now() - leaderSaid < LEADER_HOLDS and not isFromLeader(sender)
+  local extra = holdsPick() or held or payload.extra == true
   payload.extra = nil
   local accepted, bossKeyOrErr = Reminders.PlanMerge.AcceptLivePush(payload)
   if accepted then
@@ -473,6 +543,26 @@ function LivePush.HandleInboundPlanPush(payload, sender)
     return true, bossKeyOrErr
   end
   return false, bossKeyOrErr
+end
+
+--- The leader's boss (`PLAN_BOSS`): load it here too, with or without a plan. The note,
+--- the `assign:` lines and the callouts of the pull timer are then for the next pull.
+--- During a fight the Engine keeps the boss being fought.
+function LivePush.HandleBoss(data, sender)
+  local enc = type(data) == "table" and tonumber(data.e) or 0
+  local diff = enc > 0 and tonumber(data.d)
+  -- Our own word comes back to us, maybe after we picked another boss.
+  if not diff or not RF.Comms.IsAuthorizedOfficerSender(sender) or RF.AddonKey(sender) == RF.GetPlayerKey() then
+    return false
+  end
+  if isFromLeader(sender) then
+    leaderSaid = RF.Now()
+  end
+  local rt = Reminders.Engine.GetRuntime()
+  if rt.encounterId ~= enc or rt.difficultyId ~= diff then
+    RF.FireCallback("PLAN_UPDATED", enc, diff)
+  end
+  return true
 end
 
 local function autoPushAllowed()
@@ -513,10 +603,6 @@ end
 local function onItsWay(bossKey, rev)
   local last = waiting[bossKey]
   return last and rev <= last.rev and RF.Comms and RF.Comms.IsWaiting(last.msg)
-end
-
-local function isLeader()
-  return type(UnitIsGroupLeader) == "function" and UnitIsGroupLeader("player")
 end
 
 --- A plan no message can hold: the leader hears of it once.
@@ -574,7 +660,7 @@ function sendNext()
   end
   while #others > 0 do
     local plan = otherPlanToSend(table.remove(others, 1))
-    if plan and LivePush.PushPlan(plan, true, true) then
+    if plan and LivePush.PushPlan(plan, true, true, true) then
       return
     end
   end
@@ -610,22 +696,26 @@ local function queueOthers(difficultyId, loadedKey)
   return added
 end
 
---- The loaded boss's plan: when it is new, or again for someone who missed it.
+--- The loaded boss's plan: when it is new, or again for someone who missed it. 0.2.13 and
+--- older missed what only went out as `PLAN_MORE`, and need it once the boss is picked.
 local function pushLoaded(plan, bossKey)
-  local rev = tonumber(plan.planRev) or 0
-  if onItsWay(bossKey, rev) then
+  local rev, picked = tonumber(plan.planRev) or 0, pickedBoss() ~= nil
+  -- From the leader it is `PLAN_BOSS` that changes everyone's boss.
+  local extra = isLeader() or not picked
+  if onItsWay(bossKey, rev) and not (picked and waiting[bossKey].more) then
     return false
   end
   local sent = sentPlans()[bossKey]
   if rev > (sent and sent.rev or 0) then
     local again = isLastWeeks(plan) and toldOld[bossKey] == rev
     toldOld[bossKey] = rev
-    return (LivePush.PushPlan(plan, again))
+    return (LivePush.PushPlan(plan, again, extra))
   end
-  return isDue(bossKey, rev) and (LivePush.PushPlan(plan, true)) or false
+  return (isDue(bossKey, rev) or picked and sent and sent.more) and (LivePush.PushPlan(plan, true, extra)) or false
 end
 
---- Ready Check auto-push (C17): the loaded boss's plan first, then the others.
+--- Ready Check auto-push (C17): which boss the leader picked, the loaded boss's plan,
+--- then the others.
 function LivePush.OnReadyCheck()
   if not autoPushAllowed() then
     return false
@@ -638,6 +728,7 @@ function LivePush.OnReadyCheck()
   local difficultyId = instDiff or (plan and (tonumber(plan.difficultyId) or 16))
   local bossKey = plan and Reminders.PlanMerge.BossKey(plan.encounterId, plan.difficultyId or 16)
   local sent = false
+  tellBoss(instDiff)
   if plan and (tonumber(plan.difficultyId) or 16) == difficultyId then
     sent = pushLoaded(plan, bossKey)
   end
@@ -671,10 +762,19 @@ if RF.IsWoW then
       Reminders.Engine.Reload()
     end
     if RF.Comms then
-      RF.Comms.RegisterHandler("PLAN_PUSH", LivePush, function(_, payload, sender)
-        LivePush.HandleInboundPlanPush(payload, sender)
+      for _, kind in ipairs({ "PLAN_PUSH", "PLAN_MORE" }) do
+        RF.Comms.RegisterHandler(kind, LivePush, function(_, payload, sender)
+          LivePush.HandleInboundPlanPush(payload, sender)
+        end)
+      end
+      RF.Comms.RegisterHandler("PLAN_BOSS", LivePush, function(_, data, sender)
+        LivePush.HandleBoss(data, sender)
       end)
     end
+  end)
+
+  RF.RegisterCallback("ENCOUNTER_ENDED", LivePush, function(_, info)
+    killed = info.success and Reminders.PlanMerge.BossKey(info.encounterId, info.difficultyId) or nil
   end)
 
   RF.RegisterCallback("READY_CHECK_STARTED", LivePush, function()

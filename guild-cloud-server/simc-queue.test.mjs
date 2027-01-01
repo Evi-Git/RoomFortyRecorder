@@ -11,6 +11,7 @@ import { createLoot, registerLootTypes } from './loot.mjs';
 import { mayReplace } from './simc-record.mjs';
 import { createSimQueue, raidBlock, simContent } from './simc-queue.mjs';
 import { alive, character, drop, fakeGameData, fakeSimc, GAME_DATA_ENV, gearOf, pieceAnswer } from './simc-test-data.mjs';
+import { until } from './test-helpers.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rf-simc-queue-'));
 const set = (p, value) => ({ op: 'set', path: p, value });
@@ -144,7 +145,8 @@ test('off without a SimC path: nothing is queued or started', async () => {
     assert.deepEqual(await w.get(), { available: false });
     await w.run();
     assert.equal(w.fake.calls().length, 0);
-    assert.equal((await w.pull('start')).status, 200);
+    assert.deepEqual((await w.pull('start')).body, {});
+    assert.deepEqual(w.logs, [], 'no word of sims that wait');
   }
 });
 
@@ -190,8 +192,8 @@ test('a pull start kills the sim, which waits first in line and runs again after
 
   await w.run();
   assert.equal(w.fake.calls().length, 1, 'nothing starts during a pull');
-  await w.pull('end');
   w.desk.busy = 'Waiting for a pull log';
+  await w.pull('end');
   await w.run();
   assert.equal(w.fake.calls().length, 1);
   assert.deepEqual((await w.get()).blocked, { kind: 'busy', why: 'Waiting for a pull log', until: null });
@@ -206,6 +208,18 @@ test('a pull start kills the sim, which waits first in line and runs again after
   assert.ok((await w.get()).blocked);
   w.clock.at += 1;
   assert.equal((await w.get()).blocked, null);
+});
+
+test('a pull start stops the running sim, also with SimC gone from its path', async () => {
+  const w = await world();
+  w.fake.mode({ hang: true });
+  await w.post(['haaaaaa1']);
+  await w.queue.tick();
+  await w.started();
+  const { pid } = w.fake.calls()[0];
+  fs.rmSync(w.fake.path);
+  await w.pull('start');
+  await until(() => !alive(pid), 'the sim to be killed', 5000).finally(() => w.queue.close());
 });
 
 test('the queue survives a restart, and closing leaves no process', async () => {
@@ -389,8 +403,8 @@ test('a person who joins a running weekly job counts', async () => {
   w.armory.lastLogin = null;
   await w.pull('start');
   await w.queue.idle();
-  await w.pull('end');
   w.fake.mode({});
+  await w.pull('end');
   await w.run();
   const record = await w.stored();
   assert.deepEqual([record.source, record.by], ['simc', OFFICER.discordId]);
@@ -599,8 +613,8 @@ test('a pull keeps the finished stages: the sim goes on where it was', async () 
   await w.started(2);
   await w.pull('start', q);
   await q.idle();
-  await w.pull('end', q);
   w.fake.mode({});
+  await w.pull('end', q);
   await q.tick();
   await q.idle();
   const stages = w.fake.calls().map((c) => /target_error=(\S+)/.exec(c.input)[1]);
@@ -733,9 +747,9 @@ test('gear that changed while a pull held the sim starts the stages over', async
   await w.started(2);
   await w.pull('start');
   await w.queue.idle();
-  await w.pull('end');
   w.armory.sim = character(66, [gearOf('MAIN_HAND', 100, { inv: 'WEAPON', ilvl: 704 }), gearOf('NECK', 101)]);
   w.fake.mode({});
+  await w.pull('end');
   await w.run();
   const stages = w.fake.calls().map((c) => /target_error=(\S+)/.exec(c.input)[1]);
   assert.deepEqual(stages, ['1', '0.2', '1', '0.2', '0.1']);
