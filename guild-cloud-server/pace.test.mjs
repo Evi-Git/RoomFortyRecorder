@@ -140,12 +140,17 @@ test('a heal that is no second health bar leaves the line whole', () => {
   assert.equal(healing(25, true).healed, true);
 });
 
-test('a boss that gets health back: the line ends where it was lowest', () => {
-  const hits = [...steady(1000, 100, 30), ...steady(1000, 700, 60, {}, 31)];
-  const pace = paceOf(fight(hits, { seconds: 60 }));
-  assert.equal(pace.healed, true);
-  assert.equal(numbers(pace).length, 10, 'up to 27 s; its lowest was seen at 29 s');
-  assert.equal(pace.left, 705, 'what was left is from the end of the pull');
+test('a second health bar: the line ends where the boss was last 10 points above its lowest', () => {
+  // Down to 13% at 29 s, and 25% at 25 s. Then back, at once or over some seconds.
+  for (const back of [[], [hit(30, 250)], [hit(30, 200), hit(30.5, 300)]]) {
+    const pace = paceOf(fight([...steady(1000, 100, 30), ...back, ...steady(1000, 700, 60, {}, 31)], { seconds: 60 }));
+    assert.equal(pace.healed, true);
+    assert.deepEqual(numbers(pace), [1000, 910, 820, 730, 640, 550, 460, 370, 280]);
+    assert.equal(pace.left, 705, 'what was left is from the end of the pull');
+  }
+  // Even if all of it took a moment, the addon can tell that the line was cut.
+  const burst = [...steady(1000, 400, 50), hit(55, 150), hit(56, 30), hit(57, 300)];
+  assert.ok(shortBy(paceOf(fight(burst, { seconds: 60, kill: true })), 60) > ADDON_SLACK);
 });
 
 test('no line: the boss came later, nothing was hit, or the log has no end', () => {
@@ -174,6 +179,7 @@ test('a real log: the boss of two health bars, read both ways', () => {
   const pace = paceOf(text);
   assert.deepEqual([pace.bosses, pace.npc, pace.left, pace.healed], [1, 240387, 818, true]);
   assert.equal(pace.hp.slice(0, 31), '1000,980,939,892,843,795,753,71');
+  assert.equal(numbers(pace).at(-1), 117);
 });
 
 // ---- The picks -----------------------------------------------------------------------

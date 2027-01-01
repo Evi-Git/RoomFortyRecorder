@@ -145,8 +145,8 @@ that compares them with this pull. Shape, with an example:
 
 - **`hp`**: one value every 3 s from the pull on, in tenths of a percent, at most
   400 (20 minutes). A whole line goes on to the last 3 s of the pull, and a kill's
-  ends at about 0. A shorter one stops where it can't be compared any more: the boss
-  got a second health bar, or the log has a hole.
+  ends at about 0. A shorter one stops where it can't be compared any more: shortly
+  before the boss got a second health bar, or at a hole in the log.
 - **`seconds`** is always there, the pull's length. By it the addon tells a whole line
   from a cut one: a kill's `hp` must reach to within 6 s of `seconds`. If it ends
   earlier, the bar stops at that second; if not, it goes on against 0% after the kill.

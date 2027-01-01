@@ -314,6 +314,11 @@ const BOSS_COPIES = 3;
 // A rise of this much (20 points) above its lowest is a second health bar. After
 // a smaller heal the line goes on.
 const HEALED = 200;
+// The line ends where the boss was last this far above its lowest: a pull that
+// reaches the second bar sooner would read as almost a whole bar behind.
+const BEFORE_HEALED = 100;
+// The addon knows a cut line by its end, over 6 s before the pull's (Pace.lua).
+const CUT_SECONDS = 7;
 // More health than this lost in a stretch without a hit: part of the log is missing.
 const UNSEEN_SECONDS = 15;
 const UNSEEN_DROP = 50;
@@ -325,9 +330,9 @@ const NOT_AN_ENEMY = 0x10 | 0x100;
  *   { step, bosses, npc, left, hp, healed? }  one boss, hit from the start on
  *   { step, bosses }                          several (2 or more), or none clear (0)
  * `hp`: its health in tenths of a percent, comma-separated, one value every
- * `step` seconds from the pull on; it ends where the boss got a second health
- * bar (`healed`), or lost some that the log doesn't show. `left`: its health when
- * the pull ended.
+ * `step` seconds from the pull on; it ends shortly before the boss got a second
+ * health bar (`healed`), or where it lost some that the log doesn't show. `left`:
+ * its health when the pull ended.
  */
 const paceReader = () => {
   const units = new Map(); // guid -> { npc, max, samples: [t, health][] or null }
@@ -368,7 +373,9 @@ const paceReader = () => {
       const before = points.at(-1);
       healed = next[1] >= low[1] + HEALED;
       if (healed || (next[0] - before[0] > UNSEEN_SECONDS && before[1] - next[1] > UNSEEN_DROP)) {
-        until = (healed ? low : before)[0];
+        // Only what came before the lowest: the new bar may fill over some seconds.
+        const end = healed ? points.slice(0, points.indexOf(low)).findLast((p) => p[1] >= low[1] + BEFORE_HEALED) : before;
+        until = Math.min(end[0], until - CUT_SECONDS);
         break;
       }
       if (next[1] <= low[1]) low = next;
