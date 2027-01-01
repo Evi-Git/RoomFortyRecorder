@@ -21,7 +21,6 @@ Healers.OVERVIEW = { id = "overview", key = "auras.overview", anchorKey = "auras
 local GLOW, BOTH = { label = "Raid frame glows" }, { label = "Auras for healers" } -- for errors
 
 local GLOW_FILTER = "HARMFUL|RAID" -- debuffs I can dispel myself
-local GLOW_LEVEL = 500 -- on strata HIGH: above the raid frame and what stands on it
 local DIM = 0.4
 Healers.OVER_ROW = 5 -- frame levels from a plain row to the bar on it
 local LOOK_AGAIN = { 2, 4, 8 } -- seconds: raid-frame addons, and LibGetFrame, take a moment
@@ -178,6 +177,23 @@ local function guard(seat, feature, fn, ...)
   pcall(seat.container.SetEnabled, seat.container, false)
 end
 
+-- The raid frame that shows this raider. The one we have is kept while its `unit` still
+-- is theirs: looking through all frames takes long, and in a vehicle some of them call
+-- themselves the pet and aren't found.
+local function isStillTheirs(frame, unit)
+  if ask(frame.IsVisible, frame) ~= true then return false end
+  if ask(frame.GetAttribute, frame, "unit") == unit then return true end
+  local parent = ask(frame.GetParent, frame) -- LibGetFrame hands out ElvUI's health bar
+  return parent ~= nil and ask(parent.GetAttribute, parent, "unit") == unit
+end
+
+local function findFrame(seat)
+  local unit, had = seat.person.unit, seat.target or seat.above
+  if had and isStillTheirs(had, unit) then return had end
+  local ok, frame = pcall(RF.Glow.FindFrame, unit)
+  return ok and frame or nil
+end
+
 local function addSlot(seat, key, filter, candidates, feature, build)
   seat.slots[key] = true -- once: a second one of the same name throws
   seat.container:AddAuraSlot(key, filter, {
@@ -215,8 +231,8 @@ end
 local function buildGlow(seat)
   seat.holder = CreateFrame("Frame", nil, root)
   addSlot(seat, "glow", GLOW_FILTER, nil, GLOW, function(button)
-    button:SetFrameStrata("HIGH")
-    button:SetFrameLevel(GLOW_LEVEL)
+    seat.above = findFrame(seat)
+    RF.Glow.RaiseAbove(button, seat.above or root)
     button:SetAllPoints(seat.holder)
     local glow = Healers.MakeGlow(button)
     Display.SizeEdges(glow.edges, glowLook)
@@ -303,23 +319,6 @@ end
 
 -- ---- Raid frames ---------------------------------------------------------------
 
--- The raid frame that shows this raider. The one we have is kept while its `unit` still
--- is theirs: looking through all frames takes long, and in a vehicle some of them call
--- themselves the pet and aren't found.
-local function isStillTheirs(frame, unit)
-  if ask(frame.IsVisible, frame) ~= true then return false end
-  if ask(frame.GetAttribute, frame, "unit") == unit then return true end
-  local parent = ask(frame.GetParent, frame) -- LibGetFrame hands out ElvUI's health bar
-  return parent ~= nil and ask(parent.GetAttribute, parent, "unit") == unit
-end
-
-local function findFrame(seat)
-  local unit = seat.person.unit
-  if seat.target and isStillTheirs(seat.target, unit) then return seat.target end
-  local ok, frame = pcall(RF.Glow.FindFrame, unit)
-  return ok and frame or nil
-end
-
 -- Hang each glow on its raid frame. True when one wasn't found.
 local function hangGlows()
   local missing = false
@@ -329,6 +328,10 @@ local function hangGlows()
       if frame ~= seat.target or not frame then
         seat.holder:ClearAllPoints()
         seat.target = frame and pcall(seat.holder.SetAllPoints, seat.holder, frame) and frame or nil
+      end
+      if frame and seat.above ~= frame and seat.glow and seat.glow:CanBeAccessedInContext() then
+        guard(seat, GLOW, RF.Glow.RaiseAbove, seat.glow, frame)
+        seat.above = frame
       end
       guard(seat, GLOW, show, seat, "glow", seat.target ~= nil)
       missing = missing or not seat.target
@@ -540,10 +543,9 @@ local function showSample(on)
   if not frame then return end
   if not sample then
     sample = CreateFrame("Frame", nil, UIParent)
-    sample:SetFrameStrata("HIGH")
-    sample:SetFrameLevel(GLOW_LEVEL)
     sample.edges = Healers.MakeGlow(sample).edges
   end
+  RF.Glow.RaiseAbove(sample, frame)
   sample:ClearAllPoints()
   if not pcall(sample.SetAllPoints, sample, frame) then return end
   Display.SizeEdges(sample.edges, Healers.GlowWidth())

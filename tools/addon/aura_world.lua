@@ -224,13 +224,15 @@ local GLOBALS = { "IsInInstance", "UnitGroupRolesAssigned", "UnitIsUnit", "UnitE
   "UnitClass", "GetRaidRosterInfo", "C_Timer", "GetSpecialization", "GetSpecializationInfo", "UNKNOWNOBJECT" }
 
 -- A raid frame of another addon: it can be read and hung on, and nothing else. `state`
--- has its unit, and attr, parent and hidden.
+-- has its unit, and attr, parent, hidden, strata and level.
 local function raidFrame(state)
   local api = {
     IsForbidden = function() return false end,
     IsVisible = function() return not state.hidden end,
     GetAttribute = function(_, key) return key == "unit" and (state.attr or state.unit) or nil end,
     GetParent = function() return state.parent end,
+    GetFrameStrata = function() return state.strata or "LOW" end,
+    GetFrameLevel = function() return state.level or 5 end,
   }
   return setmetatable({}, {
     __index = function(_, key)

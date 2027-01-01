@@ -400,11 +400,33 @@ test("aura healers: the start of a fight catches raid frames that were changed w
   end)
 end)
 
+test("aura healers: the glow stands above its raid frame, whatever layer that is on", function()
+  healer(3, function(G)
+    G.frameState[2].strata, G.frameState[2].level = "DIALOG", 40
+    G.both()
+    local two, three = seat(G, "raid2").slots.glow.button, seat(G, "raid3").slots.glow.button
+    assertEqual(two.strata, "DIALOG")
+    assertTrue(two.level > 40)
+    assertEqual(three.strata, "HIGH")
+    G.fight()
+    G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(glowsOn(seat(G, "raid3")), G.frames[2])
+    assertEqual(three.strata, "HIGH", "locked")
+    G.peace()
+    assertEqual(three.strata, "DIALOG")
+    assertEqual(two.strata, "HIGH")
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
 test("aura healers: all raid frames are searched only for who lost theirs", function()
   healer(20, function(G)
-    G.both()
     local asked, find = {}, G.RF.Glow.FindFrame
     G.RF.Glow.FindFrame = function(unit) asked[#asked + 1] = unit; return find(unit) end
+    G.both()
+    assertEqual(#asked, 20, "once each to begin with")
+    asked = {}
     G.fire("GROUP_ROSTER_UPDATE")
     G.fight()
     assertEqual(#asked, 0)
