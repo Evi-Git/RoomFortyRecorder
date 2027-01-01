@@ -18,6 +18,8 @@ local HAND_OVER_AGE = 12 * 3600 -- never into the next raid night
 local SYNC_AGAIN = 20 -- seconds before the same asker is answered again
 local SEND_TRIES = 3
 local MAX_SAVED_BOSSES = 40
+local HELD_WAIT = 5 -- seconds until we look again whether this is the raid something waits for
+local GROUP_WAIT = 5 -- seconds after a login by which the game knows our group
 -- Changes others must hear: saved until they leave. L_SYNC and L_STATE are
 -- asked for afresh instead.
 local SAVED = {
@@ -31,7 +33,7 @@ local KINDS = { "L_OPEN", "L_ITEM", "L_ANS", "L_VOTE", "L_AWARD", "L_ITEMSTATE",
 local early = {} -- { at, sid, fn }
 local earlyLead = {} -- hand-overs we can't accept yet
 local outbox, outOrder, queued, inflight = {}, {}, {}, nil
-local outScheduled, outSeq, outN = false, 0, 0
+local outDue, outSeq, outN = nil, 0, 0 -- outDue: when `pump` looks again by itself
 local lastReply = {} -- asker key -> when we last took up their L_SYNC
 local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
 local replyEra = 0 -- bumped when `replies` is forgotten: older timers are void
@@ -365,12 +367,17 @@ end
 
 local pump, post
 
-local function schedulePump()
-  if outScheduled then return end
-  outScheduled = after(1, function()
-    outScheduled = false
+--- Look again in `seconds`, unless we do so sooner.
+local function schedulePump(seconds)
+  local at = RF.Now() + seconds
+  if outDue and outDue <= at then return end
+  outDue = at
+  local set = after(seconds, function()
+    if outDue ~= at then return end -- a sooner look took its place
+    outDue = nil
     pump()
   end)
+  if not set then outDue = nil end
 end
 
 local function enqueue(key)
@@ -527,9 +534,13 @@ pump = function()
   if registered and inGroup() then takeBackUnsent() end
   while registered and inGroup() do
     local n = not inflight and nextOut()
-    if not (inflight or n) then return end
+    if not (inflight or n) then
+      -- Held for our raid, and this may be it: after a relog the guild loads without a word.
+      if outOrder[1] and inRaid() then schedulePump(HELD_WAIT) end
+      return
+    end
     if RF.Comms.IsLockedDown() or RF.Comms.GetQueueLength() > 0 then
-      schedulePump()
+      schedulePump(1)
       return
     end
     if inflight then
@@ -540,7 +551,7 @@ pump = function()
         was.entry.tries = was.tries
         queued[was.key] = true
         table.insert(outOrder, 1, was.key)
-        schedulePump()
+        schedulePump(1)
         return
       end
       forget(was.key, was.entry)
@@ -1507,7 +1518,10 @@ function Loot:OnEnable()
   Session.Prune(db().lootSessions, RF.ServerTime())
   if not inGroup() then
     db().lootLead = nil
-    markLeft()
+    -- After a relog the game tells of our group only in a moment.
+    after(GROUP_WAIT, function()
+      if registered and not inGroup() then markLeft() end
+    end)
   end
   loadOutbox()
   pump()

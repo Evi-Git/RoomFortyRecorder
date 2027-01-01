@@ -1248,6 +1248,52 @@ local lootWorld = t.world
     end
   end)
 
+  test("6.2a loot: an answer from before a relog goes out by itself (#407 C5)", function()
+    -- The game knows the group a moment after the login, and who is in our guild later
+    -- still, without an event. With mostly guests it never is a guild raid.
+    for _, guests in ipairs({ false, true }) do
+      local w, old, new, raider, officer = raid()
+      local sid = openBoss(w, old)
+      advance(w, 3)
+      if guests then w.strangers = { Newlead = true, Raider = true, Officer = true } end
+      raider.RF.Comms.SetInEncounter(true)
+      assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+      w.clients = { old, new, officer }
+      local group = w.group
+      w.group = { "Oldlead", "Newlead", "Officer" }
+      local back = client(w, "Raider", raider.env.RoomFortyDB)
+      local ours, login = back.env.UnitIsInMyGuild, w.clock
+      back.env.UnitIsInMyGuild = function(unit) return w.clock > login + 20 and ours(unit) end
+      w.group = group
+      back.Loot.OnRosterUpdate()
+      advance(w, 30)
+      local a = old.Loot.Session.Answer(old.Loot.Get(sid), 1, key("Raider"))
+      assertEqual(a and a.a, "tmog", guests and "guests" or "guild")
+      assertEqual(saved(back), 0)
+    end
+  end)
+
+  test("6.2a loot: what waits for our raid goes out once the guild has loaded, without an event (#407 C5)", function()
+    local w, old, _, raider = raid()
+    local sid = openBoss(w, old)
+    advance(w, 3)
+    raider.RF.Comms.SetInEncounter(true)
+    assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+    raider.RF.Comms.SetInEncounter(false)
+    local group = w.group
+    w.group = {}
+    raider.Loot.OnRosterUpdate()
+    local ours, since = raider.env.UnitIsInMyGuild, w.clock
+    raider.env.UnitIsInMyGuild = function(unit) return w.clock > since + 20 and ours(unit) end
+    w.group = group
+    raider.Loot.OnRosterUpdate()
+    advance(w, 19)
+    assertEqual(saved(raider), 1, "it may be a raid of strangers")
+    advance(w, 11)
+    assertEqual(old.Loot.Session.Answer(old.Loot.Get(sid), 1, key("Raider")).a, "tmog")
+    assertEqual(saved(raider), 0)
+  end)
+
   test("6.2a loot: back in a raid that is mostly guests, what we do there still goes out (#375 C6)", function()
     local w, old = raid()
     w.strangers = { Newlead = true, Raider = true, Officer = true }

@@ -358,6 +358,8 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 - What was still waiting when we left a raid (`left`, for a session with `s.raid`) waits
   for a raid that is mostly guild: not for a party, LFR or a pug, and losing assist there
   doesn't take an award back. What is done after the raid goes to the group it is done in.
+  A login in no group counts as having left only after 5 s, as the game tells of the group a
+  moment later. Who is in our guild can load without an event, so in a raid we look every 5 s.
 - An `L_AWARD` still unsent when its sender loses assist or leaves the council is
   taken back on their screen (the ledger row is tombstoned), said in chat, and the
   council is asked for the session again (`L_SYNC`).
