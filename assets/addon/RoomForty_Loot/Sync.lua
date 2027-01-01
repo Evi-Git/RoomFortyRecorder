@@ -37,10 +37,10 @@ local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
 local replyEra = 0 -- bumped when `replies` is forgotten: older timers are void
 local asked = false
 local registered = false
--- Council key -> what their addon said about rolling for the raid (L_RUN): `{ flex, saved }`,
--- with `saved` the bosses they may get no roll on. Nil: it doesn't roll.
+-- Council key -> what their addon said about rolling for the raid (L_RUN): `{ saved }`, the
+-- bosses they may get no roll on, without it from 0.2.14 and older. Nil: it doesn't roll.
 local runs = {}
-local saidRun, saidSaved = false, "" -- the same about ours, as this group last heard it
+local saidRun = nil -- the same about ours, as this group last heard it: the ids, or nil
 local runMsg = nil -- our last L_RUN, while Comms may still hold it
 local runSoon = false
 local heardLead = nil -- the raid leader's key when their name doesn't load here (`inOurGroup`)
@@ -855,8 +855,9 @@ end
 function handle.L_RUN(data, sender)
   local by = inOurGroup(sender)
   if not by or not Setup.IsCouncil(by) then return end
-  local run = data.on == 1 and { flex = data.f == 1, saved = {} } or nil
-  for i = 1, run and type(data.x) == "table" and MAX_SAVED_BOSSES or 0 do
+  local told = type(data.x) == "table"
+  local run = (told or data.on == 1) and { saved = told and {} or nil } or nil
+  for i = 1, told and MAX_SAVED_BOSSES or 0 do
     local boss = int(data.x[i], 1, 1000000)
     if not boss then break end
     run.saved[boss] = true
@@ -1119,7 +1120,7 @@ end
 local function forgetGroup()
   markLeft()
   replies, lastReply, early, earlyLead = {}, {}, {}, {}
-  runs, saidRun, saidSaved, heardLead = {}, false, "", nil
+  runs, saidRun, heardLead = {}, nil, nil
   replyEra = replyEra + 1
   for key, entry in pairs(outbox) do
     if not SAVED[entry.kind] then outbox[key] = nil end
@@ -1384,16 +1385,19 @@ Loot.InRaid = inRaid
 --- then pass the moment a drop shows (Evi, 12-30), without waiting for each roll.
 function Loot.TellRun(again)
   if not registered or not inRaid() then return end
-  local on = Loot.Running() and (Loot.IsGuildRaid())
-  local x = {}
-  for i, boss in ipairs(on and Loot.SavedBosses and Loot.SavedBosses() or {}) do x[i] = boss.id end
-  local saved = table.concat(x, " ")
-  if on == saidRun and saved == saidSaved and not (on and again and not RF.Comms.IsWaiting(runMsg)) then return end
-  saidRun, saidSaved = on, saved
+  -- While the game can't say what we killed this week, we may get no roll: say nothing of
+  -- rolling yet, and they wait for the word of each roll.
+  local bosses = Loot.Running() and (Loot.IsGuildRaid()) and Loot.SavedBosses and Loot.SavedBosses() or nil
+  local x = bosses and {}
+  for i, boss in ipairs(bosses or {}) do x[i] = boss.id end
+  local run = x and table.concat(x, " ") or nil
+  if run == saidRun and not (run and again and not RF.Comms.IsWaiting(runMsg)) then return end
+  saidRun = run
   -- Not through the outbox: that waits for the plan a ready check sends, and is gone when
   -- loot is switched off. Comms lets this one go first and keeps it through a fight.
-  -- f: in flex Mythic too. x: not for these bosses.
-  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = on and 1 or 0, f = 1, x = x[1] and x or nil })
+  -- x: we roll, but maybe not on these. 0.2.14 and older know only `on` (and `f`, flex
+  -- Mythic too) and would pass those as well, so to them we don't roll while there are any.
+  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = run == "" and 1 or 0, f = 1, x = x })
   runMsg = msg
 end
 
@@ -1406,22 +1410,15 @@ function Loot.TellRunSoon()
   end)
 end
 
--- The game's own number: 0.2.13 and older don't roll on 233, whatever their L_RUN says.
-local function inFlexMythic()
-  if type(GetInstanceInfo) ~= "function" then return false end
-  local _, _, difficulty = GetInstanceInfo()
-  return not RF.IsSecret(difficulty) and difficulty == 233
-end
-
 --- Is the loot leader there, with an addon that said it rolls for the raid? Not for the
 --- leader. Offline or far from the boss, they get no roll of their own. Nor, maybe, on a
---- boss they killed before (`boss`: whose drop it is, if we know): then also returns true.
+--- boss they killed before (`boss`: whose drop it is, if we know), and 0.2.14 and older
+--- don't say which those are: then also returns true.
 function Loot.LeaderRuns(boss)
   local key = Loot.LootLeader()
   local run = key and runs[key]
   if not registered or not run or key == RF.GetPlayerKey() then return false end
-  if not run.flex and inFlexMythic() then return false end
-  if next(run.saved) and not (boss and not run.saved[boss]) then return false, true end
+  if not run.saved or next(run.saved) and not (boss and not run.saved[boss]) then return false, true end
   local m = roster()[key]
   if not m or not m.online then return false end
   -- No answer, or a hidden one, is no yes: then we wait for word of each roll.
@@ -1495,6 +1492,8 @@ function Loot:OnEnable()
     eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
     eventFrame:RegisterEvent("READY_CHECK")
     eventFrame:RegisterEvent("UPDATE_INSTANCE_INFO")
+    -- The game's raid frame asks at each zone-in, so this is for a switch-on later.
+    if type(RequestRaidInfo) == "function" then pcall(RequestRaidInfo) end
   end
   Session.Prune(db().lootSessions, RF.ServerTime())
   if not inGroup() then
@@ -1514,7 +1513,7 @@ function Loot:OnDisable()
   if not registered then return end
   if saidRun and inRaid() then RF.Comms.Send("L_RUN", { on = 0 }) end
   registered = false
-  runs, saidRun, saidSaved = {}, false, ""
+  runs, saidRun = {}, nil
   for _, kind in ipairs(KINDS) do
     RF.Comms.UnregisterHandler(kind, Loot)
   end
@@ -1549,7 +1548,8 @@ if RF.IsWoW then
       pump() -- the guild may have loaded since the last look at who is here
       return Loot.TellRunSoon()
     elseif event == "UPDATE_INSTANCE_INFO" then
-      return Loot.TellRun() -- which bosses we already killed is known from now on
+      Loot.locksKnown = true -- which bosses we already killed
+      return Loot.TellRun()
     end
     Loot.OnRosterUpdate()
   end)

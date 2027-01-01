@@ -9,6 +9,7 @@ local W = t.world
 local key = W.key
 
 local ROLLS = "RoomForty_Loot/Rolls.lua"
+local FILES = { ROLLS, "RoomForty_Loot/Check.lua" }
 
 --- A link as `viewer` sees it: the link level and spec are the viewer's own.
 local function link(id, level, spec)
@@ -25,8 +26,11 @@ local ITEMS = { -- id -> quality, equipLoc
   [900032] = { 4, "", 15, 5 }, [900033] = { 3, "", 15, 0 }, -- a mount, rare junk
 }
 
+local BOSSES = { { "First", 3420 }, { "Second", 3421 }, { "Third", 3422 } }
+
+--- `c.killed["id-difficulty"]` is a boss that character killed this week.
 local function game(env, c)
-  c.rolls, c.items, c.confirms, c.hidden = {}, {}, {}, {}
+  c.rolls, c.items, c.confirms, c.hidden, c.killed = {}, {}, {}, {}, {}
   c.instance, c.difficulty, c.confirmNeeded, c.ack = "raid", 15, true, true
   c.frames = {}
   env.CreateFrame = function()
@@ -43,7 +47,21 @@ local function game(env, c)
     end
   end
   env.IsInInstance = function() return c.instance ~= nil, c.instance or "none" end
-  env.GetInstanceInfo = function() return "Somewhere", c.instance or "none", c.difficulty end
+  env.GetInstanceInfo = function() return "Somewhere", c.instance or "none", c.difficulty, "", 30, 0, true, 2900, 20 end
+  env.C_EncounterJournal = { GetInstanceForGameMap = function(map) return map == 2900 and 1300 or nil end }
+  env.EJ_GetEncounterInfoByIndex = function(i, instance)
+    local boss = instance == 1300 and BOSSES[i]
+    if boss then return boss[1], "", 2600 + i, 1, "", 1300, boss[2], 2900 end
+  end
+  env.C_RaidLocks = { IsEncounterComplete = function(map, id, difficulty)
+    return map == 2900 and c.locks == true and c.killed[id .. "-" .. difficulty] == true
+  end }
+  env.RequestRaidInfo = function()
+    env.C_Timer.After(0.5, function()
+      c.locks = true
+      c.fire("UPDATE_INSTANCE_INFO")
+    end)
+  end
   env.C_Item = {
     GetItemInfo = function(item)
       local id = tonumber(string.match(item, "item:(%d+)"))
@@ -149,7 +167,7 @@ end
 --- `trust`: the raid knows that the leader's addon rolls for it, and passes at once.
 --- Without, as with a leader on an older addon: it waits for word of each roll.
 local function raid(trust)
-  local w, old, new, raider, officer = W.raid(game, { ROLLS })
+  local w, old, new, raider, officer = W.raid(game, FILES)
   if trust then
     W.advance(w, 3)
     w.log = {}
@@ -198,7 +216,7 @@ local function reload(w, c, keep)
   for i, other in ipairs(w.clients) do
     if other == c then table.remove(w.clients, i) break end
   end
-  local back = W.client(w, c.name, c.env.RoomFortyDB, true, game, { ROLLS })
+  local back = W.client(w, c.name, c.env.RoomFortyDB, true, game, FILES)
   back.items = keep and c.items or {}
   back.Loot.LeaderRuns = function() return false end
   back.Loot:OnEnable()
@@ -359,23 +377,11 @@ test("6.2 rolls: a ready check asks anew whether the leader's addon rolls (#378 
   assertFalse(raider.Loot.LeaderRuns())
 end)
 
---- A raid whose journal and lockouts can be read: `c.killed["id-difficulty"]` is a boss
---- that character killed this week.
-local BOSSES = { { "First", 3420 }, { "Second", 3421 }, { "Third", 3422 } }
+local NO_WORD = "No word that the loot leader rolled"
+
+--- A raid that can do a ready check.
 local function savedRaid()
-  local w, old, new, raider, officer = W.raid(function(env, c)
-    game(env, c)
-    c.killed = {}
-    env.GetInstanceInfo = function() return "Somewhere", c.instance or "none", c.difficulty, "", 30, 0, true, 2900, 20 end
-    env.C_EncounterJournal = { GetInstanceForGameMap = function(map) return map == 2900 and 1300 or nil end }
-    env.EJ_GetEncounterInfoByIndex = function(i, instance)
-      local boss = instance == 1300 and BOSSES[i]
-      if boss then return boss[1], "", 2600 + i, 1, "", 1300, boss[2], 2900 end
-    end
-    env.C_RaidLocks = { IsEncounterComplete = function(map, id, difficulty)
-      return map == 2900 and c.killed[id .. "-" .. difficulty] == true
-    end }
-  end, { ROLLS, "RoomForty_Loot/Check.lua" })
+  local w, old, new, raider, officer = W.raid(game, FILES)
   for _, c in ipairs(w.clients) do
     c.RF.ReadyCheck = { RunVersionCheck = function() end, GetActiveVersionReqId = function() end }
   end
@@ -408,13 +414,13 @@ test("6.2 rolls: nobody passes on trust where the leader was saved to the boss (
   kill(all, 3421)
   drop({ new, raider, officer }, 2, HELM)
   W.advance(w, 4)
-  assertEqual(said(raider, "may get no roll"), 0)
+  assertEqual(said(raider, NO_WORD), 0)
   W.advance(w, 30)
   for _, c in ipairs({ new, raider, officer }) do assertEqual(#c.rolls, 1, c.name .. " left the window up") end
-  assertEqual(said(raider, "may get no roll"), 1)
+  assertEqual(said(raider, NO_WORD), 1)
   drop({ new, raider, officer }, 3, RING)
   W.advance(w, 30)
-  assertEqual(said(raider, "may get no roll"), 1, "once a boss")
+  assertEqual(said(raider, NO_WORD), 1, "once a boss")
 
   -- Told of the kill only right after its loot: still no pass, and the line.
   kill(all, 3420)
@@ -422,7 +428,7 @@ test("6.2 rolls: nobody passes on trust where the leader was saved to the boss (
   kill(all, 3421)
   W.advance(w, 30)
   assertEqual(#raider.rolls, 1)
-  assertEqual(said(raider, "may get no roll"), 2)
+  assertEqual(said(raider, NO_WORD), 2)
 
   -- Should the game let them roll after all, their word still passes it for everyone.
   kill(all, 3421)
@@ -430,7 +436,7 @@ test("6.2 rolls: nobody passes on trust where the leader was saved to the boss (
   W.advance(w, 10)
   assertEqual(old.rolls[#old.rolls], "4:1")
   assertEqual(raider.rolls[#raider.rolls], "4:0")
-  assertEqual(said(raider, "may get no roll"), 2)
+  assertEqual(said(raider, NO_WORD), 2)
 end)
 
 test("6.2 rolls: a leader trusted when it dropped is trusted, whatever comes in the same frame", function()
@@ -509,7 +515,7 @@ end)
 
 test("6.2 rolls: a leader who reloads with the addon on is trusted again by themselves", function()
   local w, old, _, raider = raid(true)
-  local back = W.client(w, old.name, old.env.RoomFortyDB, true, game, { ROLLS })
+  local back = W.client(w, old.name, old.env.RoomFortyDB, true, game, FILES)
   table.remove(w.clients, 1)
   back.budget = 0 -- the game holds everything back at first, so our word overtakes L_SYNC
   back.Loot:OnEnable()
@@ -1748,41 +1754,125 @@ test("6.2 rolls: flex Mythic (233) is rolled on and filed as Mythic", function()
   assertEqual(sessions(old)[1].d, 16)
 end)
 
---- `c`'s addon as 0.2.13 says `L_RUN`: without `f`.
-local function oldRun(w, c)
+--- `c`'s addon says `L_RUN` with these fields only: 0.2.13 has `on`, 0.2.14 `on` and `f`.
+local function oldRun(w, c, fields)
   local send = c.RF.Comms.Send
   c.RF.Comms.Send = function(kind, data, ...)
-    if kind == "L_RUN" then data = { on = data.on } end
+    if kind == "L_RUN" then
+      local less = {}
+      for _, field in ipairs(fields) do less[field] = data[field] end
+      data = less
+    end
     return send(kind, data, ...)
   end
   c.Loot.TellRun(true)
   W.advance(w, 2)
 end
 
-test("6.2 rolls: in flex Mythic, raiders pass at once only for a leader whose addon rolls there", function()
-  local w, old, new, raider, officer, all = raid(true)
-  for _, c in ipairs(all) do c.difficulty = 233 end
-  assertTrue(raider.Loot.LeaderRuns(), "a leader on this version")
+test("6.2 rolls: raiders wait for each word of a leader on 0.2.14 or older (#407 C2)", function()
+  for version, fields in pairs({ ["0.2.13"] = { "on" }, ["0.2.14"] = { "on", "f" } }) do
+    for _, difficulty in ipairs({ 15, 233 }) do
+      local w, old, new, raider, officer, all = raid(true)
+      local raiders = { new, raider, officer }
+      for _, c in ipairs(all) do c.difficulty = difficulty end
+      assertTrue(raider.Loot.LeaderRuns(), "a leader on this version")
+      oldRun(w, old, fields)
+      assertFalse(raider.Loot.LeaderRuns(), version)
+      kill(all, 3420)
+      drop(all, 1, RING)
+      W.advance(w, 0)
+      assertEqual(#raider.rolls, 0, "not at once")
+      W.advance(w, 15)
+      for _, c in ipairs(raiders) do assertEqual(list(c.rolls), "1:0", version .. ": on their word") end
+
+      -- One they killed this week: they get no window, and can't say so.
+      kill(all, 3421)
+      drop(raiders, 2, HELM)
+      W.advance(w, 30)
+      for _, c in ipairs(raiders) do assertEqual(list(c.rolls), "1:0", version .. ": nobody rolled, so no pass") end
+      assertEqual(said(raider, NO_WORD), 1)
+
+      -- The lead moves to a council member on this version, then to one on the old one.
+      w.leader, w.assist = "Newlead", { Oldlead = true }
+      new.Loot.OnRosterUpdate()
+      W.advance(w, 2)
+      assertTrue(raider.Loot.LeaderRuns())
+      oldRun(w, new, fields)
+      assertFalse(raider.Loot.LeaderRuns())
+    end
+  end
+end)
+
+test("6.2 rolls: while a leader's words come, nobody is told to roll by hand (#407 C2)", function()
+  local w, old, _, raider, _, all = raid(true)
+  oldRun(w, old, { "on", "f" })
+  kill(all, 3420)
   drop(all, 1, RING)
-  W.advance(w, 15)
-  assertEqual(list(raider.rolls), "1:0")
-
-  -- On 0.2.13: it says it rolls, and ignores 233.
-  oldRun(w, old)
-  old.difficulty = 1
-  assertFalse(raider.Loot.LeaderRuns())
-  drop(all, 2, TOKEN)
-  W.advance(w, 15)
-  assertEqual(list(raider.rolls), "1:0", "nobody rolled, so no pass")
-  raider.difficulty = 15
-  assertTrue(raider.Loot.LeaderRuns(), "trusted as before outside flex Mythic")
-  raider.difficulty = 233
-
-  -- The lead moves to a council member on this version, then to one on 0.2.13.
-  w.leader, w.assist = "Newlead", { Oldlead = true }
-  new.Loot.OnRosterUpdate()
   W.advance(w, 2)
-  assertTrue(raider.Loot.LeaderRuns())
-  oldRun(w, new)
+  assertEqual(list(raider.rolls), "1:0")
+  drop({ raider }, 2, HELM) -- this word is slow
+  W.advance(w, 20)
+  assertEqual(#raider.rolls, 1)
+  assertEqual(said(raider, NO_WORD), 0)
+end)
+
+test("6.2 rolls: to 0.2.14 and older, a leader saved to a boss here doesn't roll (#407 C2)", function()
+  local w, old, _, raider = savedRaid()
+  local heard
+  raider.RF.Comms.RegisterHandler("L_RUN", {}, function(_, data) heard = data end)
+  readyCheck(w)
+  assertEqual(heard.on, 1)
+  assertEqual(heard.f, 1)
+  assertEqual(type(heard.x), "table", "saved to nothing, and it says so")
+  assertEqual(#heard.x, 0)
+  old.killed["3421-15"] = true
+  readyCheck(w)
+  assertEqual(heard.on, 0, "they read no more than this, and wait for each word")
+  assertEqual(table.concat(heard.x, " "), "3421")
+  assertTrue(raider.Loot.LeaderRuns(3420), "we know better")
+  assertFalse(raider.Loot.LeaderRuns(3421))
+  old.RF.Profile.SetOverride("loot.run", false)
+  W.advance(w, 2)
+  assertEqual(heard.on, 0)
+  assertEqual(heard.x, nil)
+  assertFalse(raider.Loot.LeaderRuns(3420))
+end)
+
+test("6.2 rolls: nobody passes at once before the game says what the leader killed this week (#407 C2)", function()
+  -- The raid meets outside: the lockouts there say nothing about this raid.
+  local w, old, _, raider, _, all = savedRaid()
+  for _, c in ipairs(all) do c.instance = "none" end
+  readyCheck(w)
   assertFalse(raider.Loot.LeaderRuns())
+  old.killed["3421-15"] = true
+  for _, c in ipairs(all) do c.instance = "raid" end
+  drop({ raider }, 1, RING)
+  W.advance(w, 1)
+  assertEqual(#raider.rolls, 0)
+  -- No ready check: a pull timer is enough.
+  for _, c in ipairs(all) do c.RF.FireCallback("PULL_STARTED", 10, w.clock + 10) end
+  W.advance(w, 2)
+  assertTrue(raider.Loot.LeaderRuns(3420))
+  assertFalse(raider.Loot.LeaderRuns(3421))
+
+  -- Nor just after a login, when the game hasn't read them yet.
+  w, old, _, raider, _, all = savedRaid()
+  old.killed["3421-15"] = true
+  for i, c in ipairs(w.clients) do
+    if c == old then table.remove(w.clients, i) break end
+  end
+  local back = W.client(w, old.name, old.env.RoomFortyDB, true, function(env, c)
+    game(env, c)
+    c.killed["3421-15"] = true
+    env.RequestRaidInfo = function() end
+  end, FILES)
+  back.Loot:OnEnable()
+  W.advance(w, 5)
+  assertFalse(raider.Loot.LeaderRuns(3420))
+  back.locks = true
+  back.fire("UPDATE_INSTANCE_INFO") -- may even come before the rest of the addon is up
+  back.RF.FireCallback("CORE_READY")
+  W.advance(w, 1)
+  assertTrue(raider.Loot.LeaderRuns(3420))
+  assertFalse(raider.Loot.LeaderRuns(3421))
 end)

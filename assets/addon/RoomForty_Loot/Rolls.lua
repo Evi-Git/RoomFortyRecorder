@@ -44,7 +44,7 @@ local first, last = nil, nil -- the gathering window
 local rosterTries = 0 -- left, for drops saved before a /reload
 local flushEra, era = 0, 0
 local saidPug = false -- once per raid is enough
-local saidNoRoll = false -- the same, once per boss: the leader may get no roll on it
+local saidNoRoll = false -- the same, once per boss: no word that the leader rolls on it
 local active = false
 local hooked = false
 local frame = nil
@@ -172,8 +172,8 @@ end
 
 --- Did this raid kill that boss with us? Then it can't drop anything here again.
 function Rolls.DiedHere(encounterId, difficulty)
-  local dead = active and saved().dead
-  return dead ~= nil and dead[encounterId .. "-" .. difficulty] ~= nil
+  local dead = active and saved().dead or {}
+  return dead[encounterId .. "-" .. difficulty] ~= nil
 end
 
 -- ---- The leader: gather what we won, then say so and open ------------------
@@ -451,14 +451,14 @@ local function passWhatWeMay()
 end
 
 --- A window left alone is a pass, and maybe nobody rolls for the guild: say so, unless
---- the leader's word came after all.
+--- the leader's word came after all, for this drop or another of this boss.
 local function tellNoRoll(rollID, r)
   if r.asked then return end
   r.asked = true
   after(WORD_WAIT, function()
     if saidNoRoll or open[rollID] ~= r or r.done or rolled[rollID] then return end
     saidNoRoll = true
-    RF.Print("The loot leader already killed this boss this week and may get no roll. Your addon doesn't pass its loot: roll yourself on what you can use.")
+    RF.Print("No word that the loot leader rolled here. They may get no roll on a boss they already killed this week. Your addon doesn't pass its loot: roll yourself on what you can use.")
   end)
 end
 
@@ -487,6 +487,7 @@ end
 
 local function leaderRolled(roll)
   if not active or roll.by == RF.GetPlayerKey() then return end
+  saidNoRoll = true -- they do get rolls here
   local t = tally(roll.itemString)
   t.word, t.wordAt = t.word + roll.count, RF.ServerTime()
   passWhatWeMay()

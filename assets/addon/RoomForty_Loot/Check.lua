@@ -43,32 +43,37 @@ local function here()
 end
 
 --- `{ { id, name } }`: bosses of this raid this character killed this week on this
---- difficulty, those of tonight not counted. Empty when the game doesn't say.
+--- difficulty, those of tonight not counted. Nil when the game doesn't say: outside the
+--- raid, or before it has read our lockouts.
 function Loot.SavedBosses()
-  local out = {}
   local locks = C_RaidLocks
-  if not Loot.InRaid() or type(locks) ~= "table" or type(locks.IsEncounterComplete) ~= "function"
-    or type(EJ_GetEncounterInfoByIndex) ~= "function" then
-    return out
+  if not Loot.locksKnown or not Loot.InRaid() or type(locks) ~= "table"
+    or type(locks.IsEncounterComplete) ~= "function" or type(EJ_GetEncounterInfoByIndex) ~= "function" then
+    return nil
   end
   local instanceId, map, difficulty = here()
+  local out, known = {}, 0
   for i = 1, instanceId and MAX_BOSSES or 0 do
     -- The 7th return is the id ENCOUNTER_START uses.
     local ok, name, _, _, _, _, _, id = pcall(EJ_GetEncounterInfoByIndex, i, instanceId)
     if not ok or RF.IsSecret(name) or type(name) ~= "string" then break end
     id = number(id)
-    if id and not (Loot.Rolls and Loot.Rolls.DiedHere(id, RF.RaidDifficulty(difficulty))) then
-      local asked, done = pcall(locks.IsEncounterComplete, map, id, difficulty)
-      if asked and not RF.IsSecret(done) and done == true then out[#out + 1] = { id = id, name = name } end
+    local asked, done = false, nil
+    if id then asked, done = pcall(locks.IsEncounterComplete, map, id, difficulty) end
+    if not asked or RF.IsSecret(done) then return nil end
+    known = known + 1
+    if done == true and not (Loot.Rolls and Loot.Rolls.DiedHere(id, RF.RaidDifficulty(difficulty))) then
+      out[#out + 1] = { id = id, name = name }
     end
   end
+  if known == 0 then return nil end
   return out, difficulty
 end
 
 --- What the loot leader should know about them before a pull, or nil.
 function Check.SavedText()
   local bosses, difficulty = Loot.SavedBosses()
-  if #bosses == 0 then return nil end
+  if not bosses or #bosses == 0 then return nil end
   local names = {}
   for i, boss in ipairs(bosses) do names[i] = boss.name end
   local one = #names == 1
@@ -154,6 +159,7 @@ RF.RegisterCallback("READY_CHECK_STARTED", Check, Check.Run)
 -- For a raid that pulls without a ready check.
 RF.RegisterCallback("PULL_STARTED", Check, function()
   if weRoll() then warnSaved() end
+  Loot.TellRun() -- the difficulty may have changed since
 end)
 
 return Check

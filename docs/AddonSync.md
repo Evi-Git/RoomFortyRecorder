@@ -335,7 +335,7 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 | `L_ITEMSTATE` | `s, i, o, q` | council with lead or assist |
 | `L_CLOSE` | `s, q` | council with lead or assist |
 | `L_LEAD` | `c, q` | the current loot leader |
-| `L_RUN` | `on`, `f`, `x?` | council: their addon rolls for the raid, or stopped; `f` = 1: in flex Mythic too; `x`: ids of bosses they may get no roll on |
+| `L_RUN` | `on`, `f`, `x?` | council: `x`, maybe empty: their addon rolls for the raid, except maybe on these bosses (ids); without `x` it doesn't. For 0.2.14 and older: `on` = 1 rolls on everything, `f` = 1 in flex Mythic too |
 | `L_SYNC` | `s?` | anyone in the group (once per login or group join) |
 | `L_STATE` | see below | council |
 
@@ -395,20 +395,25 @@ a drop that everyone passes and nobody rolled for is gone.
   `CANCEL_LOOT_ROLL`, others close while `RollOnLoot` still runs. Not in the history 5 s
   after its window closed or ran out: one chat line, nobody is told. The same when no roll is allowed.
 - **Passing at once** (Evi, 12-30): a leader whose addon rolls for the raid says so with
-  `L_RUN` (`on`), on a change, at a ready check and when someone joins. Raiders then pass
+  `L_RUN` (`x`), on a change, at a ready check and when someone joins. Raiders then pass
   the same drops as soon as they show, unless the leader is offline or not surely near.
-  In flex Mythic (the game's 233) they do so only for an `L_RUN` with `f`: 0.2.13 and older
-  don't roll there. Without `L_RUN` (an older addon) they wait for the word of each roll, as below. A ready
+  Without `L_RUN` they wait for the word of each roll, as below. A ready
   check forgets what was said before: a leader who took the addon off the game's list and
   did a `/reload` never says so. `L_RUN` skips the outbox and goes ahead of a plan in `RF.Comms`.
 - **A leader already saved to a boss** may get no roll on it [VERIFY], and then a drop that
   everyone passes is gone. Their addon reads the lockouts of the raid they are in
   (`C_RaidLocks.IsEncounterComplete` per journal boss, without those this raid killed), says
   so at a ready check or pull timer and on `/tk loot`, and lists them in `L_RUN` (`x`). On those bosses,
-  and when the drop's boss isn't known, raiders wait for the word of each roll. No word
-  after 5 s: one chat line that says to roll themselves. 0.2.14 and older ignore `x` and
-  pass at once. No ready-check line on Mythic (16), where a boss you killed is dead in the one raid
+  and when the drop's boss isn't known, raiders wait for the word of each roll. No word of any
+  after 5 s: one chat line that says to roll themselves. Until the game has read the lockouts
+  (`UPDATE_INSTANCE_INFO`), and outside the raid, the leader's addon sends no `x`.
+  No ready-check line on Mythic (16), where a boss you killed is dead in the one raid
   you can enter. A second night in the same Heroic raid gives one line too many.
+- **Mixed versions** (#407): a window that shows for a moment beats a drop that nobody rolled
+  on. A leader on 0.2.14 or older sends `on` without `x`, so we wait for their word too, and the
+  same chat line comes when there is none. The other way round, our leader sends `on` = 0
+  while `x` has bosses: those addons would pass on every boss. What can't be helped: an old leader
+  who is saved to a boss, in a raid where only old addons get a window.
 - **A raid leader whose name never loads** on someone's client: a council member they hear
   but can't find, while only the leader's place has no name, is the leader. Without that an
   officer with assist thought they led, and rolled too.
