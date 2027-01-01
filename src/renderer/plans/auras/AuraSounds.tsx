@@ -157,9 +157,10 @@ const AuraSounds = ({
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A select has no undo of its own, and is where the focus often is.
+      // A select or a checkbox has no undo of its own, and is where the focus often is.
       const typing =
-        isTyping(e.target) && (e.target as HTMLElement).tagName !== 'SELECT';
+        isTyping(e.target) &&
+        !(e.target as HTMLElement).matches('select, input[type="checkbox"]');
       if (!active || !canEdit || typing || hasModalDialog()) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();

@@ -1066,6 +1066,21 @@ test('each trait narrows it, and the last one stays', async () => {
   ).toBe(true);
 });
 
+test('Ctrl+Z works right after the checkbox, and not while typing', async () => {
+  await openPictures({ rules: { uaaa000001: { ...RULE, ...PICTURE } } });
+  const box = () => card().getByLabelText('Boss debuffs only');
+  const undoIn = (where: HTMLElement) =>
+    fireEvent.keyDown(where, { key: 'z', ctrlKey: true });
+  await change(() => fireEvent.click(box()));
+  sent.length = 0;
+  undoIn(card().getByLabelText('Lasts at most (seconds)'));
+  await settle();
+  expect(sent).toEqual([]);
+  expect(await change(() => undoIn(box()))).toEqual([
+    { op: 'set', path: ['rules', 'uaaa000001', 'look'], value: { maxDur: 8 } },
+  ]);
+});
+
 test('big text has words of its own, or says the name', async () => {
   await openPictures({ rules: { uaaa000001: { ...RULE, ...PICTURE } } });
   await change(() => pick(card(), 'Picture', 'text'));
