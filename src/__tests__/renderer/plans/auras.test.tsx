@@ -998,7 +998,9 @@ test('a picture starts with the length our pulls saw and names who else it shows
     { op: 'set', path: ['rules', 'uaaa000001', 'show'], value: { as: 'icon' } },
   ]);
   expect(mixUpLine()).toBe('Also shows for: Short Mark.');
-  expect(card().getByText('Our pulls saw it last 8 s.')).toBeTruthy();
+  expect(
+    card().getByText(/saw it last 8 s\. If its tooltip has no length, leave/),
+  ).toBeTruthy();
   // The sound stays, and is still there to change.
   expect(card().getByRole('button', { name: /^Sound: Ping/ })).toBeTruthy();
   expect(await change(() => pick(card(), 'Picture', ''))).toEqual([
@@ -1033,10 +1035,15 @@ test('each trait narrows it, and the last one stays', async () => {
   expect(await change(() => type(card(), length, ''))).toEqual([
     { op: 'set', path: at, value: { boss: true } },
   ]);
+  // Said out loud while it is on, whoever turned it on.
+  const mayNotCount = () =>
+    card().queryByText(/may not count as a boss debuff/);
+  expect(mayNotCount()).toBeTruthy();
   await change(() => type(card(), length, '8'));
   await change(() =>
     fireEvent.click(card().getByLabelText('Boss debuffs only')),
   );
+  expect(mayNotCount()).toBeNull();
   await change(() => pick(card(), 'Dispel type', 'Magic'));
   expect(await change(() => type(card(), length, ''))).toEqual([
     { op: 'set', path: at, value: { dispel: 'Magic' } },

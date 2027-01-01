@@ -141,11 +141,13 @@ export const firstLook = (spellId: number, seen: SeenDebuffs | null): Look => {
 /** What our pulls say about the debuff's own length, for under the boxes. */
 export const lengthHint = (rule: AuraRule, seen: SeenDebuffs) => {
   const { longest, mostly, steady } = lengthOf(rule.spellId, seen);
-  if (steady) return `Our pulls saw it last ${mostly} s.`;
+  // The boss may also end one without a length after the same time again and again.
+  if (steady)
+    return `Our pulls saw it last ${mostly} s. If its tooltip has no length, leave the length empty.`;
   return [
     longest
       ? `Our pulls saw it last up to ${longest} s, mostly ${mostly} s.`
       : "Our pulls don't tell how long it lasts.",
-    'Use the length in its tooltip. If it has none, leave the length empty.',
+    'Use the length in its tooltip. If it has no length, leave the length empty.',
   ].join(' ');
 };

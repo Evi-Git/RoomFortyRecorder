@@ -237,7 +237,7 @@ test('a length that changes, or was seen once, is not taken for the real one', (
     ] as const;
   };
   const tooltip =
-    ' Use the length in its tooltip. If it has none, leave the length empty.';
+    ' Use the length in its tooltip. If it has no length, leave the length empty.';
   expect(of({ typical: 23 })).toEqual([
     { boss: true },
     `Our pulls saw it last up to 77.4 s, mostly 23 s.${tooltip}`,
@@ -247,7 +247,7 @@ test('a length that changes, or was seen once, is not taken for the real one', (
   expect(of({ pulls: 1, people: 1 })[0]).toEqual({ boss: true });
   expect(of({ pulls: 1, people: 2 })).toEqual([
     { maxDur: 78 },
-    'Our pulls saw it last 77.4 s.',
+    'Our pulls saw it last 77.4 s. If its tooltip has no length, leave the length empty.',
   ]);
   expect(lengthHint(rule({ boss: true }), new Map())).toBe(
     `Our pulls don't tell how long it lasts.${tooltip}`,
@@ -259,7 +259,7 @@ test("the debuff's own length: a picture too short for it", () => {
   expect(mixUps(rule({ maxDur: 7 }), seen).own).toBe('no');
   expect(mixUps(rule({ dispel: 'Magic' }), seen).own).toBe('yes');
   expect(lengthHint(rule({ maxDur: 8 }), seen)).toBe(
-    'Our pulls saw it last 8 s.',
+    'Our pulls saw it last 8 s. If its tooltip has no length, leave the length empty.',
   );
 });
 

@@ -145,11 +145,7 @@ const PictureFields = ({
         </label>
         <label
           className="flex h-8 items-center gap-2 text-[13px]"
-          title={
-            onlyOne && look.boss
-              ? KEEP_ONE
-              : "Leaves out debuffs from players. One from an add or the ground may not count as the boss's."
-          }
+          title={onlyOne && look.boss ? KEEP_ONE : undefined}
         >
           <input
             type="checkbox"
@@ -164,6 +160,12 @@ const PictureFields = ({
       {seen && (
         <p className="m-0 text-xs text-foreground num">
           {lengthHint(rule, seen)}
+        </p>
+      )}
+      {look.boss && (
+        <p className="m-0 text-xs text-warning">
+          A debuff from an add or the ground may not count as a boss debuff. If
+          this one doesn&apos;t, its picture never shows.
         </p>
       )}
       {seen && ['no', 'partly'].includes(mixUps(rule, seen).own) && (
