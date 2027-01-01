@@ -44,6 +44,8 @@ local saidRun = nil -- the same about ours, as this group last heard it: the ids
 local runMsg = nil -- our last L_RUN, while Comms may still hold it
 local runSoon = false
 local heardLead = nil -- the raid leader's key when their name doesn't load here (`inOurGroup`)
+local heardOn = nil -- the channel of the message in hand
+local GROUP_CHANNELS = { RAID = true, PARTY = true, INSTANCE_CHAT = true }
 
 local function db()
   return RF.Profile.GetDB()
@@ -228,9 +230,10 @@ local function inOurGroup(sender)
   if not key then return nil end
   local members, _, onlyLead = roster()
   if members[key] then return key end
-  -- Someone on the council whom we can't find, and only the raid leader has no name
-  -- here: that is them, and their name may never load.
-  if not (onlyLead and Setup.IsCouncil(key)) then return nil end
+  -- Someone else on the council whom we can't find, and only the raid leader has no name
+  -- here: that is them, and their name may never load. Only for what the group alone can
+  -- send: a guild message may come from anywhere.
+  if not (onlyLead and GROUP_CHANNELS[heardOn] and Setup.IsCouncil(key)) or key == RF.GetPlayerKey() then return nil end
   if heardLead ~= key then
     heardLead = key
     Loot.TellRunSoon() -- it isn't us who leads loot, then
@@ -245,7 +248,9 @@ end
 
 local function leadSender(sender)
   local key = councilSender(sender)
-  return key and RF.Comms.IsAuthorizedOfficerSender(sender) and key or nil
+  if not key then return nil end
+  -- Not in the roster, yet in our group: the raid leader without a name (`inOurGroup`).
+  return (RF.Comms.IsAuthorizedOfficerSender(sender) or not roster()[key]) and key or nil
 end
 
 --- True when we may open, award and ask again: on the council, with assist. Never
@@ -1484,8 +1489,12 @@ function Loot:OnEnable()
   if registered then return end
   registered = true
   for _, kind in ipairs(KINDS) do
-    RF.Comms.RegisterHandler(kind, Loot, function(_, data, sender)
-      if type(data) == "table" and not RF.IsSecret(data) then handle[kind](data, sender) end
+    RF.Comms.RegisterHandler(kind, Loot, function(_, data, sender, channel)
+      if type(data) ~= "table" or RF.IsSecret(data) then return end
+      heardOn = channel
+      local ok, err = pcall(handle[kind], data, sender)
+      heardOn = nil
+      if not ok then error(err, 0) end
     end)
   end
   if eventFrame then

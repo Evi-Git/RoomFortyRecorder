@@ -955,6 +955,69 @@ test("6.2 rolls: an officer doesn't roll too when the raid leader's name never l
   assertEqual(list(raider.rolls), "1:0", "nobody passes what isn't rolled on")
 end)
 
+--- `c`'s game never learns the name of the first in the raid: the leader.
+local function namelessLeader(c)
+  local names = c.env.UnitName
+  c.env.UnitName = function(unit)
+    if unit == "raid1" then return nil end
+    return names(unit)
+  end
+end
+
+test("6.2 rolls: whoever can't load the raid leader's name still gets the session and the awards (#407 C4)", function()
+  local w, old, new, raider, officer, all = raid()
+  for _, c in ipairs({ new, raider }) do namelessLeader(c) end
+  for _, c in ipairs(all) do c.fire("READY_CHECK") end
+  W.advance(w, 5)
+  drop(all, 1, RING)
+  W.advance(w, 15)
+  for _, c in ipairs({ new, raider, officer }) do
+    assertEqual(list(c.rolls), "1:0", c.name)
+    assertEqual(#sessions(c), 1, c.name .. " sees what the leader opened")
+  end
+  local sid = sessions(old)[1].id
+  assertTrue(raider.Loot.Answer(sid, 1, "tmog"))
+  W.advance(w, 3)
+  assertTrue(old.Loot.Award(sid, 1, 1, key("Raider")))
+  W.advance(w, 3)
+  for _, c in ipairs({ new, raider, officer }) do
+    assertEqual(sessions(c)[1].items[1].awards[1].c, key("Raider"), c.name)
+  end
+
+  -- Someone on the council who isn't in the raid can only reach us some other way, like
+  -- the guild's channel. They aren't the leader without a name.
+  local function say(from, channel, kind, data)
+    w.bus = {}
+    from.RF.Comms.Send(kind, data)
+    local sent = w.bus
+    w.bus = {}
+    for _, msg in ipairs(sent) do new.RF.Comms.ReceiveRaw("RF40", msg.wire, channel, msg.sender) end
+  end
+  w.group = { "Oldlead", "Newlead", "Raider" }
+  new.Loot.OnRosterUpdate()
+  local q = math.floor(w.time * 1000) + 5000
+  say(officer, "GUILD", "L_CLOSE", { s = sid, q = q })
+  say(officer, "GUILD", "L_RUN", { on = 1, f = 1, x = {} })
+  assertFalse(sessions(new)[1].closed and true or false)
+  assertEqual(new.Loot.LootLeader(), key("Oldlead"))
+  say(old, "RAID", "L_CLOSE", { s = sid, q = q })
+  assertTrue(sessions(new)[1].closed and true or false)
+end)
+
+test("6.2 rolls: our own name missing for a moment doesn't make us the leader without one (#407 C4)", function()
+  local w, _, new = raid()
+  namelessLeader(new)
+  local names = new.env.UnitName
+  new.env.UnitName = function(unit)
+    local name = names(unit)
+    if name == "Newlead" and unit ~= "player" then return "Somebody" end -- as on a loading screen
+    return name
+  end
+  W.sendRaw(w, new, "L_RUN", { on = 1, f = 1, x = {} }, new) -- we hear ourselves, too
+  assertTrue(new.Loot.LootLeader() ~= key("Newlead"))
+  assertFalse(new.Loot.AmLead())
+end)
+
 test("6.2 rolls: while we look at the group, a new drop under the same id and a change of lead are safe (#375 C5)", function()
   local w, old, new, raider = raid()
   local late = lateGuild(old)

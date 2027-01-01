@@ -416,7 +416,9 @@ a drop that everyone passes and nobody rolled for is gone.
   who is saved to a boss, in a raid where only old addons get a window.
 - **A raid leader whose name never loads** on someone's client: a council member they hear
   but can't find, while only the leader's place has no name, is the leader. Without that an
-  officer with assist thought they led, and rolled too.
+  officer with assist thought they led, and rolled too. Their sessions and awards count as the
+  leader's. Only for messages on the group's own channels (`RAID`, `PARTY`, `INSTANCE_CHAT`),
+  and never for ourselves.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
   opens one session per boss, and sends `L_ROLL` for drops not told yet. The boss is the
   last kill of the past 10 minutes, else 0. A later roll opens another session.
