@@ -1333,6 +1333,39 @@ test("next boss: a leader who picked none follows an assistant, and the raid is 
   end)
 end)
 
+test("next boss: neither a pull after an older pick nor a pick that failed holds off an assistant", function()
+  local function fight(g, enc, kill)
+    for _, ev in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END" }) do g.fire(ev, enc, "Boss", 16, 20, kill and 1 or 0) end
+  end
+  -- Each: what the leader did before the assistant's plan for 3431 arrives.
+  for name, before in pairs({
+    ["picked and killed one, wiped on the next"] = function(g)
+      g.RF.FireCallback("SELECT_BOSS", "3429")
+      fight(g, 3429, true)
+      fight(g, 3430)
+    end,
+    ["wiped, then typed a boss without a plan"] = function(g)
+      fight(g, 3430)
+      g.RF.FireCallback("SELECT_BOSS", "3499")
+    end,
+    ["killed it, then typed a boss without a plan"] = function(g)
+      fight(g, 3430, true)
+      g.RF.FireCallback("SELECT_BOSS", "3499")
+    end,
+    ["only asked for the list"] = function(g)
+      fight(g, 3430)
+      g.RF.FireCallback("SELECT_BOSS", "")
+    end,
+  }) do
+    fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
+      threeOfUs("Tester")
+      before(g)
+      assertEqual(g.rt.encounterId, 3430, name)
+      assertEqual(newerPlans(g)(3431), 3431, name)
+    end)
+  end
+end)
+
 test("next boss: a new leader's plan is not held off by the last leader's word", function()
   fightGame({ plans = { bossPlan(3429), bossPlan(3430) } }, function(g)
     threeOfUs("Officer")

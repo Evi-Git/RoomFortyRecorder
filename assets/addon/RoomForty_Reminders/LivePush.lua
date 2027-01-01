@@ -165,19 +165,17 @@ local function pickedBoss()
   end
 end
 
---- We pick the boss ourselves. Which one is read later: the Engine may load it after this.
-local function pickOurselves()
-  ownPick = "loaded"
+--- We picked the loaded boss ourselves, maybe the one just killed for another run.
+function LivePush.OnPicked()
+  killed = nil
+  local enc, diff = pickedBoss()
+  ownPick = enc and Reminders.PlanMerge.BossKey(enc, diff)
 end
 
 --- Do we lead, with the boss loaded that we picked ourselves?
 local function holdsPick()
   local enc, diff = pickedBoss()
-  local key = enc and Reminders.PlanMerge.BossKey(enc, diff)
-  if ownPick == "loaded" then
-    ownPick = key
-  end
-  return isLeader() and key ~= nil and key == ownPick
+  return isLeader() and enc ~= nil and Reminders.PlanMerge.BossKey(enc, diff) == ownPick
 end
 
 --- Tell the raid which boss the leader picked, if it is one of this difficulty (nil: any).
@@ -365,7 +363,7 @@ function LivePush.ApplyPastedNote(text, pushToRaid)
     RF.FireCallback("PLAN_UPDATED", blk.encounterId, blk.difficultyId)
   end
   if pushedCount > 0 then
-    pickOurselves()
+    LivePush.OnPicked()
     tellBoss() -- the note's boss is the loaded one now
   end
   local suffix
@@ -560,7 +558,6 @@ function LivePush.HandleBoss(data, sender)
   if isFromLeader(sender) then
     leaderSaid = RF.Now()
   end
-  holdsPick()
   local rt = Reminders.Engine.GetRuntime()
   if rt.encounterId ~= enc or rt.difficultyId ~= diff then
     RF.FireCallback("PLAN_UPDATED", enc, diff)
@@ -778,13 +775,6 @@ if RF.IsWoW then
 
   RF.RegisterCallback("ENCOUNTER_ENDED", LivePush, function(_, info)
     killed = info.success and Reminders.PlanMerge.BossKey(info.encounterId, info.difficultyId) or nil
-  end)
-
-  RF.RegisterCallback("SELECT_BOSS", LivePush, function(_, arg)
-    if RF.Trim(tostring(arg or "")) ~= "" then
-      killed = nil -- picked again, for another run
-      pickOurselves()
-    end
   end)
 
   RF.RegisterCallback("READY_CHECK_STARTED", LivePush, function()
