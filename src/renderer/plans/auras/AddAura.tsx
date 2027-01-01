@@ -74,7 +74,8 @@ const Seen = ({
     return (
       <EmptyState>
         No debuffs seen yet. They come from the full logs of our kills and wipes
-        of 30 seconds or more.
+        of 30 seconds or more. After a server update it can take a while until
+        they are all read.
       </EmptyState>
     );
   return (
