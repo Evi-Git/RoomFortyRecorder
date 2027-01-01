@@ -144,9 +144,12 @@ that compares them with this pull. Shape, with an example:
 ([PullDesk.md](PullDesk.md), "The boss's health line").
 
 - **`hp`**: one value every 3 s from the pull on, in tenths of a percent, at most
-  400. A line with all its values (`seconds / 3`, rounded down, plus one) goes to
-  the end of the pull, so a kill's ends at about 0. A shorter one stops where it
-  can't be compared any more: the boss got health back, or the log has a hole.
+  400 (20 minutes). A whole line has `seconds / 3`, rounded down, plus one, and a
+  kill's ends at about 0. A shorter one stops where it can't be compared any more:
+  the boss got health back, or the log has a hole.
+- **`seconds`** is always there, the pull's length. By it the addon tells a whole line
+  from a cut one: a kill's `hp` must reach to within 6 s of `seconds`. If it ends
+  earlier, the bar stops at that second; if not, it goes on against 0% after the kill.
 - **`kill`** is the newest kill. **`best`** is the wipe with the least health left,
   then the longest one; `left` says how much. Where the boss gets health back,
   `left` and the choice go by the percent the app recorded, as on the Dashboard.
@@ -551,6 +554,8 @@ Nothing is sent for it beyond `L_GIVEN`.
   charges of spell 20484; secret values only ever reach widgets. A module adds its
   display to Move on screen with `RF.Preview.RegisterGroup` (see its comment for the
   fields), not with a case in `Preview.lua`.
+- **Pace** (`qol.pace`, off by default) draws the boss's health against
+  `RoomForty_Data.pace`; the game does the sum, the addon never learns the number.
 
 ## The `/tk` window
 

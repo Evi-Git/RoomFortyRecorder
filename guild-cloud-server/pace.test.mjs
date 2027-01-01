@@ -82,6 +82,26 @@ test('a full line has one value every 3 s of the length the bundle gives, rounde
   assert.equal(numbers(paceOf(fight(steady(1000, 500, 1500), { seconds: 1500 }))).length, PACE_MAX_POINTS, 'no more than 20 minutes');
 });
 
+// The addon (Pace.lua) takes a line that ends more than 6 s before the pull did
+// for one that was cut, and draws no bar from there on.
+const ADDON_SLACK = 6;
+/** Seconds from the line's last value to the end of the pull, as the bundle gives it. */
+const shortBy = (pace, seconds) => Math.round(seconds) - (numbers(pace).length - 1) * PACE_STEP;
+
+test("a kill's line reaches its end, whatever its length; a cut one stops well before", () => {
+  for (let tenths = 110; tenths < 210; tenths += 1) {
+    const seconds = tenths / 10;
+    const late = shortBy(paceOf(fight(steady(1000, 0, seconds), { seconds, kill: true })), seconds);
+    assert.ok(late >= 0 && late < PACE_STEP, `${seconds} s: ${late}`);
+  }
+  // The boss died a while before the encounter ended: still the whole line.
+  assert.ok(shortBy(paceOf(fight(steady(1000, 0, 60), { seconds: 90, kill: true })), 90) < PACE_STEP);
+  const reborn = paceOf(fight([...steady(1000, 10, 60), ...steady(1000, 0, 120, {}, 70)], { seconds: 120, kill: true }));
+  assert.ok(shortBy(reborn, 120) > ADDON_SLACK);
+  assert.ok(shortBy(paceOf(fight(steady(1000, 500, 60), { seconds: 90, kill: true })), 90) > ADDON_SLACK, 'a hole at the end');
+  for (const { kill } of Object.values(contract.pace)) if (kill) assert.ok(kill.seconds - (line(kill.hp).length - 1) * contract.step <= ADDON_SLACK);
+});
+
 test('two bosses: no line, also when the second one comes later', () => {
   const both = (max, start, copy = 1) => [...steady(1000, 400, 60), ...steady(1000, 400, 60, { npc: 240009, max, copy }, start)];
   assert.deepEqual(paceOf(fight(both(1e9, 1), { seconds: 60 })), { step: 3, bosses: 2 });
