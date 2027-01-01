@@ -233,12 +233,14 @@ send `lootSimQueue` `{ cid }` to `lootEdit` holders.
 - **A failure** saves nothing and is listed in `failed` in one sentence.
 - **Weekly run** (`loot/settings` `sims.weekly`, off by default): Tuesday 17:00
   UTC, or as soon after as the server runs; the first is the Tuesday after it is
-  switched on. Mains without a sim or with changed gear.
+  switched on. Mains without a sim, with changed gear, or with something new to
+  try (drops, item levels, tier pieces).
 - **Item levels** (Mythic), from `loot/settings` `simLevels.<journalInstanceId>`
   `{ ilvl?, bosses?: { <journalEncounterId>: ilvl } }` and pasted sims: the level
   typed for the boss, else the one in the newest pasted Raidbots sims of that
-  raid, else the raid's own `ilvl`. Tier pieces:
-  from the catalyst rows of pasted Raidbots sims.
+  raid, else the raid's own `ilvl`.
+- **Tier pieces:** from Blizzard's item sets (`tier-sets.mjs`), else from the
+  catalyst rows of pasted Raidbots sims of this season's raid.
 
 - `simc-items.mjs` `itemRows({ character, table, content })`: which drops the
   spec can use and what to wear to try each. `content` is `{ difficulty, ilvl,
