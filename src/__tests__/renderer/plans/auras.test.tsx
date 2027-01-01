@@ -1018,7 +1018,7 @@ test('each trait narrows it, and the last one stays', async () => {
   expect(await change(() => type(card(), length, '2,5'))).toEqual([
     { op: 'set', path: at, value: { maxDur: 2.5 } },
   ]);
-  expect(mixUpLine()).toBe('Only this one, as far as our pulls show.');
+  expect(mixUpLine()).toBe('No debuff our pulls saw fits these.');
   expect(card().getByRole('status').textContent).toBe(
     'That is longer than 2.5 s, so the picture may never show for Synthetic Brand.',
   );

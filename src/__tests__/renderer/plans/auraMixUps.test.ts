@@ -53,7 +53,7 @@ test('"at most" takes the number itself, and nothing longer', () => {
   expect(mixUps(rule({ maxDur: 8 }), seen)).toEqual({
     also: ['Short', 'Same'],
     unsure: [],
-    missesOwn: false,
+    own: 'yes',
     compared: true,
   });
   expect(mixUpText(rule({ maxDur: 8 }), seen)).toBe(
@@ -110,12 +110,41 @@ test('our logs hold no dispel type and no boss debuffs, so nothing is certain th
   expect(mixUpText(rule({ boss: true }), seen)).toBe(
     "May also show for: Short, Endless. Our logs don't say which of them are boss debuffs.",
   );
-  expect(
-    mixUpText(
-      rule({ maxDur: 2, dispel: 'Magic' }),
-      mythic(debuff(1, 'Short', 3)),
-    ),
-  ).toBe('Only this one, as far as our pulls show.');
+});
+
+test('"only this one" is said when it is known, not when this one may not fit', () => {
+  const long = mythic(debuff(1, 'Longer', 30));
+  const text = (look: Look, seen = long, extra = {}) =>
+    mixUpText(rule(look, extra), seen);
+  expect(text({ maxDur: 8 })).toBe('Only this one, as far as our pulls show.');
+  // Too short for the debuff itself, whatever else is set.
+  const none = 'No debuff our pulls saw fits these.';
+  expect(text({ maxDur: 2 })).toBe(none);
+  expect(text({ maxDur: 2, dispel: 'Magic' })).toBe(none);
+  // Our logs don't say what it is.
+  const nothing = 'Nothing else, as far as our pulls show.';
+  const unsure = (kind: string) =>
+    `${nothing} Our logs don't say if this one is a ${kind} debuff.`;
+  expect(text({ maxDur: 8, dispel: 'Magic' })).toBe(unsure('Magic'));
+  expect(text({ maxDur: 8, boss: true })).toBe(unsure('boss'));
+  expect(text({ maxDur: 8, dispel: 'Curse', boss: true })).toBe(
+    unsure('Curse boss'),
+  );
+  // Nobody saw how long it lasts, or saw it at all.
+  const endless = new Map([[16, [debuff(900101, 'Synthetic Brand', 0)]]]);
+  expect(text({ maxDur: 8 }, endless)).toBe(nothing);
+  expect(text({ maxDur: 8 }, long, { spellId: 900999 })).toBe(
+    'Also shows for: Synthetic Brand (900101).',
+  );
+  expect(text({ maxDur: 2 }, long, { spellId: 900999 })).toBe(nothing);
+  // Short enough on Heroic only.
+  const differs = new Map([
+    [15, [debuff(900101, 'Synthetic Brand', 5)]],
+    [16, [debuff(900101, 'Synthetic Brand', 12)]],
+  ]);
+  expect(mixUps(rule({ maxDur: 8 }), differs).own).toBe('partly');
+  expect(text({ maxDur: 8 }, differs)).toBe(nothing);
+  expect(text({ maxDur: 8 }, differs, { diffs: [15] })).toMatch(/^Only this/);
 });
 
 test('on the co-tank: not the ones no tank ever got', () => {
@@ -176,8 +205,8 @@ test('a picture starts with the length our pulls saw, longest difficulty first',
       mixUps(
         rule(of(s)),
         new Map([[16, [debuff(900101, 'Synthetic Brand', s)]]]),
-      ).missesOwn,
-    ).toBe(false);
+      ).own,
+    ).toBe('yes');
 });
 
 test('a length that changes, or was seen once, is not taken for the real one', () => {
@@ -210,8 +239,8 @@ test('a length that changes, or was seen once, is not taken for the real one', (
 
 test("the debuff's own length: a picture too short for it", () => {
   const seen = mythic();
-  expect(mixUps(rule({ maxDur: 7 }), seen).missesOwn).toBe(true);
-  expect(mixUps(rule({ dispel: 'Magic' }), seen).missesOwn).toBe(false);
+  expect(mixUps(rule({ maxDur: 7 }), seen).own).toBe('no');
+  expect(mixUps(rule({ dispel: 'Magic' }), seen).own).toBe('yes');
   expect(lengthHint(rule({ maxDur: 8 }), seen)).toBe(
     'Our pulls saw it last 8 s.',
   );
