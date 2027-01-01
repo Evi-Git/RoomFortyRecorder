@@ -95,7 +95,7 @@ function Auras.OnEvent(event)
     Auras.Display.Retry()
     pictures("Retry")
     healers("Retry")
-  elseif event == WORLD_EVENT or event == DIFFICULTY_EVENT then
+  elseif event == WORLD_EVENT then
     Auras.Refresh()
   elseif event == FIGHT_EVENT then
     healers("OnFightStart")

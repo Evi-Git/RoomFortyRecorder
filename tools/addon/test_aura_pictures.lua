@@ -100,17 +100,23 @@ end
 
 test("aura pictures: with the module off, the switch off or no such rules, nothing is made or heard", function()
   game({ always = { rule("ua", "me", "icon"), rule("ub", "raid", "glow") } }, function(G)
+    local function hearsNothing(when)
+      for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_DIFFICULTY_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
+        "PLAYER_REGEN_DISABLED" }) do
+        assertFalse(G.registered(event), when .. ": " .. event)
+      end
+    end
+    G.RF.Auras.Refresh()
+    G.pull(3009)
+    G.over()
     assertEqual(#G.containers, 0, "the module is off by default")
-    G.fire("PLAYER_ENTERING_WORLD")
-    assertEqual(#G.containers, 0)
+    hearsNothing("module off")
     G.set("auras.pictures", false)
+    local frames = #G.made
     G.on()
     assertEqual(#G.containers, 0)
-    assertEqual(#G.made, 1, "the module's own event frame")
-    for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_DIFFICULTY_CHANGED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
-      "PLAYER_REGEN_DISABLED" }) do
-      assertFalse(G.registered(event), event)
-    end
+    assertEqual(#G.made, frames + 1, "the module's own event frame")
+    hearsNothing("switch off")
     G.set("auras.pictures", true)
     assertTrue(#G.containers > 0)
     G.set("auras.pictures", false)
@@ -310,6 +316,26 @@ test("aura pictures: hidden by me, at once in a fight, and it stays when the off
   end)
 end)
 
+test("aura pictures: in a fight the others keep their buttons, and after it they move up", function()
+  game({ always = { rule("ua", "raid", "glow", { maxDur = 4 }), rule("ub", "raid", "glow", { maxDur = 5 }), rule("uc", "me", "text"),
+    rule("ud", "me", "text", { boss = true }) } }, function(G)
+    G.addFrames(3)
+    G.on()
+    G.pull(3009)
+    local me, anyone = on(G, "player"), on(G, "raid3", true)
+    local before = calls(G)
+    G.RF.Auras.Rules.SetHidden("ua", true)
+    G.RF.Auras.Rules.SetHidden("uc", true)
+    assertEqual(showing(me) .. " " .. showing(anyone), "text2 pic2")
+    assertEqual(anyone.slots.pic2.candidates.maxDuration, 5)
+    assertEqual(spot(me.slots.text2), "RoomFortyAuras_pic_text 0 0", "its plain frame may move")
+    assertEqual(calls(G).SetAuraSlotCandidateFilters, before.SetAuraSlotCandidateFilters)
+    G.over()
+    assertEqual(showing(me) .. " " .. showing(anyone), "text2 pic1")
+    assertEqual(anyone.slots.pic1.candidates.maxDuration, 5)
+  end)
+end)
+
 test("aura pictures: the same look for two rules or two bosses is one button", function()
   game({ ["3009"] = { rule("ua", "me", "icon"), rule("ub", "me", "icon") }, ["3010"] = { rule("uc", "me", "icon") } }, function(G)
     G.on()
@@ -500,9 +526,16 @@ end)
 
 test("aura pictures: one that fails is said once, and the others still work", function()
   game({ always = { rule("ua", "me", "icon"), rule("ub", "me", "bar") }, ["3009"] = { rule("uc", "me", "text") } }, function(G)
-    G.failSlot = function(_, key) return key == "bar2" end
+    local tries = 0
+    G.failSlot = function(_, key)
+      if key == "bar2" then tries = tries + 1 end
+      return key == "bar2"
+    end
     G.on()
+    assertTrue(on(G, "player").slots.text3 ~= nil, "made in the same go")
     G.pull(3009)
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(tries, 1)
     assertEqual(showing(on(G, "player")), "icon1 text3")
     assertEqual(#G.chat, 1)
     assertTrue(string.find(G.chat[1], "Guild pictures failed", 1, true) ~= nil, G.chat[1])
