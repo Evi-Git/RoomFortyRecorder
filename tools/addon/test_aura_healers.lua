@@ -1,0 +1,686 @@
+-- [RoomForty_Auras] For healers: the raid frame glow and the list of the raid's debuffs,
+-- against the stand-in of aura_world.lua. Everything is looked at from the game's side:
+-- its containers, their buttons, and the frames those hang on.
+local t = ...
+local assertEqual, assertTrue, assertFalse, test = t.assertEqual, t.assertTrue, t.assertFalse, t.test
+local world = assert(loadfile("tools/addon/aura_world.lua"))(t)
+
+-- `n` people, me first: a healer, then a tank, another healer and damage dealers, five
+-- to a raid group.
+local function raid(n)
+  local list = { { "Me", "HEALER", class = "PRIEST", group = 1 } }
+  for i = 2, n do
+    list[i] = { string.format("P%02d", i), i == 2 and "TANK" or i == 3 and "HEALER" or "DAMAGER",
+      class = "MAGE", group = math.floor((i - 1) / 5) + 1 }
+  end
+  return list
+end
+
+-- A healer in a raid of `n` with the three displays off, so every container is a seat.
+local function healer(n, fn)
+  world.game(function(G, env)
+    G.roster, G.spec = raid(n), "HEALER"
+    G.addFrames(n)
+    for _, key in ipairs({ "mine", "cotank", "defensives" }) do G.set("auras." .. key, false) end
+    function G.both()
+      G.set("auras.glow", true)
+      G.set("auras.overview", true)
+      G.on()
+    end
+    function G.fight() -- as the game does: the buttons lock after the event
+      G.fire("PLAYER_REGEN_DISABLED")
+      G.secret = true
+    end
+    function G.peace()
+      G.secret = false
+      G.fire("PLAYER_REGEN_ENABLED")
+    end
+    fn(G, env)
+  end)
+end
+
+-- The switched on container that watches `unit`.
+local function seat(G, unit)
+  local found
+  for _, c in ipairs(G.containers) do
+    if c.enabled and c.unit == unit then
+      assertEqual(found, nil, "two containers for " .. unit)
+      found = c
+    end
+  end
+  return found
+end
+
+local function glowsOn(c) -- the raid frame its glow hangs on
+  return c.slots.glow.enabled and c.slots.glow.button.all._allPointsTarget or nil
+end
+local function bar(c) return c.slots.row.button end
+local function row(c) return bar(c).points[1][2] end
+local function nameOn(c) return bar(c).texts[1].text end
+local function place(c)
+  local p = row(c)._points[1]
+  return p.x .. " " .. p.y
+end
+
+local function rowFrames(G)
+  local n = 0
+  for _, f in ipairs(G.made) do
+    if f._name == "RoomFortyAuras_overview" then n = n + 1 end
+  end
+  return n
+end
+
+test("aura healers: off by default, and then nothing is made and nothing heard", function()
+  healer(20, function(G)
+    G.on()
+    assertEqual(#G.containers, 0)
+    for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }) do
+      assertFalse(G.registered(event), event)
+    end
+    assertEqual(#G.made, 1, "only the module's own event frame")
+
+    -- On with the module off: the same.
+    G.RF.SetModuleEnabled("Auras", false)
+    G.set("auras.glow", true)
+    G.set("auras.overview", true)
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(#G.containers, 0)
+    assertEqual(#G.made, 1)
+  end)
+end)
+
+test("aura healers: each of the two has its own switch and makes only its own", function()
+  healer(5, function(G)
+    G.set("auras.glow", true)
+    G.on()
+    assertEqual(#G.containers, 5)
+    for _, c in ipairs(G.containers) do assertTrue(c.slots.glow and not c.slots.row) end
+    assertEqual(rowFrames(G), 0)
+    G.set("auras.glow", false)
+    for _, c in ipairs(G.containers) do assertFalse(c.enabled) end
+    G.set("auras.overview", true)
+    assertEqual(#G.containers, 5, "the same containers")
+    for _, c in ipairs(G.containers) do
+      assertTrue(c.enabled and c.slots.row.enabled)
+      assertFalse(c.slots.glow.enabled)
+    end
+    G.RF.SetModuleEnabled("Auras", false)
+    for _, c in ipairs(G.containers) do
+      assertFalse(c.enabled)
+      assertFalse(row(c):IsShown())
+    end
+    assertFalse(G.registered("GROUP_ROSTER_UPDATE") or G.registered("PLAYER_REGEN_DISABLED"))
+  end)
+end)
+
+test("aura healers: what Blizzard is asked to show, and how the buttons are made", function()
+  healer(3, function(G)
+    G.both()
+    local c = seat(G, "raid2")
+    assertEqual(c.slots.glow.filter, "HARMFUL|RAID", "what I can dispel, not what the raid can")
+    assertEqual(c.slots.glow.candidates, nil)
+    assertEqual(c.slots.row.filter, "HARMFUL")
+    assertEqual(c.slots.row.candidates.isBossOrRoleAura, true)
+    assertFalse(c.editMode)
+    local glow = c.slots.glow.button
+    assertEqual(glow.mouse, false, "clicks reach the raid frame")
+    assertEqual(bar(c).mouse, false)
+    assertEqual(glow.strata, "HIGH")
+    assertEqual(#glow.dispel, 4)
+    for _, line in ipairs(glow.dispel) do
+      assertEqual(line[2].style, 3) -- PreserveAsset: our edge in Blizzard's color
+      assertTrue(line[2].showWithoutDispelType)
+    end
+    assertTrue(glow.pulse ~= nil)
+    assertEqual(glow.dispel[1][1].h, 3)
+    assertEqual(glow.dispel[3][1].w, 3)
+    assertEqual(glowsOn(c), G.frames[2])
+    local b = bar(c)
+    assertTrue(b.wired.Icon and b.wired.DurationBar and b.wired.DurationText and b.wired.ApplicationCount)
+    assertEqual(b.wired.SpellName, nil, "the raider's name stands there")
+    assertEqual(nameOn(c), "P02")
+    assertEqual(row(c).name._text, "P02")
+    assertTrue(b.level > row(c):GetFrameLevel(), "over the plain row")
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: only while I'm a healer, or for everyone", function()
+  healer(3, function(G)
+    G.spec = "DAMAGER"
+    G.both()
+    assertEqual(#G.containers, 0)
+    G.spec = "HEALER"
+    G.fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+    assertEqual(#G.containers, 3)
+    assertTrue(seat(G, "raid1") ~= nil)
+    G.spec = "TANK"
+    G.fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+    for _, c in ipairs(G.containers) do assertFalse(c.enabled) end
+    G.set("auras.healWho", "everyone")
+    for _, c in ipairs(G.containers) do assertTrue(c.enabled) end
+    -- Another spec dispels other things: everything is read again.
+    local updates = G.containers[1].updates
+    G.fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+    assertEqual(G.containers[1].updates, updates + 1)
+  end)
+end)
+
+test("aura healers: 40 people fit the budget, and the last raid groups get none", function()
+  healer(40, function(G)
+    for _, key in ipairs({ "mine", "cotank", "defensives" }) do G.set("auras." .. key, true) end
+    G.roster[1][2] = "TANK" -- so my co-tank's display is there too
+    G.set("auras.healWho", "everyone")
+    G.both()
+    local function count()
+      local containers, buttons = #G.containers, 0
+      for _, c in ipairs(G.containers) do
+        for _, g in pairs(c.groups) do buttons = buttons + #g.buttons end
+        for _ in pairs(c.slots) do buttons = buttons + 1 end
+      end
+      return containers, buttons
+    end
+    local containers, buttons = count()
+    assertEqual(containers, 30)
+    assertEqual(buttons, 94)
+    local seated = 0
+    for i = 1, 40 do
+      local c = nil
+      for _, one in ipairs(G.containers) do
+        if one.slots.row and one.enabled and one.unit == "raid" .. i then c = one end
+      end
+      seated = seated + (c and 1 or 0)
+      assertEqual(c ~= nil, i <= 27, "raid" .. i)
+    end
+    assertEqual(seated, 27)
+
+    -- Half the raid is new, three times, once in a fight: nothing more is made.
+    for round = 1, 3 do
+      for i = 2, 21 do G.roster[i][1] = "R" .. round .. "x" .. i end
+      if round == 2 then G.fight() end
+      G.fire("GROUP_ROSTER_UPDATE")
+      if round == 2 then G.peace() end
+      containers, buttons = count()
+      assertEqual(containers, 30, "round " .. round)
+      assertEqual(buttons, 94, "round " .. round)
+    end
+    assertEqual(#G.chat, 0, "never said in a fight, nor after it")
+  end)
+end)
+
+test("aura healers: who gets a row, and where it stands", function()
+  healer(1, function(G)
+    local Healers = G.RF.Auras.Healers
+    local function person(name, role, group) return { name = name, role = role, group = group } end
+    local people = { person("Zed", "DAMAGER", 8), person("Bea", "HEALER", 2), person("Abe", "DAMAGER", 1),
+      person("Tia", "TANK", 2), person("Cal", "NONE", 1), person("Ann", "HEALER", 1) }
+    local function names(max)
+      local out = {}
+      for i, p in ipairs(Healers.Choose(people, max)) do out[i] = p.name end
+      return table.concat(out, " ")
+    end
+    assertEqual(names(27), "Tia Ann Bea Abe Zed Cal")
+    assertEqual(names(5), "Tia Ann Bea Abe Cal", "raid group 8 goes first")
+    assertEqual(names(3), "Ann Abe Cal")
+    local look = { width = 100, height = 20, spacing = 2, columns = 3 }
+    assertEqual(Healers.RowsPerColumn(20, look), 7)
+    assertEqual(Healers.RowsPerColumn(0, look), 1)
+    local function at(i) return table.concat({ Healers.RowAt(i, 7, look) }, " ") end
+    assertEqual(at(1), "0 0")
+    assertEqual(at(7), "0 -132")
+    assertEqual(at(8), "102 0")
+  end)
+end)
+
+test("aura healers: in a fight numbers move, people keep their place and name", function()
+  healer(6, function(G)
+    G.both()
+    local before = {}
+    for i = 1, 6 do before[i] = seat(G, "raid" .. i) end
+    assertEqual(nameOn(before[2]), "P02")
+    local places = {}
+    for i = 1, 6 do places[i] = place(before[i]) end
+    assertEqual(places[2], "0 0", "the tank stands first")
+    G.fight()
+
+    -- P03 leaves: everyone behind moves up one number. Blizzard's frames follow.
+    table.remove(G.roster, 3)
+    G.frameState[6].hidden = true
+    local updates = before[4].updates
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertFalse(before[3].enabled)
+    assertFalse(row(before[3]):IsShown(), "a gap")
+    for i = 4, 6 do
+      assertEqual(before[i].unit, "raid" .. (i - 1))
+      assertTrue(before[i].updates > updates, "read again: the unit is someone else now")
+      assertEqual(glowsOn(before[i]), G.frames[i - 1])
+      assertEqual(nameOn(before[i]), string.format("P%02d", i))
+      assertEqual(place(before[i]), places[i], "nobody changes place")
+    end
+    assertEqual(before[2].unit, "raid2")
+
+    -- A newcomer takes the free number: a new seat at the end, with the right name.
+    G.roster[6] = { "Newman", "TANK", class = "WARRIOR", group = 2 }
+    G.frameState[6].hidden = nil
+    G.fire("GROUP_ROSTER_UPDATE")
+    local new = seat(G, "raid6")
+    assertEqual(#G.containers, 7)
+    assertEqual(nameOn(new), "Newman")
+    assertTrue(new.slots.row.enabled)
+    for i = 2, 6 do
+      if i ~= 3 then assertTrue(place(before[i]) == places[i] and place(new) ~= places[i]) end
+    end
+
+    -- After it everyone is sorted again: the new tank comes before P02.
+    G.peace()
+    assertEqual(place(new), "0 0")
+    assertEqual(place(before[2]), "0 -22")
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: the same number can be another player", function()
+  healer(3, function(G)
+    G.both()
+    local c = seat(G, "raid3")
+    G.fight()
+    G.roster[3] = { "Stranger", "HEALER", class = "DRUID", group = 1 }
+    G.fire("GROUP_ROSTER_UPDATE")
+    local now = seat(G, "raid3")
+    assertTrue(now ~= c, "a new seat, since P03's name can't come off the locked button")
+    assertFalse(c.enabled)
+    assertEqual(nameOn(now), "Stranger")
+    G.peace()
+    -- Out of a fight the free seat is used again, and wears the new name.
+    G.addFrames(4)
+    G.roster[4] = { "Other", "TANK", class = "MONK", group = 1 }
+    local updates = c.updates
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(#G.containers, 4)
+    assertEqual(seat(G, "raid4"), c)
+    assertTrue(c.updates > updates)
+    assertEqual(nameOn(c), "Other")
+    -- And the same number with another player in the same seat is read again.
+    G.roster[4] = { "Third", "TANK", class = "MONK", group = 1 }
+    updates = c.updates
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(seat(G, "raid4"), c)
+    assertTrue(c.updates > updates)
+    assertEqual(nameOn(c), "Third")
+  end)
+end)
+
+test("aura healers: with no seat to spare in a fight, the glow comes at once and the row after it", function()
+  healer(27, function(G)
+    G.both()
+    local c = seat(G, "raid27")
+    G.fight()
+    G.roster[27] = { "Late", "DAMAGER", class = "ROGUE", group = 6 }
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(#G.containers, 27)
+    assertEqual(seat(G, "raid27"), c)
+    assertEqual(glowsOn(c), G.frames[27])
+    assertEqual(nameOn(c), "P27", "locked")
+    assertFalse(c.slots.row.enabled, "so the row stays off")
+    assertEqual(row(c).name._text, "Late", "the plain row isn't locked")
+    G.peace()
+    assertEqual(nameOn(c), "Late")
+    assertTrue(c.slots.row.enabled)
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: a glow follows raid frames that are sorted, hidden or made in a fight", function()
+  healer(4, function(G)
+    G.clock = {}
+    G.both()
+    G.clock = {}
+    local two, three = seat(G, "raid2"), seat(G, "raid3")
+    G.fight()
+    G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.fire("PLAYER_ROLES_ASSIGNED")
+    assertEqual(glowsOn(two), G.frames[2], "not yet: the raid-frame addon uses the same event")
+    assertEqual(#G.clock, 1, "one look for a burst of events")
+    G.tick()
+    assertEqual(glowsOn(two), G.frames[3])
+    assertEqual(glowsOn(three), G.frames[2])
+
+    -- Gone: no glow where the frame was. Back a few seconds later: found again.
+    G.frameState[4].hidden = true
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick()
+    local four = seat(G, "raid4")
+    assertEqual(glowsOn(four), nil)
+    assertEqual(four.slots.glow.button.all._allPointsTarget, nil)
+    assertTrue(four.slots.row.enabled, "its row has nothing to do with raid frames")
+    G.frameState[4].hidden = nil
+    assertEqual(#G.clock, 1)
+    assertEqual(G.clock[1][1], 2)
+    G.tick()
+    assertEqual(glowsOn(four), G.frames[4])
+    assertEqual(#G.clock, 0, "all found: no more looking")
+
+    -- Never found: three looks, then only at the next event.
+    G.frameState[4].hidden = true
+    G.fire("GROUP_ROSTER_UPDATE")
+    local looks = 0
+    while #G.clock > 0 do
+      looks = looks + 1
+      assertTrue(looks < 10)
+      G.tick()
+    end
+    assertEqual(looks, 4)
+    G.frameState[4].hidden = nil
+    G.peace()
+    assertEqual(glowsOn(four), G.frames[4], "the end of the fight is such an event")
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: the start of a fight catches raid frames that were changed without an event", function()
+  healer(3, function(G)
+    G.both()
+    G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
+    assertEqual(glowsOn(seat(G, "raid2")), G.frames[2])
+    G.fight()
+    assertEqual(glowsOn(seat(G, "raid2")), G.frames[3])
+  end)
+end)
+
+test("aura healers: someone in a vehicle keeps the glow, a pet gets none", function()
+  healer(3, function(G)
+    G.both()
+    local c = seat(G, "raid2")
+    G.fight()
+    -- As oUF does: the frame calls itself the pet, its attribute still has the raider.
+    G.frameState[2].unit, G.frameState[2].attr = "raidpet2", "raid2"
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(glowsOn(c), G.frames[2])
+    assertEqual(c.unit, "raid2", "their own debuffs, not the vehicle's")
+    -- The frame is someone else's now: no glow beats one on the wrong raider.
+    G.frameState[2].unit, G.frameState[2].attr = "raidpet3", "raidpet3"
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(glowsOn(c), nil)
+    for _, one in ipairs(G.containers) do assertFalse(string.find(one.unit, "pet", 1, true) ~= nil) end
+  end)
+end)
+
+test("aura healers: a /reload in a fight brings everything back at once, sorted and named", function()
+  healer(20, function(G)
+    G.secret = true
+    _G.InCombatLockdown = function() return true end
+    G.both()
+    assertEqual(#G.containers, 20)
+    for i = 1, 20 do
+      local c = seat(G, "raid" .. i)
+      assertTrue(c.slots.glow.button.locked and c.slots.row.button.locked)
+      assertEqual(glowsOn(c), G.frames[i])
+      assertEqual(nameOn(c), G.roster[i][1])
+      assertTrue(c.slots.row.enabled and bar(c).w == 112 and bar(c).h == 20)
+    end
+    assertEqual(place(seat(G, "raid2")), "0 0")
+    assertEqual(place(seat(G, "raid1")), "0 -22")
+    assertEqual(place(seat(G, "raid12")), "114 -22", "20 in two columns")
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: switched on in a fight, the list is still sorted", function()
+  healer(4, function(G)
+    G.set("auras.glow", true)
+    G.on()
+    G.fight()
+    G.set("auras.overview", true)
+    assertEqual(place(seat(G, "raid2")), "0 0")
+    assertEqual(place(seat(G, "raid1")), "0 -22")
+    assertEqual(place(seat(G, "raid3")), "114 0")
+    assertEqual(nameOn(seat(G, "raid3")), "P03")
+  end)
+end)
+
+test("aura healers: one seat that fails is said once, and the others live", function()
+  healer(5, function(G)
+    G.failSlot = function(c, key) return key == "glow" and c.unit == "raid3" end
+    G.both()
+    assertEqual(#G.containers, 5)
+    assertEqual(seat(G, "raid3"), nil, "left off")
+    for _, i in ipairs({ 1, 2, 4, 5 }) do
+      local c = seat(G, "raid" .. i)
+      assertEqual(glowsOn(c), G.frames[i])
+      assertTrue(c.slots.row.enabled)
+    end
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.fight()
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.peace()
+    assertEqual(#G.containers, 5, "not tried again")
+    assertEqual(#G.chat, 1)
+    assertTrue(string.find(G.chat[1], "boom", 1, true) ~= nil)
+  end)
+end)
+
+test("aura healers: without the container template, one line and quiet", function()
+  healer(5, function(G)
+    G.noTemplate = true
+    G.both()
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.fire("PLAYER_ENTERING_WORLD")
+    assertEqual(#G.containers, 0)
+    assertEqual(#G.chat, 1)
+    assertTrue(string.find(G.chat[1], "12.1", 1, true) ~= nil)
+  end)
+end)
+
+test("aura healers: a changed look is put on every button, or on none while they are locked", function()
+  healer(4, function(G)
+    G.addFrames(5)
+    G.both()
+    G.fight()
+    for key, value in pairs({ glowWidth = 6, overviewSize = 30, overviewBarWidth = 200, overviewTextSize = 18,
+      overviewSpacing = 5, overviewColumns = 1, overviewEmpty = "hidden" }) do
+      G.set("auras." .. key, value)
+    end
+    local function looks(width, h, w, text, second, dim)
+      for i = 1, 4 do
+        local c = seat(G, "raid" .. i)
+        assertEqual(c.slots.glow.button.dispel[1][1].h, width)
+        assertEqual(c.slots.glow.button.dispel[4][1].w, width)
+        assertEqual(bar(c).w .. " " .. bar(c).h, w .. " " .. h)
+        assertEqual(bar(c).texts[1].font, text)
+        assertEqual(row(c):GetWidth() .. " " .. row(c):GetHeight(), w .. " " .. h)
+        assertEqual(row(c).name._fontSize, text)
+        assertEqual(row(c):IsShown(), dim)
+        assertEqual(nameOn(c), G.roster[i][1])
+      end
+      assertEqual(place(seat(G, "raid1")), second)
+    end
+    looks(3, 20, 112, 12, "0 -22", true)
+    G.fire("PLAYER_REGEN_ENABLED") -- still secret: an encounter or a key
+    looks(3, 20, 112, 12, "0 -22", true)
+    -- Someone who comes now looks like the others.
+    G.roster[5] = { "Newman", "DAMAGER", class = "MAGE", group = 1 }
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(bar(seat(G, "raid5")).w, 112)
+    G.peace()
+    looks(6, 30, 200, 18, "0 -35", false)
+    assertEqual(bar(seat(G, "raid5")).w, 200)
+    assertEqual(place(seat(G, "raid5")), "0 -105", "one column now")
+    assertEqual(place(seat(G, "raid4")), "0 -140")
+    assertFalse(G.registered("PLAYER_REGEN_ENABLED"), "nothing waits any more")
+    G.set("core.hudFont", "Arial Narrow")
+    assertEqual(bar(seat(G, "raid2")).texts[1].fontPath, "Fonts\\ARIALN.TTF")
+    assertEqual(row(seat(G, "raid2")).name._fontPath, "Fonts\\ARIALN.TTF")
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: which debuffs changes at once, also in a fight", function()
+  healer(2, function(G)
+    G.both()
+    G.fight()
+    for which, want in pairs({ all = "HARMFUL", dispel = "HARMFUL|RAID_PLAYER_DISPELLABLE", boss = "HARMFUL" }) do
+      G.set("auras.overviewWhich", which)
+      for i = 1, 2 do
+        local slot = seat(G, "raid" .. i).slots.row
+        assertEqual(slot.filter, want)
+        assertEqual(slot.candidates.isBossOrRoleAura == true, which == "boss")
+        assertTrue(slot.candidates.excludeSpellIDs[57724] and slot.candidates.isFromPlayerOrPlayerPet == false)
+      end
+    end
+    assertEqual(seat(G, "raid2").slots.glow.filter, "HARMFUL|RAID")
+  end)
+end)
+
+test("aura healers: names stand in their class color, also after a new look", function()
+  healer(2, function(G)
+    G.both()
+    local colors = {}
+    local function watch(text)
+      local set = text.SetTextColor
+      text.SetTextColor = function(self, r, g, b) colors[self] = r .. " " .. g .. " " .. b; if set then set(self, r, g, b) end end
+    end
+    local c = seat(G, "raid2")
+    watch(bar(c).texts[1])
+    watch(row(c).name)
+    G.set("auras.overviewTextSize", 16)
+    local mage = table.concat(G.RF.Theme.CLASS_COLORS.MAGE, " ")
+    assertEqual(colors[bar(c).texts[1]], mage)
+    assertEqual(colors[row(c).name], mage)
+  end)
+end)
+
+test("aura healers: a role that changes sorts the list, after the fight", function()
+  healer(4, function(G)
+    G.both()
+    local c = seat(G, "raid4")
+    assertEqual(place(c), "114 -22")
+    G.fight()
+    G.roster[4][2] = "TANK"
+    G.fire("PLAYER_ROLES_ASSIGNED")
+    assertEqual(place(c), "114 -22")
+    G.peace()
+    assertEqual(place(c), "0 -22", "after P02, the other tank")
+  end)
+end)
+
+test("aura healers: someone whose name isn't known yet gets a seat when it is", function()
+  healer(3, function(G)
+    G.clock = {}
+    G.roster[3][1] = "Unknown"
+    G.both()
+    assertEqual(#G.containers, 2)
+    G.roster[3][1] = "Known"
+    G.tick()
+    assertEqual(nameOn(seat(G, "raid3")), "Known")
+    assertEqual(#G.containers, 3)
+    -- The same name from two realms is two people.
+    G.roster[3].realm = "Area52"
+    G.roster[2][1] = "Known"
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick()
+    assertTrue(seat(G, "raid2") ~= nil and seat(G, "raid3") ~= nil)
+    assertEqual(nameOn(seat(G, "raid2")), "Known")
+  end)
+end)
+
+test("aura healers: a party of five and being alone count as a group", function()
+  healer(5, function(G)
+    G.party = true
+    G.set("auras.where", "everywhere")
+    G.both()
+    for _, unit in ipairs({ "player", "party1", "party2", "party3", "party4" }) do assertTrue(seat(G, unit) ~= nil, unit) end
+    assertEqual(#G.containers, 5)
+    G.roster = { G.roster[1] }
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(nameOn(seat(G, "player")), "Me")
+    assertEqual(seat(G, "party1"), nil)
+  end)
+end)
+
+test("aura healers: outside a raid they rest, and a new raid uses the same seats", function()
+  healer(5, function(G)
+    G.both()
+    G.instance = nil
+    G.fire("PLAYER_ENTERING_WORLD")
+    for _, c in ipairs(G.containers) do
+      assertFalse(c.enabled)
+      assertFalse(row(c):IsShown())
+    end
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.roster = raid(4)
+    for i = 2, 4 do G.roster[i][1] = "New" .. i end
+    G.instance = "raid"
+    G.fire("PLAYER_ENTERING_WORLD")
+    assertEqual(#G.containers, 5)
+    for i = 1, 4 do assertEqual(nameOn(seat(G, "raid" .. i)), G.roster[i][1]) end
+    assertEqual(seat(G, "raid5"), nil)
+  end)
+end)
+
+test("aura healers: Move on screen shows a sample with the same styling and hides the live ones", function()
+  healer(3, function(G)
+    G.both()
+    local Display, Healers = G.RF.Auras.Display, G.RF.Auras.Healers
+    local styled, rows, style, styleRow = 0, 0, Display.Style, Healers.StyleRow
+    Display.Style = function(button, parts, look)
+      if look.ownName then styled = styled + 1 end
+      return style(button, parts, look)
+    end
+    Healers.StyleRow = function(...) rows = rows + 1; return styleRow(...) end
+    G.RF.Preview.Enter()
+    Display.Style, Healers.StyleRow = style, styleRow
+    assertTrue(styled >= 20 and rows >= 20, "a Mythic raid")
+    local live = row(seat(G, "raid1"))._parent
+    assertEqual(live._name, "RoomFortyAuras_overview")
+    assertFalse(live:IsShown())
+    assertFalse(seat(G, "raid1").parent:IsShown(), "hidden containers hear no events")
+    local stage = G.RF.Preview.GetAnchorFrame("auras_overview")
+    assertTrue(stage:IsShown())
+    local first, second = stage.samples[1], stage.samples[2]
+    assertEqual(first:GetWidth(), live:GetWidth())
+    assertEqual(first.parts.name._text, "Warrior")
+    assertTrue(first:IsShown() and not second:IsShown() and second.row:IsShown(), "some with a debuff, some without")
+    G.set("auras.overviewEmpty", "hidden")
+    G.set("auras.overviewBarWidth", 160)
+    G.set("auras.overviewColumns", 4)
+    assertFalse(second.row:IsShown())
+    assertEqual(first:GetWidth(), 160)
+    assertEqual(stage.samples[6]:GetLeft(), first:GetLeft() + 162)
+    G.RF.Preview.Exit() -- as the start of a fight does
+    assertTrue(live:IsShown() and seat(G, "raid1").parent:IsShown())
+    assertEqual(bar(seat(G, "raid1")).w, 160)
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: Move on screen puts a sample glow on my own raid frame", function()
+  healer(3, function(G)
+    local function sample()
+      for _, f in ipairs(G.made) do
+        if f._allPointsTarget == G.frames[1] and f._parent == _G.UIParent and f:IsShown() then return f end
+      end
+    end
+    G.on()
+    G.RF.Preview.Enter()
+    assertEqual(sample(), nil, "not while the glow is off")
+    G.RF.Preview.Exit()
+    G.both()
+    G.set("auras.glowWidth", 5)
+    G.RF.Preview.Enter()
+    local f = sample()
+    assertTrue(f ~= nil)
+    assertEqual(f.edges[1]._h, 5)
+    G.RF.Preview.Exit()
+    assertEqual(sample(), nil)
+  end)
+end)
+
+test("aura healers: the list stands where it was saved", function()
+  healer(2, function(G)
+    G.RF.Profile.SetAnchor("aurasOverview", "TOPLEFT", "CENTER", 11, 22)
+    G.both()
+    local _, _, _, x, y = row(seat(G, "raid1"))._parent:GetPoint()
+    assertEqual(x .. " " .. y, "11 22")
+  end)
+end)

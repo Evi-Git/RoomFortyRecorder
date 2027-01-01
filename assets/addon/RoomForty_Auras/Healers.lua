@@ -1,0 +1,538 @@
+-- [RoomForty_Auras] For healers: a glow on the raid frame of everyone with a debuff I
+-- can dispel, and a list with one row per raider, their debuff as a bar.
+--
+-- Each raider gets a seat: one of Blizzard's aura containers with a button for the glow
+-- and one for the row. Those buttons are locked in a fight, so they hang on plain frames
+-- of ours, and only these are moved. Nothing hangs on a raid frame or is written to it,
+-- and we never learn who has a debuff.
+
+local RF = _G.RoomForty
+local Auras = RF.Auras
+local Display = Auras.Display
+local Healers = {}
+Auras.Healers = Healers
+
+-- Auras makes at most 30 containers, and the displays have one each.
+Healers.MAX = 30 - #Display.LIST
+
+Healers.OVERVIEW = { id = "overview", key = "auras.overview", anchorKey = "aurasOverview", label = "Debuffs of the raid",
+  style = "bars", ownName = true, harmful = true, size = 20,
+  default = { point = "TOPLEFT", relPoint = "CENTER", x = 386, y = -80 } }
+local GLOW = { label = "Raid frame glows" }
+
+local GLOW_FILTER = "HARMFUL|RAID" -- debuffs I can dispel myself
+local GLOW_LEVEL = 500 -- on strata HIGH: above the raid frame and what stands on it
+local DIM = 0.4
+Healers.OVER_ROW = 5 -- frame levels from a plain row to the bar on it
+local LOOK_AGAIN = { 2, 4, 8 } -- seconds: raid-frame addons, and LibGetFrame, take a moment
+local ROLES = { TANK = 1, HEALER = 2, DAMAGER = 3 }
+
+local root, list = nil, nil -- what the containers hang in, and the rows
+local seats = {} -- never more than MAX: a frame can't be taken down again
+local glowLook, listLook = nil, nil -- what the buttons look like now
+local perColumn, lastRow = 1, 0
+local wanted, glowOn, listOn = false, false, false
+local previewing, pending, soon = false, false, false
+local tries, waiting, respec = 0, false, false
+
+-- A game call's answers, or nil when it fails or they are hidden.
+local function ask(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, a, b, c = pcall(fn, ...)
+  if not ok or RF.IsSecret(a) or RF.IsSecret(b) or RF.IsSecret(c) then return nil end
+  return a, b, c
+end
+
+-- ---- Who ---------------------------------------------------------------------
+
+--- Who gets a seat, in the order of the rows: tanks, healers, damage dealers, each by
+--- name. With more than `max`, the last raid groups get none. Pure.
+function Healers.Choose(people, max)
+  local out, place = {}, {}
+  for i, person in ipairs(people) do out[i], place[person] = person, i end
+  table.sort(out, function(a, b)
+    if a.group ~= b.group then return a.group < b.group end
+    return place[a] < place[b]
+  end)
+  for i = #out, max + 1, -1 do out[i] = nil end
+  table.sort(out, function(a, b)
+    local roleA, roleB = ROLES[a.role] or 4, ROLES[b.role] or 4
+    if roleA ~= roleB then return roleA < roleB end
+    return a.name < b.name
+  end)
+  return out
+end
+
+-- The group, and whether someone's name isn't known yet: they get no seat until it is.
+local function readGroup()
+  local people, unknown = {}, false
+  local function add(unit, group)
+    local short, realm = ask(UnitName, unit)
+    if not short or short == (UNKNOWNOBJECT or "Unknown") then
+      unknown = true
+      return
+    end
+    local _, class = ask(UnitClass, unit)
+    people[#people + 1] = { unit = unit, short = short, class = class, group = group or 1,
+      name = realm and realm ~= "" and short .. "-" .. realm or short,
+      role = ask(UnitGroupRolesAssigned, unit) }
+  end
+  local size = ask(GetNumGroupMembers) or 0
+  if ask(IsInRaid) then
+    for i = 1, size do
+      local _, _, group = ask(GetRaidRosterInfo, i)
+      add("raid" .. i, group)
+    end
+  else
+    add("player")
+    for i = 1, size - 1 do add("party" .. i) end
+  end
+  return people, unknown
+end
+
+local function isForMe()
+  if RF.Profile.Get("auras.healWho") == "everyone" then return true end
+  local role = select(5, RF.GetSpecInfo())
+  if not role or RF.IsSecret(role) then role = ask(UnitGroupRolesAssigned, "player") end
+  return role == "HEALER"
+end
+
+-- ---- How it looks (the live ones and the sample) -------------------------------
+
+function Healers.ListLook()
+  local look = Display.Look(Healers.OVERVIEW)
+  look.columns = Display.Number("auras.overviewColumns", 2, 1, 5)
+  look.dim = RF.Profile.Get("auras.overviewEmpty") ~= "hidden"
+  look.signature = table.concat({ look.signature, look.columns, tostring(look.dim) }, "|")
+  return look
+end
+
+function Healers.GlowWidth()
+  return Display.Number("auras.glowWidth", 3, 1, 8)
+end
+
+--- The top left corner of row `i` in the list. Pure.
+function Healers.RowAt(i, rows, look)
+  local column = math.floor((i - 1) / rows)
+  return column * (look.width + look.spacing), (column * rows + 1 - i) * (look.height + look.spacing)
+end
+
+function Healers.RowsPerColumn(count, look)
+  return math.max(1, math.ceil(count / look.columns))
+end
+
+function Healers.PaintName(text, person)
+  local color = RF.Theme.CLASS_COLORS[person.class or ""] or RF.Theme.GetColor("textPrimary")
+  text:SetText(person.short)
+  text:SetTextColor(color[1], color[2], color[3], 1)
+end
+
+--- The plain row under a button: what stands there while someone has no debuff.
+function Healers.MakeRow(parent)
+  local row = CreateFrame("Frame", nil, parent)
+  row.back = row:CreateTexture(nil, "BACKGROUND")
+  row.back:SetAllPoints(row)
+  row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  row.name:SetJustifyH("LEFT")
+  row.name:SetWordWrap(false)
+  return row
+end
+
+function Healers.StyleRow(row, look)
+  row:SetSize(look.width, look.height)
+  row:SetAlpha(DIM)
+  local bg = RF.Theme.GetColor("barBg")
+  row.back:SetColorTexture(bg[1], bg[2], bg[3], bg[4])
+  RF.Theme.StyleFontString(row.name, look.text, "textPrimary", "hud")
+  row.name:ClearAllPoints()
+  row.name:SetPoint("LEFT", row, "LEFT", look.size + 4, 0) -- where the bar has it
+  row.name:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+end
+
+--- The glow's edges, on a layer of their own so it can pulse.
+function Healers.MakeGlow(button)
+  local layer = CreateFrame("Frame", nil, button)
+  layer:SetAllPoints(button)
+  return { layer = layer, edges = Display.MakeEdges(layer, "OVERLAY") }
+end
+
+-- ---- Seats -------------------------------------------------------------------
+
+-- Blizzard locks every button at once.
+local function isLocked()
+  for _, seat in ipairs(seats) do
+    local button = seat.glow or seat.bar
+    if button and not button:CanBeAccessedInContext() then return true end
+  end
+  return false
+end
+
+local function guard(seat, feature, fn, ...)
+  local ok, err = pcall(fn, ...)
+  if ok then return true end
+  seat.broken = true -- left alone from now on
+  Display.Report(feature, err)
+  if seat.row then seat.row:Hide() end
+  pcall(seat.container.SetEnabled, seat.container, false)
+  return false
+end
+
+local function addSlot(seat, key, filter, candidates, feature, build)
+  seat.slots[key] = true -- once: a second one of the same name throws
+  seat.container:AddAuraSlot(key, filter, {
+    candidateFilters = candidates, sortMethod = Display.SortMethod(),
+    -- Before Blizzard locks the button, also in a fight.
+    initializeFrame = function(button)
+      local ok, err = pcall(function()
+        button:EnableMouse(false) -- or it eats the clicks on the raid frame
+        build(button)
+      end)
+      if not ok then Display.Report(feature, err) end
+    end,
+  })
+  seat.shows[key] = true
+end
+
+-- Every call makes Blizzard read all auras again, so only on a change.
+local function show(seat, key, on)
+  if seat.slots[key] and seat.shows[key] ~= on then
+    seat.container:SetAuraSlotEnabled(key, on)
+    seat.shows[key] = on
+  end
+end
+
+local function addPulse(button, layer)
+  local pulse = layer:CreateAnimationGroup()
+  pulse:SetLooping("BOUNCE")
+  local fade = pulse:CreateAnimation("Alpha")
+  fade:SetFromAlpha(1)
+  fade:SetToAlpha(0.35)
+  fade:SetDuration(0.45)
+  button:AddAuraShownAnimation(pulse)
+end
+
+local function buildGlow(seat)
+  seat.holder = seat.holder or CreateFrame("Frame", nil, root)
+  addSlot(seat, "glow", GLOW_FILTER, nil, GLOW, function(button)
+    button:SetFrameStrata("HIGH")
+    button:SetFrameLevel(GLOW_LEVEL)
+    button:SetAllPoints(seat.holder)
+    local glow = Healers.MakeGlow(button)
+    Display.SizeEdges(glow.edges, glowLook)
+    Display.ColorByType(button, glow.edges, true)
+    seat.glow, seat.edges = button, glow.edges
+    pcall(addPulse, button, glow.layer) -- it also glows without
+  end)
+end
+
+-- The name on a locked button can't change, so a row stays off until it is right.
+local function nameBar(seat, locked)
+  local label = seat.person.short .. "|" .. tostring(seat.person.class)
+  if seat.label ~= label and not locked then
+    Healers.PaintName(seat.parts.name, seat.person)
+    seat.label = label
+  end
+  return seat.label == label
+end
+
+local function buildBar(seat)
+  seat.row = Healers.MakeRow(list)
+  Healers.StyleRow(seat.row, listLook)
+  local which = RF.Profile.Get("auras.overviewWhich")
+  local filter, candidates = Display.Filter(which)
+  seat.which = which
+  addSlot(seat, "row", filter, candidates, Healers.OVERVIEW, function(button)
+    button:SetFrameLevel(seat.row:GetFrameLevel() + Healers.OVER_ROW)
+    button:SetPoint("TOPLEFT", seat.row, "TOPLEFT", 0, 0)
+    seat.parts = Display.MakeParts(button)
+    Display.Dress(button, seat.parts, listLook)
+    seat.bar = button
+    nameBar(seat, false)
+  end)
+end
+
+local function newSeat()
+  if #seats >= Healers.MAX then return nil end
+  if not root then
+    root = CreateFrame("Frame", "RoomFortyAuras_healers", UIParent)
+    root:SetFrameStrata("MEDIUM")
+    root:SetSize(1, 1)
+    root:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    root:SetShown(not previewing)
+  end
+  local container = Display.NewContainer(root)
+  if not container then return nil end
+  container:SetPoint("CENTER", root, "CENTER", 0, 0)
+  local seat = { container = container, slots = {}, shows = {} }
+  seats[#seats + 1] = seat
+  return seat
+end
+
+local function leave(seat)
+  seat.person, seat.at, seat.target = nil, nil, nil
+  if seat.row then seat.row:Hide() end
+  if seat.holder then seat.holder:ClearAllPoints() end
+  pcall(seat.container.SetEnabled, seat.container, false)
+end
+
+-- Everyone in `people` a seat of their own, which stays theirs when `raidN` moves on.
+-- In a fight a new seat comes first: on a used one the old name can't change.
+local function sit(people, locked)
+  local here, free = {}, {}
+  for _, person in ipairs(people) do here[person.name] = person end
+  for _, seat in ipairs(seats) do
+    local person = seat.person and here[seat.person.name]
+    if person then
+      here[person.name] = nil
+      seat.moved = seat.moved or seat.person.unit ~= person.unit
+      seat.person = person
+    else
+      if seat.person then leave(seat) end
+      if not seat.broken then free[#free + 1] = seat end
+    end
+  end
+  for _, person in ipairs(people) do
+    if here[person.name] then
+      local seat = locked and newSeat() or table.remove(free, 1) or newSeat()
+      if not seat then return end
+      seat.person, seat.moved = person, true
+    end
+  end
+end
+
+-- ---- Raid frames ---------------------------------------------------------------
+
+-- In a vehicle some raid frames call themselves the raider's pet, and aren't found.
+local function isStillTheirs(frame, unit)
+  if ask(frame.IsVisible, frame) ~= true then return false end
+  if ask(frame.GetAttribute, frame, "unit") == unit then return true end
+  local parent = ask(frame.GetParent, frame) -- LibGetFrame hands out ElvUI's health bar
+  return parent ~= nil and ask(parent.GetAttribute, parent, "unit") == unit
+end
+
+-- Hang each glow on the raid frame that shows its raider now. True when one wasn't found.
+local function findFrames()
+  local missing = false
+  for _, seat in ipairs(seats) do
+    if seat.person and seat.slots.glow and not seat.broken then
+      guard(seat, GLOW, function()
+        local unit = seat.person.unit
+        local frame = RF.Glow.FindFrame(unit)
+        if not frame and seat.target and isStillTheirs(seat.target, unit) then frame = seat.target end
+        if frame ~= seat.target or not frame then
+          seat.holder:ClearAllPoints()
+          seat.target = frame and pcall(seat.holder.SetAllPoints, seat.holder, frame) and frame or nil
+        end
+        show(seat, "glow", seat.target ~= nil)
+      end)
+      missing = missing or not seat.target
+    end
+  end
+  return missing
+end
+
+-- ---- Applying ------------------------------------------------------------------
+
+-- A changed look is put on everything at once, or not at all while buttons are locked.
+local function applyLooks(locked)
+  local waits = false
+  if glowOn then
+    local width = Healers.GlowWidth()
+    if glowLook and glowLook ~= width and locked then
+      waits = true
+    elseif glowLook ~= width then
+      glowLook = width
+      for _, seat in ipairs(seats) do
+        if seat.edges then guard(seat, GLOW, Display.SizeEdges, seat.edges, width) end
+      end
+    end
+  end
+  if listOn then
+    local look = Healers.ListLook()
+    if listLook and listLook.signature ~= look.signature and locked then
+      waits = true
+    elseif not listLook or listLook.signature ~= look.signature then
+      listLook = look
+      list:SetSize(look.width, look.height)
+      for _, seat in ipairs(seats) do
+        if seat.bar then
+          guard(seat, Healers.OVERVIEW, function()
+            Healers.StyleRow(seat.row, look)
+            Display.Dress(seat.bar, seat.parts, look)
+            seat.label = nil -- styling painted over the class color
+          end)
+        end
+      end
+    end
+  end
+  return waits
+end
+
+-- Which debuffs: Blizzard lets this change at any time.
+local function applyFilter(seat)
+  local which = RF.Profile.Get("auras.overviewWhich")
+  if seat.which == which then return end
+  local filter, candidates = Display.Filter(which)
+  seat.container:SetAuraSlotFilterString("row", filter)
+  seat.container:SetAuraSlotCandidateFilters("row", candidates)
+  seat.which = which
+end
+
+local function placeRows(people, locked)
+  if not locked or lastRow == 0 then
+    perColumn, lastRow = Healers.RowsPerColumn(#people, listLook), #people
+    local at = {}
+    for i, person in ipairs(people) do at[person] = i end
+    for _, seat in ipairs(seats) do seat.at = seat.person and at[seat.person] end
+  end
+  for _, seat in ipairs(seats) do
+    if seat.person and seat.row and not seat.broken then
+      if not seat.at then -- came in the fight: at the end, so nobody else moves
+        lastRow = lastRow + 1
+        seat.at = lastRow
+      end
+      local x, y = Healers.RowAt(seat.at, perColumn, listLook)
+      seat.row:ClearAllPoints()
+      seat.row:SetPoint("TOPLEFT", list, "TOPLEFT", x, y)
+      Healers.PaintName(seat.row.name, seat.person)
+      seat.row:SetShown(listLook.dim)
+    end
+  end
+end
+
+local function hideRows()
+  lastRow = 0
+  for _, seat in ipairs(seats) do
+    if seat.row then seat.row:Hide() end
+  end
+end
+
+local function rest()
+  pending = false
+  hideRows()
+  for _, seat in ipairs(seats) do pcall(seat.container.SetEnabled, seat.container, false) end
+end
+
+local function makeList()
+  list = CreateFrame("Frame", "RoomFortyAuras_overview", UIParent)
+  list:SetFrameStrata("MEDIUM")
+  list:SetShown(not previewing)
+  local at = Healers.OVERVIEW.default
+  RF.Mover.RegisterAnchor(Healers.OVERVIEW.anchorKey, list,
+    { point = at.point, relPoint = at.relPoint, x = at.x, y = at.y, savePoint = "TOPLEFT" })
+end
+
+local function update()
+  glowOn = wanted and RF.Profile.Get("auras.glow") == true
+  listOn = wanted and RF.Profile.Get("auras.overview") == true
+  if (glowOn or listOn) and not isForMe() then glowOn, listOn = false, false end
+  if not glowOn and not listOn then return rest() end
+
+  if listOn and not list then makeList() end
+  local locked = isLocked()
+  local waits = applyLooks(locked)
+  local group, unknown = readGroup()
+  local people = Healers.Choose(group, Healers.MAX)
+  sit(people, locked)
+  for _, seat in ipairs(seats) do
+    if seat.person and not seat.broken then
+      guard(seat, listOn and Healers.OVERVIEW or GLOW, function()
+        local container = seat.container
+        if seat.moved or respec then
+          container:SetUnit(seat.person.unit)
+          container:UpdateAllAuras() -- the same unit can be another player now
+          seat.moved = false
+        end
+        if glowOn and not seat.slots.glow then buildGlow(seat) end
+        if listOn and not seat.slots.row then buildBar(seat) end
+        if listOn then applyFilter(seat) end
+        show(seat, "row", listOn and seat.bar ~= nil and nameBar(seat, locked))
+        if not glowOn then show(seat, "glow", false) end
+        container:SetEnabled(true)
+      end)
+    end
+  end
+  respec = false
+  if listOn then placeRows(people, locked) else hideRows() end
+  local missing = glowOn and findFrames()
+  -- After a fight once more: sorted, renamed, and with the raid frames made by then.
+  pending = waits or missing or isLocked()
+
+  local again = (missing or unknown) and not waiting and LOOK_AGAIN[tries + 1]
+  if again then
+    tries, waiting = tries + 1, true
+    C_Timer.After(again, function()
+      waiting = false
+      update()
+      Auras.WatchPending()
+    end)
+  end
+end
+
+--- Look at the settings, the group and the raid frames again. `active` is false while
+--- Auras is off or not where it should show. Safe at any time, also in a fight.
+function Healers.Update(active)
+  wanted = active == true
+  tries = 0
+  update()
+end
+
+--- The group, a role or my spec changed. Next frame: raid-frame addons use the same
+--- events.
+function Healers.Later(newSpec)
+  respec = respec or newSpec == true -- what I can dispel is another set now
+  tries = 0
+  if soon or not wanted then return end
+  soon = true
+  C_Timer.After(0, function()
+    soon = false
+    update()
+    Auras.WatchPending()
+  end)
+end
+
+--- A fight starts: the last moment to catch a raid frame that was moved or remade.
+function Healers.OnFightStart()
+  if glowOn and findFrames() then pending = true end
+end
+
+function Healers.IsPending()
+  return pending
+end
+
+function Healers.Retry()
+  if pending and not isLocked() then update() end
+end
+
+-- Move on screen: the glow on my own raid frame, when I have one.
+local sample = nil
+local function showSample(on)
+  if sample then sample:Hide() end
+  if not on or not Auras.IsOn() or RF.Profile.Get("auras.glow") ~= true then return end
+  local frame = nil
+  for _, person in ipairs((readGroup())) do
+    if person.unit == "player" or ask(UnitIsUnit, person.unit, "player") then
+      frame = RF.Glow.FindFrame(person.unit)
+    end
+  end
+  if not frame then return end
+  if not sample then
+    sample = CreateFrame("Frame", nil, UIParent)
+    sample:SetFrameStrata("HIGH")
+    sample:SetFrameLevel(GLOW_LEVEL)
+    sample.edges = Healers.MakeGlow(sample).edges
+  end
+  sample:ClearAllPoints()
+  if not pcall(sample.SetAllPoints, sample, frame) then return end
+  Display.SizeEdges(sample.edges, Healers.GlowWidth())
+  local color = RF.Theme.GetColor("accentCyan")
+  for _, line in ipairs(sample.edges) do line:SetVertexColor(color[1], color[2], color[3], 1) end
+  sample:Show()
+end
+
+function Healers.SetPreviewing(on)
+  previewing = on
+  if root then root:SetShown(not on) end
+  if list then list:SetShown(not on) end
+  showSample(on)
+end
