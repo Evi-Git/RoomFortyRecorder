@@ -545,7 +545,7 @@ end
 -- `after`: the control on its left.
 local function button(parent, after, width, text, onClick, tooltip)
   local b = RF.Widgets.CreateButton(parent, {
-    label = text, width = width, height = 26, fontSize = 11.5, onClick = onClick, tooltip = tooltip,
+    label = text, width = width, height = 26, fontSize = 12.5, onClick = onClick, tooltip = tooltip,
   })
   b:SetPoint("LEFT", after, "RIGHT", 6, 0)
   return b
@@ -761,11 +761,11 @@ local function build()
     ui.stale = true
     redraw()
   end, "Also show reminders you have hidden")
-  ui.status = label(f.header, 11, "statusAmber", "RIGHT", -46, 600)
+  ui.status = label(f.header, 12, "statusAmber", "RIGHT", -46, 600)
 
   local corner = box(f.body, 0, TOOLBAR_H, Canvas.NAMES_W, Canvas.RULER_H)
   panel(corner, "bgControl")
-  label(corner, 10.5, "textMuted", "LEFT", 10, Canvas.NAMES_W - 20):SetText("Time from the pull")
+  label(corner, 11.5, "textMuted", "LEFT", 10, Canvas.NAMES_W - 20):SetText("Time from the pull")
   local rulerInner, rulerClip = clipped(f.body, Canvas.NAMES_W, TOOLBAR_H, Canvas.LANES_W, Canvas.RULER_H)
   local top = TOOLBAR_H + Canvas.RULER_H
   local namesInner, namesClip = clipped(f.body, 0, top, Canvas.NAMES_W, VIEW_H)
@@ -784,17 +784,17 @@ local function build()
   ui.cursorTag:SetColorTexture(0.945, 0.961, 0.976, 0.95)
   ui.cursorTag:Hide()
   ui.cursorTime = ui.tagHost:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  RF.Theme.StyleFontString(ui.cursorTime, 10.5, "textPrimary", "window")
+  RF.Theme.StyleFontString(ui.cursorTime, 11.5, "textPrimary", "window")
   ui.cursorTime:SetTextColor(0.043, 0.063, 0.090, 1)
   ui.cursorTime:SetShadowOffset(0, 0)
   ui.cursorTime:SetPoint("CENTER", ui.cursorTag, "CENTER", 0, 0)
 
   local footer = box(f.body, 0, BODY_H - FOOTER_H, BODY_W, FOOTER_H)
   panel(footer, "bgSidebar")
-  ui.help = label(footer, 11, "textSecondary", "LEFT", 10, BODY_W - 230)
+  ui.help = label(footer, 12, "textSecondary", "LEFT", 10, BODY_W - 230)
   ui.helpText = "Drag: retime (Shift: fine)  ·  Click: options  ·  Wheel: zoom  ·  Right-drag: move  ·  Time ruler: start point"
   ui.help:SetText(ui.helpText)
-  ui.range = label(footer, 11, "textSecondary", "RIGHT", -(GRIP + 6), 190)
+  ui.range = label(footer, 12, "textSecondary", "RIGHT", -(GRIP + 6), 190)
 
   local mouse = box(f.body, 0, top, BODY_W, VIEW_H)
   mouse:SetFrameLevel(lanesInner:GetFrameLevel() + 20)

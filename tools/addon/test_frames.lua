@@ -435,11 +435,11 @@ return function(env)
       Theme.StyleFontString(fs, 12, "textPrimary", context)
       return set[#set]
     end
-    assertEqual(used("window"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\PTSansNarrow.ttf")
-    assertEqual(used("hud"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\MontserratNarrow.ttf")
+    assertEqual(used("window"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\Outfit.ttf")
+    assertEqual(used("hud"), "Interface\\AddOns\\RoomForty\\Media\\Fonts\\Outfit.ttf")
     P.SetOverride("core.hudFont", "Friz Quadrata TT")
     assertEqual(used("hud"), "Fonts\\FRIZQT__.TTF")
-    assertTrue(string.find(used("window"), "PTSansNarrow", 1, true) ~= nil)
+    assertTrue(string.find(used("window"), "Outfit", 1, true) ~= nil)
     P.SetOverride("core.hudFont", nil)
     missing = true -- a /reload where a restart was needed
     assertEqual(used("hud"), "Fonts\\FRIZQT__.TTF")
@@ -453,7 +453,7 @@ return function(env)
       assertEqual(n[name], nil, name .. " twice")
       n[name] = i
     end
-    assertTrue(n["Montserrat Narrow"] == 1 and n["Friz Quadrata TT"] and n.Naowh == #list)
+    assertTrue(n.Outfit == 1 and n["Friz Quadrata TT"] and n.Naowh == #list)
     assertEqual(Theme.GetFont("Naowh"), "Interface\\Naowh.ttf")
     _G.LibStub = realStub
     -- Every one of ours is really there, with its license.

@@ -436,7 +436,7 @@ function Widgets.CreateButton(parent, opts)
   btn._enabled = opts.disabled ~= true
   btn._active = opts.active == true
   btn._hovered = false
-  btn._fontSize = opts.fontSize or 12
+  btn._fontSize = opts.fontSize or 13
   -- `width` is the least: a wider font, or a longer label, makes the button wider. A
   -- `fixed` one is as wide as its place and cuts the text instead.
   local leastWidth = opts.width or 96
@@ -754,7 +754,7 @@ function Widgets.CreateToggleSwitch(parent, opts)
   local gap = 3 -- around the knob, the same on every side
   local knobSz = trackH - 2 * gap
   local showText = opts.showLabel ~= false
-  local fontSize = opts.fontSize or 11.5
+  local fontSize = opts.fontSize or 12.5
   local totalW = showText and (trackW + 34) or trackW
 
   local holder = CreateFrame("Button", nil, parent)
@@ -851,7 +851,7 @@ local HANDLE = 14 -- the slider's round handle
 function Widgets.CreateSliderWithInput(parent, opts)
   opts = opts or {}
   local width = opts.width or 224
-  local fontSize = opts.fontSize or 11.5
+  local fontSize = opts.fontSize or 12.5
   local boxW = opts.boxWidth or (opts.compact and 52 or 62)
   local boxH = opts.compact and 22 or 24
   local height = opts.showMinMax and 34 or (boxH + 4)
@@ -1129,7 +1129,7 @@ function Widgets.CreateDropdown(parent, opts)
   dropdownCounter = dropdownCounter + 1
   local width = opts.width or 168
   local height = opts.height or 26
-  local fontSize = opts.fontSize or 11.5
+  local fontSize = opts.fontSize or 12.5
   local menuName = "RoomFortyDropdownMenu" .. tostring(dropdownCounter)
 
   local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
@@ -1262,7 +1262,7 @@ function Widgets.CreateDropdown(parent, opts)
       menu.search:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -5, -5)
       menu.none = menu:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       menu.none:SetPoint("TOPLEFT", menu, "TOPLEFT", 12, -(SEARCH_H + 10))
-      RF.Theme.StyleFontString(menu.none, 11.5, "textMuted", "window")
+      RF.Theme.StyleFontString(menu.none, 12.5, "textMuted", "window")
       menu.none:SetText("Nothing found")
     end
     return menu.search
@@ -1372,7 +1372,7 @@ function Widgets.CreateDropdown(parent, opts)
         row:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -((at - 1) * rowH))
 
         local function style(colorKey)
-          RF.Theme.StyleFontString(row.text, 11.5, colorKey, "window")
+          RF.Theme.StyleFontString(row.text, 12.5, colorKey, "window")
           if font then
             row.text:SetFont(font, 13, "")
           end
@@ -1619,13 +1619,13 @@ function Widgets.CreateEditBox(parent, opts)
   local rightInset = opts.showClear and 24 or 8
   box:SetTextInsets(leftInset, rightInset, 0, 0)
   RF.Theme.ApplyBackdrop(box, "bgControl", "borderHairline")
-  RF.Theme.StyleFontString(box, opts.fontSize or 11.5, "textPrimary", "window")
+  RF.Theme.StyleFontString(box, opts.fontSize or 12.5, "textPrimary", "window")
 
   local placeholder = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   placeholder:SetPoint("LEFT", box, "LEFT", leftInset + 3, 0) -- beside the cursor, not under it
   placeholder:SetPoint("RIGHT", box, "RIGHT", -rightInset, 0)
   placeholder:SetJustifyH("LEFT")
-  RF.Theme.StyleFontString(placeholder, opts.fontSize or 11.5, "textMuted", "window")
+  RF.Theme.StyleFontString(placeholder, opts.fontSize or 12.5, "textMuted", "window")
   placeholder:SetText(opts.placeholder or "")
   box.placeholder = placeholder
 
@@ -1733,7 +1733,7 @@ function Widgets.CreateCollapsibleEditorSection(parent, opts)
 
   local title = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("LEFT", check, "RIGHT", 8, 0)
-  RF.Theme.StyleFontString(title, 12, "textPrimary", "window")
+  RF.Theme.StyleFontString(title, 13, "textPrimary", "window")
   title:SetText(opts.title or "Section")
   sec.title = title
 
@@ -1752,7 +1752,7 @@ function Widgets.CreateCollapsibleEditorSection(parent, opts)
     if sec._expanded then
       RF.Theme.ApplyBackdrop(check, "bgAccentBtn", "accentCyan")
       checkFill:Show()
-      RF.Theme.StyleFontString(title, 12, "textPrimary", "window")
+      RF.Theme.StyleFontString(title, 13, "textPrimary", "window")
       RF.Theme.SetIcon(chev, "down")
       chev:SetVertexColor(pal.accentCyan[1], pal.accentCyan[2], pal.accentCyan[3], 1)
       content:Show()
@@ -1760,7 +1760,7 @@ function Widgets.CreateCollapsibleEditorSection(parent, opts)
     else
       RF.Theme.ApplyBackdrop(check, "bgControl", "borderHairline")
       checkFill:Hide()
-      RF.Theme.StyleFontString(title, 12, "textSecondary", "window")
+      RF.Theme.StyleFontString(title, 13, "textSecondary", "window")
       RF.Theme.SetIcon(chev, "right")
       chev:SetVertexColor(pal.textMuted[1], pal.textMuted[2], pal.textMuted[3], 1)
       content:Hide()

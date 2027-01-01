@@ -1075,11 +1075,11 @@ local function showToast()
     toast:EnableMouse(true)
     RF.Theme.ApplyGlassFrame(toast, "bgShell", { hairlineKey = "accentCyan" })
     local fs = toast:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    RF.Theme.StyleFontString(fs, 12, "textPrimary", "window")
+    RF.Theme.StyleFontString(fs, 13, "textPrimary", "window")
     fs:SetPoint("LEFT", toast, "LEFT", 14, 0)
     fs:SetText("Deleted.")
     w.toastUndo = RF.Widgets.CreateButton(toast, {
-      label = "Undo", width = 72, height = 24, fontSize = 11.5, variant = "accent",
+      label = "Undo", width = 72, height = 24, fontSize = 12.5, variant = "accent",
       onClick = function()
         Edit().Undo()
       end,
@@ -1174,7 +1174,7 @@ end
 
 local function button(parent, width, label, onClick, variant)
   return RF.Widgets.CreateButton(parent, {
-    label = label, width = width, height = 24, fontSize = 11.5, onClick = onClick, variant = variant,
+    label = label, width = width, height = 24, fontSize = 12.5, onClick = onClick, variant = variant,
   })
 end
 
@@ -1188,7 +1188,7 @@ local function newRow(height, label, parent, width)
   local row = CreateFrame("Frame", nil, parent or w.scroll.child)
   row:SetSize(width or FORM_W, height)
   if label then
-    fontString(row, 11.5, "textSecondary", 0, -6, FIELD_X - 4):SetText(label)
+    fontString(row, 12.5, "textSecondary", 0, -6, FIELD_X - 4):SetText(label)
   end
   if not parent then
     w.rows[#w.rows + 1] = row
@@ -1254,7 +1254,7 @@ local function input(row, key, x, width, section, placeholder)
 end
 
 local function hintAt(row, key, x, y, width)
-  w.hints[key] = fontString(row, 10.5, "textMuted", x, y, width)
+  w.hints[key] = fontString(row, 11.5, "textMuted", x, y, width)
 end
 
 local function drop(row, key, x, width)
@@ -1306,7 +1306,7 @@ local function buildPreview(frame)
   bar.fill:SetStatusBarTexture(RF.Theme.GetBarTexture())
   local over = CreateFrame("Frame", nil, bar.fill)
   over:SetAllPoints(bar.fill)
-  bar.label = fontString(over, 12, "textPrimary", 8, -8, 210)
+  bar.label = fontString(over, 13, "textPrimary", 8, -8, 210)
   bar.timer = over:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   RF.Theme.StyleFontString(bar.timer, 12, "textPrimary", "hud")
   bar.timer:SetPoint("RIGHT", over, "RIGHT", -6, 0)
@@ -1353,15 +1353,15 @@ local function buildPreview(frame)
   w.playBtn:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 6, 6)
   w.playBtn:SetFrameLevel(p:GetFrameLevel() + 6)
   w.caption = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  RF.Theme.StyleFontString(w.caption, 10.5, "textMuted", "window")
+  RF.Theme.StyleFontString(w.caption, 11.5, "textMuted", "window")
   w.caption:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -8, 10)
 end
 
 local function buildForm()
   w.noteRow = newRow(18)
-  w.note = fontString(w.noteRow, 11, "statusAmber", 0, -3, FORM_W)
+  w.note = fontString(w.noteRow, 12, "statusAmber", 0, -3, FORM_W)
   w.stateRow = newRow(18)
-  w.state = fontString(w.stateRow, 11, "statusAmber", 0, -3, FORM_W)
+  w.state = fontString(w.stateRow, 12, "statusAmber", 0, -3, FORM_W)
 
   local row = newRow(26, "Time")
   input(row, "time", FIELD_X, 80)
@@ -1370,7 +1370,7 @@ local function buildForm()
   row = newRow(40, "Text")
   input(row, "text", FIELD_X, FORM_W - FIELD_X, nil, "What it says")
   hintAt(row, "text", FIELD_X, -28, 240)
-  w.counters.text = fontString(row, 10.5, "textMuted", FORM_W - 52, -28, 52)
+  w.counters.text = fontString(row, 11.5, "textMuted", FORM_W - 52, -28, 52)
 
   row = newRow(50, "Spell or item")
   w.spellRow = row
@@ -1402,7 +1402,7 @@ local function buildForm()
   w.displayRow = row
   drop(row, "display", FIELD_X, 200)
   w.offRow = newRow(18)
-  w.off = fontString(w.offRow, 11, "statusAmber", FIELD_X, -3, FORM_W - FIELD_X)
+  w.off = fontString(w.offRow, 12, "statusAmber", FIELD_X, -3, FORM_W - FIELD_X)
 
   row = newRow(50, "Color")
   w.colorRow = row
@@ -1463,7 +1463,7 @@ local function buildForm()
   place(row, content, 58)
   input(row, "tts", FIELD_X, SECTION_W - FIELD_X, audio)
   hintAt(row, "tts", FIELD_X, -28, 220)
-  w.counters.tts = fontString(row, 10.5, "textMuted", SECTION_W - 52, -28, 52)
+  w.counters.tts = fontString(row, 11.5, "textMuted", SECTION_W - 52, -28, 52)
   row = newRow(26, "Play it", content, SECTION_W)
   w.earlyRow = row
   place(row, content, 102)
@@ -1472,7 +1472,7 @@ local function buildForm()
   row = newRow(26, "Countdown", content, SECTION_W)
   place(row, content, 132)
   drop(row, "countdown", FIELD_X, 160)
-  w.heard = fontString(content, 10.5, "accentText", 0, -166, SECTION_W)
+  w.heard = fontString(content, 11.5, "accentText", 0, -166, SECTION_W)
   w.heard:SetWordWrap(true)
   w.heard:SetMaxLines(2)
 
@@ -1480,7 +1480,7 @@ local function buildForm()
   row = newRow(24, nil, glow.content, SECTION_W)
   w.glowOffRow = row
   place(row, glow.content, 0)
-  fontString(row, 11.5, "textSecondary", 0, -6, 150):SetText("No glow on my screen")
+  fontString(row, 12.5, "textSecondary", 0, -6, 150):SetText("No glow on my screen")
   toggle(row, "glowOff", 160, setGlowOff)
   row = newRow(44, nil, glow.content, SECTION_W)
   w.glowRow = row
@@ -1503,7 +1503,7 @@ local function buildFooter(frame)
   w.saveBtn:SetPoint("RIGHT", foot, "RIGHT", 0, 0)
   w.cancelBtn = button(foot, 68, "Cancel", Editor.RequestClose)
   w.cancelBtn:SetPoint("RIGHT", w.saveBtn, "LEFT", -6, 0)
-  w.message = fontString(foot, 10.5, "statusRed", 76, -4, WIDTH - PAD * 2 - 76 - 156)
+  w.message = fontString(foot, 11.5, "statusRed", 76, -4, WIDTH - PAD * 2 - 76 - 156)
   w.message:SetWordWrap(true)
   w.message:SetMaxLines(2)
 
@@ -1513,7 +1513,7 @@ local function buildFooter(frame)
   bar:SetFrameLevel(foot:GetFrameLevel() + 10)
   bar:EnableMouse(true)
   RF.Theme.ApplyBackdrop(bar, "bgCard", "statusAmber")
-  fontString(bar, 12, "textPrimary", 10, -12, 180):SetText("Discard changes?")
+  fontString(bar, 13, "textPrimary", 10, -12, 180):SetText("Discard changes?")
   w.discardBtn = button(bar, 80, "Discard", confirmDiscard, "danger")
   w.keepBtn = button(bar, 104, "Keep editing", hideAsk)
   w.keepBtn:SetPoint("RIGHT", bar, "RIGHT", -6, 0)

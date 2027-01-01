@@ -132,9 +132,9 @@ end
 
 -- Our own, in Media/Fonts (free to ship: OFL.txt there). By name, without spaces.
 local OUR_FONTS = {
-  "Montserrat Narrow", "PT Sans Narrow", "Archivo Semi Condensed", "Atkinson Hyperlegible", "Barlow",
+  "Outfit", "Urbanist", "Montserrat Narrow", "PT Sans Narrow", "Archivo Semi Condensed", "Atkinson Hyperlegible", "Barlow",
   "Barlow Condensed", "Exo 2", "Figtree", "Fira Sans Condensed", "League Spartan", "Montserrat", "Oswald",
-  "Outfit", "Poppins", "Rajdhani", "Roboto Condensed", "Sofia Sans Semi Condensed", "Urbanist",
+  "Poppins", "Rajdhani", "Roboto Condensed", "Sofia Sans Semi Condensed",
 }
 local ourPaths = {}
 for i = 1, #OUR_FONTS do

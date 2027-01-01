@@ -16,8 +16,8 @@ RF.Profile = Profile
 -- Built-in baseline defaults (overridden by Data.lua guildDefaults when present).
 Profile.DEFAULTS = {
   ["core.theme"] = "glass", -- Single skin: Atmospheric Glass (kept in DEFAULTS for legacy compatibility)
-  ["core.font"] = "PT Sans Narrow",
-  ["core.hudFont"] = "Montserrat Narrow",
+  ["core.font"] = "Outfit",
+  ["core.hudFont"] = "Outfit",
   ["core.fontOutline"] = "OUTLINE",
   ["core.fontShadow"] = true,
   ["core.barTexture"] = "Flat",
