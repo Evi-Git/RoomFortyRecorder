@@ -355,7 +355,7 @@ test("aura healers: who comes back in a fight gets their own seat and place agai
   healer(27, function(G)
     G.both()
     local own, other = seat(G, "raid26"), seat(G, "raid27")
-    local was = place(own)
+    local was, gap = place(own), place(other)
     G.fight()
     local back = G.roster[26]
     table.remove(G.roster, 27)
@@ -372,7 +372,7 @@ test("aura healers: who comes back in a fight gets their own seat and place agai
     assertEqual(place(own), was)
     assertEqual(seat(G, "raid26"), other)
     assertFalse(other.slots.row.enabled, "P27's name is on it")
-    assertTrue(place(other) ~= was)
+    assertTrue(place(other) ~= was and place(other) ~= gap, "at the end")
   end)
   healer(20, function(G) -- with seats to spare: no new one for someone who has one
     G.both()
@@ -454,7 +454,12 @@ test("aura healers: one more look, two seconds later, catches raid frames that a
       right(when)
     end
 
-    -- At the end of a fight: one that waited with sorting, and one with a newcomer's frame.
+    -- At the end of a fight: one that waited with sorting, then one with a newcomer's frame.
+    G.peace()
+    swap()
+    G.settle()
+    right("sorted after a fight")
+    G.fight()
     G.addFrames(7)
     state[7].hidden = true
     G.roster[7] = { "Newman", "DAMAGER", class = "MAGE", group = 2 }
@@ -464,7 +469,7 @@ test("aura healers: one more look, two seconds later, catches raid frames that a
     swap()
     state[7].hidden = nil
     G.settle()
-    right("after a fight")
+    right("made after a fight")
     assertEqual(glowsOn(seat(G, "raid7")), G.frames[7])
 
     -- A change while a look is still to come gets one of its own, two seconds after it.
