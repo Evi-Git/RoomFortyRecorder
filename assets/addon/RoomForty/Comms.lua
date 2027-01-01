@@ -27,8 +27,8 @@ Comms.MAX_WIRE_BYTES = 255
 Comms.MAX_INBOUND_CHUNKS = 64
 Comms.ASSEMBLY_TTL = 30
 Comms.MAX_OUTBOUND_QUEUE = 128
--- A background message held up this long starts over: receivers forget a half one
--- after `ASSEMBLY_TTL`.
+-- A message held up halfway this long starts over: receivers forget a half one after
+-- `ASSEMBLY_TTL`.
 local STALL = 20
 
 -- Restriction types from live 12.1.7 LFR probe (§7.4).
@@ -476,8 +476,8 @@ function Comms.SetInEncounter(flag)
     end
   end
   inEncounter = (flag == true)
-  if not inEncounter and not Comms.IsLockedDown() and #outboundQueue > 0 then
-    Comms.FlushQueue()
+  if not inEncounter and #outboundQueue > 0 then
+    Comms.FlushQueue() -- or, while the game still says no, looks again every second
   end
 end
 
@@ -585,25 +585,29 @@ local function restartCutMessages()
   end
 end
 
+-- Locked: when to look again. The end of a pull calls us by itself, so not in one.
+local function waitForLock()
+  restartCutMessages() -- now: the fight may be over before the next try
+  if #outboundQueue > 0 and not inEncounter then
+    scheduleFlush(1.0)
+  end
+end
+
 --- Flush queued outbound wire frames when not locked down.
 function Comms.FlushQueue()
   if Comms.IsLockedDown() then
-    restartCutMessages()
-    if #outboundQueue > 0 then
-      scheduleFlush(1.0)
-    end
+    waitForLock()
     return 0
   end
   local sent = 0
   local i = 1
   while i <= #outboundQueue do
     if Comms.IsLockedDown() then
-      restartCutMessages() -- now: the fight may be over before the next try
-      scheduleFlush(1.0)
+      waitForLock()
       break
     end
     local held = outboundQueue[i].msg
-    if held.background and held.sent > 0 and RF.Now() - held.lastSent > STALL then
+    if held.sent > 0 and RF.Now() - held.lastSent > STALL then
       restart(i, held)
     end
     local item = outboundQueue[i]
