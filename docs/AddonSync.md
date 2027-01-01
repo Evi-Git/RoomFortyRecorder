@@ -190,8 +190,9 @@ that compares them with this pull. Shape, with an example:
   health, at most 3 of its kind); a boss that was not hit in the first 10 s; a boss in
   `LEFT_OUT` (`pace.mjs`), for one that is not the first boss frame in game.
 - **One odd pull changes nothing.** The longest kill says who the boss is and whether
-  there are several, or before the first kill the longest wipe. Pulls that saw it
-  differently are not compared with.
+  there are several, or before the first kill the longest wipe that saw a boss. If most
+  of the long wipes saw two bosses, there is no entry. Pulls that saw it differently are
+  not compared with.
 - At most 40 entries, the bosses pulled last. No raider names.
 - The hint (`reason: "pace"`) goes out when this part changed: a kill or a better
   pull, not every pull. An older server sends no `pace`, an older addon ignores it.
