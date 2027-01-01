@@ -109,7 +109,7 @@ test('a batch with one bad op changes nothing; a field needs its rule', async ()
   assert.equal(bad.body.error, 'A sound plays on gain, stack or fade');
   const half = await post('officer', 'always', [set(['rules', 'uabc1234', 'sound'], 'Clear')]);
   assert.equal(half.status, 403);
-  assert.equal(half.body.error, "That sound rule isn't there any more");
+  assert.equal(half.body.error, "That rule isn't there any more");
   assert.deepEqual((await get('officer', 'always')).body.data, { rules: {} });
   await collab.close();
 });
@@ -121,7 +121,7 @@ test('at most 60 rules in a doc; a full one can still be changed', async () => {
   assert.equal((await post('officer', '3009', full)).status, 200);
   const more = await post('officer', '3009', [set(['rules', id(99)], RULE)]);
   assert.equal(more.status, 403);
-  assert.equal(more.body.error, 'A boss can have at most 60 sound rules');
+  assert.equal(more.body.error, 'A boss can have at most 60 rules');
   assert.equal((await post('officer', '3009', [set(['rules', id(0)], RULE)])).status, 200);
   assert.equal((await post('officer', '3009', [del(['rules', id(0)]), set(['rules', id(99)], RULE)])).status, 200);
   await collab.close();
@@ -262,7 +262,7 @@ test('pictures: they count towards the 60 rules of a doc', async () => {
   const full = Array.from({ length: LIMITS.rules }, (_, i) => (i % 2 ? set(['pictures', id(i)], ICON) : set(['rules', id(i)], RULE)));
   assert.equal((await post('officer', '3009', full)).status, 200);
   for (const op of [set(['pictures', id(99)], ICON), set(['rules', id(99)], RULE)]) {
-    assert.equal((await post('officer', '3009', [op])).body.error, 'A boss can have at most 60 sound rules');
+    assert.equal((await post('officer', '3009', [op])).body.error, 'A boss can have at most 60 rules');
   }
   await collab.close();
 });

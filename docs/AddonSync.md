@@ -863,7 +863,7 @@ it. Addons up to 0.2.14 play the sounds and skip the rest. The values and a samp
 | --- | --- | --- |
 | `show.as` | `icon`, `bar`, `text` (big) or `ring` when `unit` is `me` or `cotank`; `glow` (raid frames) when it is `raid`; no picture on `boss` | |
 | `show.text` | optional, 1 to 24 characters: what a `text` says instead of `name`. Can be left over with another `as` | |
-| `look.maxDur` | 1 to 600 seconds, can have a decimal | `maxDuration`: the aura's whole length, this number included; never an aura without an end |
+| `look.maxDur` | 1 to 600 seconds, can have a decimal | `maxDuration`: the aura's whole length, this number included. An aura without an end never passes |
 | `look.dispel` | `Magic`, `Curse`, `Disease`, `Poison` or `Bleed` | `includeDispelTypes = { [dispel] = true }` |
 | `look.boss` | `true` or absent | `isBossAura = true` |
 

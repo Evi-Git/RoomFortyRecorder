@@ -171,7 +171,7 @@ export const authorizeAuraOp = async (person, op, doc, ctx) => {
   const exists = Object.hasOwn(rules, id);
   if (op.path.length === 3) {
     // A field of a rule that isn't there would leave a half-made one (removing is a no-op).
-    if (!exists) return op.op === 'set' ? "That sound rule isn't there any more" : true;
+    if (!exists) return op.op === 'set' ? "That rule isn't there any more" : true;
     const next = { ...rules[id], [field]: op.value };
     if (op.op === 'del') delete next[field];
     // One that didn't fit before (a server from before pictures took the change) stays editable.
@@ -180,7 +180,7 @@ export const authorizeAuraOp = async (person, op, doc, ctx) => {
   if (op.op !== 'set' || exists) return true;
   if (Object.hasOwn(others, id)) return MSG.twice;
   if (Object.keys(rules).length + Object.keys(others).length >= LIMITS.rules) {
-    return `A boss can have at most ${LIMITS.rules} sound rules`;
+    return `A boss can have at most ${LIMITS.rules} rules`;
   }
   return true;
 };
