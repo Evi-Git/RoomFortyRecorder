@@ -711,6 +711,33 @@ mocked(function(env)
     RF.Profile.ResetActiveProfileOverrides()
   end)
 
+  test("Highlight off: the last 3 seconds look like the ones before, in every style", function()
+    _G.RoomFortyDB = nil
+    RF.Profile.Init()
+    local function color(c) return c and string.format("%.2f %.2f %.2f %.2f", c[1], c[2], c[3], c[4] or 1) or "none" end
+    --- Everything that can turn red or amber on a reminder with `left` seconds to go.
+    local function look(mode, left)
+      local list = row("h" .. mode .. left, mode, left)
+      list[1].urgent = left <= 3
+      Display.ClearReminders()
+      Display.RenderReminders(list)
+      local w = Display.GetItemPool()[1]
+      local tag = string.match(tostring(w.label:GetText()), "|cff(%x+)%([%d%.]+%)|r") or ""
+      return table.concat({
+        color(w.label._color), color(w.timer._color), color(w._bdColor), color(w.iconFrame._bdColor),
+        color(w.bar._barColor), color(w.ring and w.ring.swipe and w.ring.swipe._swipeColor), tag,
+      }, " | ")
+    end
+    for _, mode in ipairs({ "text", "icontext", "bar", "icon", "circle" }) do
+      RF.Profile.SetOverride("reminders.iconGlow", true)
+      if mode ~= "circle" then assertTrue(look(mode, 2) ~= look(mode, 6), mode .. ": on") end
+      RF.Profile.SetOverride("reminders.iconGlow", false)
+      assertEqual(look(mode, 2), look(mode, 6), mode)
+    end
+    Display.ClearReminders()
+    RF.Profile.ResetActiveProfileOverrides()
+  end)
+
   test("Plan-look N1: a glow name is limited to 64 characters, not bytes", function()
     local parse = Rem.NoteParser.ParseGlowUnits
     local long = string.rep("\195\169", 64) -- 64 characters in 128 bytes

@@ -95,8 +95,9 @@ local HIGHLIGHT = { kind = "toggle", key = "reminders.iconGlow", label = "Highli
 
 local BARRIER, SPIRIT_LINK = "Interface\\Icons\\Spell_Holy_PowerWordBarrier", "Interface\\Icons\\Spell_Shaman_SpiritLink"
 
+-- In its last seconds, for who wants to see that: as the live reminders do.
 local function isUrgent(rem)
-  return rem <= 3, rem <= 3 and setting("reminders.iconGlow", true) == true
+  return rem <= 3 and setting("reminders.iconGlow", true) == true
 end
 
 local icons = {
@@ -155,11 +156,11 @@ function icons.layout(stage, samples, sideways)
 end
 
 function icons.draw(item, _, rem)
-  local urgent, glow = isUrgent(rem)
+  local urgent = isUrgent(rem)
   item.timer:SetText(timeLeft(rem))
   local c = RF.Theme.GetColor(urgent and "statusAmber" or "textPrimary")
   item.timer:SetTextColor(c[1], c[2], c[3], 1)
-  local border = RF.Theme.GetColor(glow and "statusRed" or "borderHairline")
+  local border = RF.Theme.GetColor(urgent and "statusRed" or "borderHairline")
   item:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
 end
 
@@ -175,6 +176,7 @@ local text = {
     { kind = "slider", key = "reminders.textSpacing", label = "Space between", min = 2, max = 24, step = 2 },
     TENTHS,
     { kind = "dropdown", key = "reminders.textGrowth", label = "New ones go", options = GROW_2 },
+    HIGHLIGHT,
     { kind = "toggle", key = "reminders.groupTextEnabled", label = "Show big text reminders" },
   },
 }
@@ -224,6 +226,7 @@ local bars = {
     TENTHS,
     { kind = "dropdown", key = "reminders.growth", label = "New ones go", options = GROW_2 },
     { kind = "toggle", key = "reminders.barTwoLine", label = "Two lines for long names" },
+    HIGHLIGHT,
     { kind = "toggle", key = "reminders.groupBarsEnabled", label = "Show reminder bars" },
   },
 }
@@ -273,14 +276,14 @@ function bars.layout(stage, samples)
 end
 
 function bars.draw(row, _, rem, progress)
-  local urgent, glow = isUrgent(rem)
+  local urgent = isUrgent(rem)
   row.bar:SetValue(progress)
   local fill = RF.Theme.GetColor(urgent and "statusRed" or "accentCyan")
   row.bar:SetStatusBarColor(fill[1], fill[2], fill[3], urgent and 0.62 or 0.48)
   row.timer:SetText(timeLeft(rem))
   local c = RF.Theme.GetColor(urgent and "statusAmber" or "accentText")
   row.timer:SetTextColor(c[1], c[2], c[3], 1)
-  local border = RF.Theme.GetColor(glow and "statusRed" or "borderHairline")
+  local border = RF.Theme.GetColor(urgent and "statusRed" or "borderHairline")
   row:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
 end
 
@@ -322,8 +325,7 @@ function circles.layout(stage, samples, sideways)
 end
 
 function circles.draw(item, sample, rem)
-  local _, glow = isUrgent(rem)
-  local c = RF.Theme.GetColor(glow and "statusAmber" or "textPrimary")
+  local c = RF.Theme.GetColor(isUrgent(rem) and "statusAmber" or "textPrimary")
   item.ring:SetSwipeColor(c[1], c[2], c[3], 1)
   item.ring:SetRemaining(rem, sample.dur)
   item.label:SetText(RF.Widgets.FormatRingLabel(sample.icon, sample.name, timeLeft(rem)))

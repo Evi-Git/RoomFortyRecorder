@@ -415,7 +415,7 @@ end
 
 local function paintPreview(rem)
   local p = w.preview
-  local urgent = rem <= 3
+  local urgent = rem <= 3 and setting("reminders.iconGlow", true) == true
   local text = RF.Preview.FormatRemaining(rem, setting("reminders.decimalsThreshold", 3))
   if p.urgent ~= urgent then
     p.urgent = urgent
