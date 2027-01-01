@@ -359,6 +359,133 @@ test("6.2 rolls: a ready check asks anew whether the leader's addon rolls (#378 
   assertFalse(raider.Loot.LeaderRuns())
 end)
 
+--- A raid whose journal and lockouts can be read: `c.killed["id-difficulty"]` is a boss
+--- that character killed this week.
+local BOSSES = { { "First", 3420 }, { "Second", 3421 }, { "Third", 3422 } }
+local function savedRaid()
+  local w, old, new, raider, officer = W.raid(function(env, c)
+    game(env, c)
+    c.killed = {}
+    env.GetInstanceInfo = function() return "Somewhere", c.instance or "none", c.difficulty, "", 30, 0, true, 2900, 20 end
+    env.C_EncounterJournal = { GetInstanceForGameMap = function(map) return map == 2900 and 1300 or nil end }
+    env.EJ_GetEncounterInfoByIndex = function(i, instance)
+      local boss = instance == 1300 and BOSSES[i]
+      if boss then return boss[1], "", 2600 + i, 1, "", 1300, boss[2], 2900 end
+    end
+    env.C_RaidLocks = { IsEncounterComplete = function(map, id, difficulty)
+      return map == 2900 and c.killed[id .. "-" .. difficulty] == true
+    end }
+  end, { ROLLS, "RoomForty_Loot/Check.lua" })
+  for _, c in ipairs(w.clients) do
+    c.RF.ReadyCheck = { RunVersionCheck = function() end, GetActiveVersionReqId = function() end }
+  end
+  old.RF.Profile.SetOverride("loot.run", true)
+  W.advance(w, 3)
+  return w, old, new, raider, officer, { old, new, raider, officer }
+end
+
+local function readyCheck(w)
+  for _, c in ipairs(w.clients) do
+    c.fire("READY_CHECK")
+    c.RF.FireCallback("READY_CHECK_STARTED")
+  end
+  W.advance(w, 8)
+end
+
+test("6.2 rolls: nobody passes on trust where the leader was saved to the boss (#378 C3)", function()
+  local w, old, new, raider, officer, all = savedRaid()
+  old.killed["3421-15"] = true
+  old.fire("UPDATE_INSTANCE_INFO") -- the game has read the lockouts
+  W.advance(w, 1)
+  kill(all, 3420)
+  drop(all, 1, RING)
+  W.deliver(w)
+  W.advance(w, 1)
+  assertEqual(list(raider.rolls), "1:0", "another boss: at once, as ever")
+  W.advance(w, 15)
+
+  -- The leader gets no window on the one they are saved to.
+  kill(all, 3421)
+  drop({ new, raider, officer }, 2, HELM)
+  W.advance(w, 4)
+  assertEqual(said(raider, "may get no roll"), 0)
+  W.advance(w, 30)
+  for _, c in ipairs({ new, raider, officer }) do assertEqual(#c.rolls, 1, c.name .. " left the window up") end
+  assertEqual(said(raider, "may get no roll"), 1)
+  drop({ new, raider, officer }, 3, RING)
+  W.advance(w, 30)
+  assertEqual(said(raider, "may get no roll"), 1, "once a boss")
+
+  -- Should the game let them roll after all, their word still passes it for everyone.
+  kill(all, 3421)
+  drop(all, 4, HELM)
+  W.advance(w, 10)
+  assertEqual(old.rolls[#old.rolls], "4:1")
+  assertEqual(raider.rolls[#raider.rolls], "4:0")
+  assertEqual(said(raider, "may get no roll"), 1)
+end)
+
+test("6.2 rolls: a drop of a boss we don't know waits for word while the leader is saved to any (#378 C3)", function()
+  local w, old, _, raider, _, all = savedRaid()
+  drop(all, 1, RING)
+  W.advance(w, 1)
+  assertEqual(list(raider.rolls), "1:0", "saved to nothing: at once")
+  w, old, _, raider, _, all = savedRaid()
+  old.killed["3421-15"] = true
+  readyCheck(w)
+  drop({ raider }, 1, RING)
+  W.advance(w, 30)
+  assertEqual(#raider.rolls, 0)
+  -- In a fight it is the boss we are fighting, not the one before.
+  kill(all, 3420)
+  raider.RF.EncounterBus = { GetState = function() return { inEncounter = true, encounterId = 3421 } end }
+  drop({ raider }, 2, HELM)
+  W.advance(w, 1)
+  assertEqual(#raider.rolls, 0)
+  raider.RF.EncounterBus = nil
+  drop({ raider }, 3, TOKEN)
+  W.advance(w, 1)
+  assertEqual(list(raider.rolls), "3:0")
+end)
+
+test("6.2 check: the loot leader hears before the pull which bosses they already killed (#378 C3)", function()
+  local w, old, new, raider, _, all = savedRaid()
+  local function warned(c) return said(c, "You already killed") end
+  readyCheck(w)
+  assertEqual(warned(old), 0)
+  old.killed["3421-15"], old.killed["3422-15"], old.killed["3420-16"] = true, true, true
+  new.killed["3421-15"] = true
+  readyCheck(w)
+  assertEqual(warned(old), 1)
+  assertEqual(said(old, "You already killed Second, Third this week"), 1)
+  assertEqual(warned(new) + warned(raider), 0)
+  readyCheck(w)
+  assertEqual(warned(old), 1, "the same bosses are said once")
+  old.Loot.Command("")
+  assertEqual(warned(old), 2, "/tk loot says it whenever asked")
+  new.Loot.Command("")
+  assertEqual(warned(new), 0, "they don't lead loot")
+
+  -- What this raid kills itself is no reason to warn, also after a /reload.
+  kill(all, 3421)
+  kill(all, 3420)
+  old.killed["3420-15"] = true
+  readyCheck(w)
+  assertEqual(said(old, "You already killed Third this week"), 1)
+  old.fire("PLAYER_ENTERING_WORLD", false, true)
+  W.advance(w, 3)
+  readyCheck(w)
+  assertEqual(warned(old), 3)
+  -- The next raid can be another one.
+  old.fire("GROUP_LEFT")
+  readyCheck(w)
+  assertEqual(said(old, "You already killed First, Second, Third this week"), 1)
+  -- On Mythic what you killed is dead in the one raid you can enter.
+  for _, c in ipairs(all) do c.difficulty = 16 end
+  readyCheck(w)
+  assertEqual(warned(old), 4)
+end)
+
 test("6.2 rolls: a leader who reloads with the addon on is trusted again by themselves", function()
   local w, old, _, raider = raid(true)
   local back = W.client(w, old.name, old.env.RoomFortyDB, true, game, { ROLLS })

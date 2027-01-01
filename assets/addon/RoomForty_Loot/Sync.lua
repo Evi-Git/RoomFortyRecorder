@@ -17,6 +17,7 @@ local ROLL_AGE = 60
 local HAND_OVER_AGE = 12 * 3600 -- never into the next raid night
 local SYNC_AGAIN = 20 -- seconds before the same asker is answered again
 local SEND_TRIES = 3
+local MAX_SAVED_BOSSES = 40
 -- Changes others must hear: saved until they leave. L_SYNC and L_STATE are
 -- asked for afresh instead.
 local SAVED = {
@@ -36,8 +37,10 @@ local replies = {} -- asker key -> { want = { sid = true }, lead = bool }
 local replyEra = 0 -- bumped when `replies` is forgotten: older timers are void
 local asked = false
 local registered = false
-local runs = {} -- council key -> their addon said it rolls for the raid (L_RUN): true, or "flex"
-local saidRun = false -- the same about ours, as this group last heard it
+-- Council key -> what their addon said about rolling for the raid (L_RUN): `{ flex, saved }`,
+-- with `saved` the bosses they may get no roll on. Nil: it doesn't roll.
+local runs = {}
+local saidRun, saidSaved = false, "" -- the same about ours, as this group last heard it
 local runMsg = nil -- our last L_RUN, while Comms may still hold it
 local runSoon = false
 local heardLead = nil -- the raid leader's key when their name doesn't load here (`inOurGroup`)
@@ -847,7 +850,13 @@ end
 function handle.L_RUN(data, sender)
   local by = inOurGroup(sender)
   if not by or not Setup.IsCouncil(by) then return end
-  runs[by] = data.on == 1 and (data.f == 1 and "flex" or true) or nil
+  local run = data.on == 1 and { flex = data.f == 1, saved = {} } or nil
+  for i = 1, run and type(data.x) == "table" and MAX_SAVED_BOSSES or 0 do
+    local boss = int(data.x[i], 1, 1000000)
+    if not boss then break end
+    run.saved[boss] = true
+  end
+  runs[by] = run
 end
 
 -- ---- Catching up: L_SYNC and L_STATE ---------------------------------------
@@ -1105,7 +1114,7 @@ end
 local function forgetGroup()
   leaveSessions()
   replies, lastReply, early, earlyLead = {}, {}, {}, {}
-  runs, saidRun, heardLead = {}, false, nil
+  runs, saidRun, saidSaved, heardLead = {}, false, "", nil
   replyEra = replyEra + 1
   for key, entry in pairs(outbox) do
     if not SAVED[entry.kind] then outbox[key] = nil end
@@ -1371,11 +1380,15 @@ Loot.InRaid = inRaid
 function Loot.TellRun(again)
   if not registered or not inRaid() then return end
   local on = Loot.Running() and (Loot.IsGuildRaid())
-  if on == saidRun and not (on and again and not RF.Comms.IsWaiting(runMsg)) then return end
-  saidRun = on
+  local x = {}
+  for i, boss in ipairs(on and Loot.SavedBosses and Loot.SavedBosses() or {}) do x[i] = boss.id end
+  local saved = table.concat(x, " ")
+  if on == saidRun and saved == saidSaved and not (on and again and not RF.Comms.IsWaiting(runMsg)) then return end
+  saidRun, saidSaved = on, saved
   -- Not through the outbox: that waits for the plan a ready check sends, and is gone when
   -- loot is switched off. Comms lets this one go first and keeps it through a fight.
-  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = on and 1 or 0, f = 1 }) -- f: in flex Mythic too
+  -- f: in flex Mythic too. x: not for these bosses.
+  local _, _, _, _, msg = RF.Comms.Send("L_RUN", { on = on and 1 or 0, f = 1, x = x[1] and x or nil })
   runMsg = msg
 end
 
@@ -1396,11 +1409,14 @@ local function inFlexMythic()
 end
 
 --- Is the loot leader there, with an addon that said it rolls for the raid? Not for the
---- leader. Offline or far from the boss, they get no roll of their own.
-function Loot.LeaderRuns()
+--- leader. Offline or far from the boss, they get no roll of their own. Nor, maybe, on a
+--- boss they killed before (`boss`: whose drop it is, if we know): then also returns true.
+function Loot.LeaderRuns(boss)
   local key = Loot.LootLeader()
-  if not registered or not key or key == RF.GetPlayerKey() or not runs[key] then return false end
-  if runs[key] ~= "flex" and inFlexMythic() then return false end
+  local run = key and runs[key]
+  if not registered or not run or key == RF.GetPlayerKey() then return false end
+  if not run.flex and inFlexMythic() then return false end
+  if next(run.saved) and not (boss and not run.saved[boss]) then return false, true end
   local m = roster()[key]
   if not m or not m.online then return false end
   -- No answer, or a hidden one, is no yes: then we wait for word of each roll.
@@ -1472,6 +1488,7 @@ function Loot:OnEnable()
   if eventFrame then
     eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
     eventFrame:RegisterEvent("READY_CHECK")
+    eventFrame:RegisterEvent("UPDATE_INSTANCE_INFO")
   end
   Session.Prune(db().lootSessions, RF.ServerTime())
   if not inGroup() then
@@ -1491,13 +1508,14 @@ function Loot:OnDisable()
   if not registered then return end
   if saidRun and inRaid() then RF.Comms.Send("L_RUN", { on = 0 }) end
   registered = false
-  runs, saidRun = {}, false
+  runs, saidRun, saidSaved = {}, false, ""
   for _, kind in ipairs(KINDS) do
     RF.Comms.UnregisterHandler(kind, Loot)
   end
   if eventFrame then
     eventFrame:UnregisterEvent("GROUP_ROSTER_UPDATE")
     eventFrame:UnregisterEvent("READY_CHECK")
+    eventFrame:UnregisterEvent("UPDATE_INSTANCE_INFO")
   end
   early, earlyLead, replies, lastReply, asked = {}, {}, {}, {}, false
   replyEra = replyEra + 1
@@ -1524,6 +1542,8 @@ if RF.IsWoW then
       runs = {}
       pump() -- the guild may have loaded since the last look at who is here
       return Loot.TellRunSoon()
+    elseif event == "UPDATE_INSTANCE_INFO" then
+      return Loot.TellRun() -- which bosses we already killed is known from now on
     end
     Loot.OnRosterUpdate()
   end)
