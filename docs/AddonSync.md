@@ -31,6 +31,7 @@ elsewhere; a part the caller can't see is empty (`[]`, `{}`) or `null`.
   loot: { scope, season, items, chars, setup } | null,           // lootView
   timerOverrides: {},                      // reserved for RoomForty_Timers (PR 6)
   timerLengths: { "<encounterId>-<difficultyId>": Learned },     // planView
+  pace: { "<encounterId>-<difficultyId>": Pace },                // planView
   auraRules: { "<always|encounterId>": Rule[] } }                // planView (AuraRules.md)
 ```
 
@@ -134,6 +135,32 @@ plan. At most 2000 casts (`truncated: true` past that).
 - **Not handled yet:** hand-written notes for Lost Explorers and Ula'tek, where Northern
   Sky and the boss mods divide the fight differently. They need a table per boss.
 
+### `pace`
+
+How much health the boss had in our last kill and in our best pull, for the bar
+that compares them with this pull. Shape, with an example:
+[`pace-contract.json`](../tools/addon/pace-contract.json). Made by
+`guild-cloud-server/pace.mjs` from the line in every pull's report
+([PullDesk.md](PullDesk.md), "The boss's health line").
+
+- **`hp`**: one value every 3 s from the pull on, in tenths of a percent, at most
+  400. A line with all its values (`seconds / 3`, rounded down, plus one) goes to
+  the end of the pull, so a kill's ends at about 0. A shorter one stops where it
+  can't be compared any more: the boss got health back, or the log has a hole.
+- **`kill`** is the newest kill. **`best`** is the wipe with the least health left,
+  then the longest one; `left` says how much. Where the boss gets health back,
+  `left` and the choice go by the percent the app recorded, as on the Dashboard.
+- **Pulls that count:** the guild's own with a log of ours. No imports, pickup
+  groups or resets. Normal, Heroic and Mythic each have their own; flex Mythic (233)
+  is 16.
+- **No entry:** a fight with two or more bosses (another enemy with 30% of the boss's
+  health, at most 3 of its kind), in the last kill or, before there is one, in any
+  wipe; a boss that was not hit in the first 10 s; a boss in `LEFT_OUT` (`pace.mjs`),
+  for one that is not the first boss frame in game.
+- At most 40 entries, the bosses pulled last. No raider names.
+- The hint (`reason: "pace"`) goes out when this part changed: a kill or a better
+  pull, not every pull. An older server sends no `pace`, an older addon ignores it.
+
 ### `roster`
 
 `players: { <pid>: { name, role } }` (no Discord ids or notes),
@@ -209,13 +236,14 @@ must be added to the council by hand; ours needs no setup from anyone.
 
 On the event stream (`/api/guild/:guild/events`), `event: addonBundle`,
 `data: { reason, reasons }` with reasons from `plan`, `auras`, `roster`, `loot`,
-`permissions`. No
+`permissions`, `timers`, `pace`. No
 ids or data: the Toolkit refetches the bundle (an unchanged hash costs a 304).
 Coalesced on the server for 1 s; the Toolkit should still debounce.
 
 | Change | Who is told |
 | --- | --- |
 | Any cooldown plan or aura sound list, the roster team, Loot settings | everyone connected |
+| A new last kill or best pull (`pace`) | everyone connected |
 | A wishlist | its owner and connected lootEdit |
 | Sims or ledger rows | the same people `lootSims` / `lootLedger` go to (owners and lootEdit) |
 | A person's permissions (role, bucket or override) | that person; everyone for a guild-wide change |
