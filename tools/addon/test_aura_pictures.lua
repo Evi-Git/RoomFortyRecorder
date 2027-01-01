@@ -98,6 +98,16 @@ local function raid(n)
   return list
 end
 
+-- What the glows on a raider's frame let through, by how long it may last.
+local function glowing(c)
+  local out = {}
+  for key, slot in pairs(c.enabled and c.slots or {}) do
+    if slot.enabled and string.find(key, "^pic") and slot.candidates.maxDuration > 0 then out[#out + 1] = slot.candidates.maxDuration end
+  end
+  table.sort(out)
+  return table.concat(out, " ")
+end
+
 -- `n` rules with a look each, `from` on.
 local function many(unit, as, n, from)
   local out = {}
@@ -391,16 +401,6 @@ test("aura pictures: hidden in a fight, glows move up at once and the others kee
   end)
 end)
 
--- What the glows on a raider's frame let through, by how long it may last.
-local function glowing(c)
-  local out = {}
-  for key, slot in pairs(c.enabled and c.slots or {}) do
-    if slot.enabled and string.find(key, "^pic") and slot.candidates.maxDuration > 0 then out[#out + 1] = slot.candidates.maxDuration end
-  end
-  table.sort(out)
-  return table.concat(out, " ")
-end
-
 test("aura pictures: the bosses share the raid's buttons, and each one shows its own glows", function()
   game({ always = { rule("ua", "raid", "glow", { maxDur = 1 }) }, ["3009"] = { rule("ub", "raid", "glow", { maxDur = 91 }), rule("uc", "raid", "glow", { maxDur = 92 }) },
     ["3010"] = { rule("ud", "raid", "glow", { maxDur = 101 }) } }, function(G)
@@ -469,6 +469,29 @@ test("aura pictures: filters the game refuses switch that one glow off, and neve
     assertEqual(glowing(c), "1 101", "the next look tries again")
     assertEqual(#G.chat, 1, "said once")
     assertTrue(string.find(G.chat[1], "Guild pictures on raid frames failed", 1, true) ~= nil, G.chat[1])
+  end)
+end)
+
+test("aura pictures: a game that quietly refuses filters in a fight shows no glow, rather than a wrong one", function()
+  local docs = { ["3009"] = { rule("ub", "raid", "glow", { maxDur = 91 }) }, ["3010"] = { rule("uc", "raid", "glow", { maxDur = 101 }) } }
+  game(docs, function(G)
+    G.addFrames(3)
+    G.on()
+    local c = on(G, "raid3", true)
+    G.pull(3009)
+    assertEqual(glowing(c), "91")
+    G.refuse = function() return G.secret and "silent" or nil end
+    G.over() -- refused while it is locked, taken after it
+    G.pull(3010)
+    assertEqual(glowing(c), "", "not the last boss's")
+  end)
+  game(docs, function(G) -- a login in the fight: new buttons, and no filters for them
+    G.addFrames(3)
+    G.refuse = function() return "silent" end
+    G.secret, G.boss = true, 3009
+    G.RF.EncounterBus.StartEncounter(3009, "Boss", 16, 3)
+    G.on()
+    assertEqual(glowing(on(G, "raid3", true)), "", "nothing passes, and not everything")
   end)
 end)
 
@@ -592,7 +615,23 @@ test("aura pictures: a login in a boss fight makes them at once", function()
     G.RF.EncounterBus.StartEncounter(3009, "Boss", 16, 3) -- as after ENCOUNTER_RECOVERED
     G.on()
     assertEqual(showing(on(G, "player")), "icon1 text2")
-    assertEqual(showing(on(G, "raid3", true)), "pic1")
+    assertEqual(glowing(on(G, "raid3", true)), "8")
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura pictures: after a /reload in a fight, they come as soon as the boss is known again", function()
+  game({ always = { rule("ua", "me", "icon") }, ["3009"] = { rule("ub", "me", "text"), rule("uc", "raid", "glow") } }, function(G)
+    G.addFrames(3)
+    G.secret, G.boss = true, 3009
+    local now = G.RF.ServerTime()
+    G.RF.Profile.GetDB().activeEncounter = { encounterId = 3009, difficultyId = 16, startedEpoch = now, phaseStartedEpoch = now }
+    G.on()
+    assertEqual(showing(on(G, "player")), "icon1")
+    assertEqual(glowing(on(G, "raid3", true)), "")
+    assertTrue(G.RF.EncounterBus.RecoverEncounterOnLogin())
+    assertEqual(showing(on(G, "player")), "icon1 text2")
+    assertEqual(glowing(on(G, "raid3", true)), "8")
     assertEqual(#G.chat, 0)
   end)
 end)
