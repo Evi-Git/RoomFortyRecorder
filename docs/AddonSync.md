@@ -872,7 +872,9 @@ it. Addons up to 0.2.14 play the sounds and skip the rest. The values and a samp
   `CanApplyIdentityCandidateFilters`), so a picture also shows for look-alikes. The
   Toolkit page names them.
 - **When:** as long as the aura lasts. `on` and `every` are only for the sound; `who`
-  and `diffs` are for both.
+  (who sees it) and `diffs` are for both, and read the same way.
+- **Fits:** the server never sends a picture that isn't allowed for its `unit`, nor a
+  `show` or `look` on its own.
 - **At most 30** picture rules show on one boss: the `always` ones get a place first,
   then the boss's; within each on me, then co-tank, then raid, then by id. The server
   sends all of them and the page warns.
