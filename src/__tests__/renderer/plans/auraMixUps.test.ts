@@ -1,0 +1,233 @@
+// Which other debuffs a picture also lights up for (plans/auras/mixUps.ts).
+import fs from 'fs';
+import path from 'path';
+import {
+  firstLook,
+  lengthHint,
+  mixUps,
+  mixUpText,
+} from '../../../renderer/plans/auras/mixUps';
+import {
+  AuraRule,
+  Debuff,
+  Look,
+  PICTURE_LIMITS,
+} from '../../../renderer/plans/auras/model';
+import { DISPELS, PICTURES } from '../../../renderer/plans/auras/pictures';
+
+const debuff = (
+  id: number,
+  name: string,
+  seconds: number,
+  extra: Partial<Debuff> = {},
+): Debuff => ({
+  id,
+  name,
+  pulls: 3,
+  people: 4,
+  seconds,
+  typical: seconds,
+  stacks: 0,
+  refreshed: false,
+  tanks: 1,
+  ...extra,
+});
+const BRAND = debuff(900101, 'Synthetic Brand', 8);
+const rule = (look: Look, extra: Partial<AuraRule> = {}): AuraRule => ({
+  spellId: 900101,
+  name: 'Synthetic Brand',
+  on: 'gain',
+  unit: 'me',
+  show: { as: 'icon' },
+  look,
+  ...extra,
+});
+const mythic = (...others: Debuff[]) => new Map([[16, [BRAND, ...others]]]);
+
+test('"at most" takes the number itself, and nothing longer', () => {
+  const seen = mythic(
+    debuff(1, 'Short', 3),
+    debuff(2, 'Same', 8.1),
+    debuff(3, 'Longer', 9),
+  );
+  expect(mixUps(rule({ maxDur: 8 }), seen)).toEqual({
+    also: ['Short', 'Same'],
+    unsure: [],
+    missesOwn: false,
+    compared: true,
+  });
+  expect(mixUpText(rule({ maxDur: 8 }), seen)).toBe(
+    'Also shows for: Short, Same.',
+  );
+  expect(mixUpText(rule({ maxDur: 8 }), mythic(debuff(3, 'Longer', 9)))).toBe(
+    'Only this one, as far as our pulls show.',
+  );
+});
+
+test('a length nobody measured never counts as the only one', () => {
+  const text = mixUpText(rule({ maxDur: 8 }), mythic(debuff(1, 'Endless', 0)));
+  expect(text).toBe('Length not known, so maybe also for: Endless.');
+  expect(
+    mixUpText(
+      rule({ maxDur: 8 }),
+      mythic(debuff(1, 'Endless', 0), debuff(2, 'Short', 3)),
+    ),
+  ).toBe(
+    'Also shows for: Short. Length not known, so maybe also for: Endless.',
+  );
+});
+
+test('renewed while it was on: the time we saw can be several in a row', () => {
+  const stacking = debuff(1, 'Stacking', 40, { refreshed: true });
+  expect(mixUps(rule({ maxDur: 8 }), mythic(stacking)).unsure).toEqual([
+    'Stacking',
+  ]);
+  expect(mixUps(rule({ maxDur: 40 }), mythic(stacking)).also).toEqual([
+    'Stacking',
+  ]);
+});
+
+test("each of the rule's difficulties is looked at on its own", () => {
+  const seen = new Map([
+    [15, [BRAND, debuff(1, 'Mark', 6), debuff(2, 'Heroic only', 2)]],
+    [16, [BRAND, debuff(1, 'Mark', 12), debuff(3, 'Mythic only', 2)]],
+  ]);
+  const also = (diffs?: number[]) =>
+    mixUps(rule({ maxDur: 8 }, { diffs }), seen).also;
+  // 12 s on Mythic, and still short enough on Heroic.
+  expect(also()).toEqual(['Mark', 'Heroic only', 'Mythic only']);
+  expect(also([16])).toEqual(['Mythic only']);
+  expect(mixUpText(rule({ maxDur: 8 }, { diffs: [14] }), seen)).toMatch(
+    /^No debuffs seen/,
+  );
+});
+
+test('our logs hold no dispel type and no boss debuffs, so nothing is certain then', () => {
+  const seen = mythic(debuff(1, 'Short', 3), debuff(2, 'Endless', 0));
+  expect(mixUpText(rule({ maxDur: 8, dispel: 'Magic' }), seen)).toBe(
+    "May also show for: Short. Length not known, so maybe also for: Endless. Our logs don't say which of them are Magic debuffs.",
+  );
+  expect(mixUpText(rule({ boss: true }), seen)).toBe(
+    "May also show for: Short, Endless. Our logs don't say which of them are boss debuffs.",
+  );
+  expect(
+    mixUpText(
+      rule({ maxDur: 2, dispel: 'Magic' }),
+      mythic(debuff(1, 'Short', 3)),
+    ),
+  ).toBe('Only this one, as far as our pulls show.');
+});
+
+test('on the co-tank: not the ones no tank ever got', () => {
+  const seen = mythic(
+    debuff(1, 'On tanks', 3),
+    debuff(2, 'On the others', 3, { tanks: 0 }),
+    debuff(3, 'Not told', 3, { tanks: undefined }),
+  );
+  const look = { maxDur: 8 };
+  expect(mixUps(rule(look, { unit: 'cotank' }), seen).also).toEqual([
+    'On tanks',
+    'Not told',
+  ]);
+  expect(mixUps(rule(look), seen).also).toHaveLength(3);
+});
+
+test('another spell of the same name is told apart by its ID', () => {
+  expect(
+    mixUpText(rule({ maxDur: 8 }), mythic(debuff(7, 'Synthetic Brand', 4))),
+  ).toBe('Also shows for: Synthetic Brand (7).');
+});
+
+test('a long list is not cut: each one is named', () => {
+  const many = Array.from({ length: 20 }, (_, i) => debuff(i + 1, `D${i}`, 2));
+  expect(mixUpText(rule({ maxDur: 8 }), mythic(...many))).toBe(
+    `Also shows for: ${many.map((d) => d.name).join(', ')}.`,
+  );
+});
+
+test('nothing to compare with: it says so', () => {
+  expect(mixUpText(rule({ maxDur: 8 }), new Map())).toMatch(/can't say/);
+  expect(mixUpText(rule({ maxDur: 8 }), new Map([[16, []]]))).toMatch(
+    /can't say/,
+  );
+  expect(mixUpText(rule({ maxDur: 8 }), null)).toMatch(/^On every boss/);
+});
+
+test('a picture starts with the length our pulls saw, longest difficulty first', () => {
+  const of = (...seconds: number[]) =>
+    firstLook(
+      900101,
+      new Map(
+        seconds.map((s, i) => [14 + i, [debuff(900101, 'Synthetic Brand', s)]]),
+      ),
+    );
+  expect(of(8)).toEqual({ maxDur: 8 });
+  expect(of(5.9, 8.2)).toEqual({ maxDur: 8 });
+  expect(of(8.4)).toEqual({ maxDur: 9 });
+  expect(of(0.2)).toEqual({ maxDur: 1 });
+  expect(of(600.2)).toEqual({ maxDur: 600 });
+  // No length, or one the server doesn't take.
+  expect(of(0)).toEqual({ boss: true });
+  expect(of(700)).toEqual({ boss: true });
+  expect(firstLook(900101, null)).toEqual({ boss: true });
+  // It shows for the debuff it was made for.
+  for (const s of [0.2, 5.9, 8.2, 8.4, 600.2])
+    expect(
+      mixUps(
+        rule(of(s)),
+        new Map([[16, [debuff(900101, 'Synthetic Brand', s)]]]),
+      ).missesOwn,
+    ).toBe(false);
+});
+
+test('a length that changes, or was seen once, is not taken for the real one', () => {
+  const of = (extra: Partial<Debuff>) => {
+    const seen = new Map([
+      [16, [debuff(900101, 'Synthetic Brand', 77.4, extra)]],
+    ]);
+    return [
+      firstLook(900101, seen),
+      lengthHint(rule({ boss: true }), seen),
+    ] as const;
+  };
+  const tooltip =
+    ' Use the length in its tooltip. If it has none, leave the length empty.';
+  expect(of({ typical: 23 })).toEqual([
+    { boss: true },
+    `Our pulls saw it last up to 77.4 s, mostly 23 s.${tooltip}`,
+  ]);
+  expect(of({ typical: 76.4 })[0]).toEqual({ boss: true });
+  expect(of({ typical: 77.2 })[0]).toEqual({ maxDur: 78 });
+  expect(of({ pulls: 1, people: 1 })[0]).toEqual({ boss: true });
+  expect(of({ pulls: 1, people: 2 })).toEqual([
+    { maxDur: 78 },
+    'Our pulls saw it last 77.4 s.',
+  ]);
+  expect(lengthHint(rule({ boss: true }), new Map())).toBe(
+    `Our pulls don't tell how long it lasts.${tooltip}`,
+  );
+});
+
+test("the debuff's own length: a picture too short for it", () => {
+  const seen = mythic();
+  expect(mixUps(rule({ maxDur: 7 }), seen).missesOwn).toBe(true);
+  expect(mixUps(rule({ dispel: 'Magic' }), seen).missesOwn).toBe(false);
+  expect(lengthHint(rule({ maxDur: 8 }), seen)).toBe(
+    'Our pulls saw it last 8 s.',
+  );
+});
+
+test('the lists and limits are the contract file’s', () => {
+  const { pictures } = JSON.parse(
+    fs.readFileSync(
+      path.resolve(
+        __dirname,
+        '../../../../tools/addon/aura-rules-contract.json',
+      ),
+      'utf8',
+    ),
+  );
+  expect(PICTURES).toEqual(pictures.as);
+  expect(DISPELS).toEqual(pictures.dispel);
+  expect(PICTURE_LIMITS).toEqual(pictures.limits);
+});

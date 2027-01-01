@@ -57,10 +57,12 @@ const PickerBody = ({
   value,
   inUse,
   onPick,
+  onNone,
 }: {
-  value: string;
+  value?: string;
   inUse: readonly string[];
   onPick: (name: string) => void;
+  onNone?: () => void;
 }) => {
   const [search, setSearch] = React.useState('');
   const box = React.useRef<HTMLDivElement>(null);
@@ -117,6 +119,15 @@ const PickerBody = ({
         onChange={(e) => setSearch(e.target.value)}
         className="h-8 shrink-0 rounded-md border border-input bg-walnut px-2 text-[13px] text-foreground-lighter"
       />
+      {onNone && !typed && (
+        <button
+          type="button"
+          onClick={onNone}
+          className="shrink-0 rounded-md border-0 bg-transparent px-1.5 py-1 text-left text-[13px] text-foreground-lighter hover:bg-panel-raised focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+        >
+          No sound, only the picture
+        </button>
+      )}
       <div className="min-h-0 overflow-y-auto">
         {groups.map((g) => (
           <div key={g.label} role="group" aria-label={g.label}>
@@ -156,24 +167,29 @@ const SoundPicker = ({
   inUse,
   disabled,
   onPick,
+  onNone,
 }: {
-  value: string;
+  /** Absent: the rule has no sound. */
+  value?: string;
   /** The sounds this list's rules use. */
   inUse: readonly string[];
   disabled?: boolean;
   onPick: (name: string) => void;
+  /** Takes the sound off; absent when the rule can't do without. */
+  onNone?: () => void;
 }) => {
   const [open, setOpen] = React.useState(false);
+  const shown = value ?? 'No sound';
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild disabled={disabled}>
         <button
           type="button"
-          aria-label={`Sound: ${value}`}
-          title={value}
+          aria-label={`Sound: ${shown}`}
+          title={shown}
           className="flex h-8 w-full items-center gap-1 rounded-md border border-input bg-walnut px-2 text-left text-[13px] text-foreground-lighter focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <span className="min-w-0 flex-1 truncate">{value}</span>
+          <span className="min-w-0 flex-1 truncate">{shown}</span>
           <ChevronDown size={14} aria-hidden="true" />
         </button>
       </PopoverTrigger>
@@ -191,6 +207,13 @@ const SoundPicker = ({
               setOpen(false);
               if (name !== value) onPick(name);
             }}
+            onNone={
+              onNone &&
+              (() => {
+                setOpen(false);
+                onNone();
+              })
+            }
           />
         </PopoverContent>
       )}

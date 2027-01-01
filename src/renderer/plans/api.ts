@@ -65,9 +65,16 @@ export const getDebuffs = (encounterId: number, difficultyId: number) =>
     difficultyId,
   });
 
-/** The aura sound docs that exist; an older server answers 404. */
+/**
+ * The aura sound docs that exist; an older server answers 404. `pictures`: this
+ * server knows pictures (missing on an older one); in a doc, its rules without a
+ * sound.
+ */
 export const listAuraDocs = () =>
-  call<{ docs: { id: string; rules?: number; broken?: boolean }[] }>({
+  call<{
+    docs: { id: string; rules?: number; pictures?: number; broken?: boolean }[];
+    pictures?: boolean;
+  }>({
     action: 'auraList',
   });
 

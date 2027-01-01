@@ -128,15 +128,19 @@ export type AddonUpdateNotice = {
   at: number;
 };
 
-/** One guild aura sound as the bundle sends it (`docs/AuraRules.md`). */
+/** One guild aura rule as the bundle sends it (`docs/AuraRules.md`). */
 export type AuraRule = {
   id: string;
   spellId: number;
   name: string;
   on: 'gain' | 'stack' | 'fade';
   unit: 'me' | 'cotank' | 'raid' | 'boss';
-  sound: string;
-  /** Absent: everyone hears it. */
+  /** Absent: only a picture. */
+  sound?: string;
+  /** A picture and what it goes by (`docs/AddonSync.md`, Pictures): both or neither. */
+  show?: { as: 'icon' | 'bar' | 'text' | 'ring' | 'glow'; text?: string };
+  look?: { maxDur?: number; dispel?: string; boss?: true };
+  /** Absent: for everyone. */
   who?: string[];
   /** Difficulty ids; absent: all. */
   diffs?: number[];
@@ -162,7 +166,7 @@ export type AddonBundle = {
   timerOverrides?: Record<string, unknown>;
   /** Learned boss timer lengths, by `encounterId-difficultyId` (newer servers). */
   timerLengths?: Record<string, unknown>;
-  /** Guild aura sounds, by `always` or encounter id (newer servers). */
+  /** Guild aura sounds and pictures, by `always` or encounter id (newer servers). */
   auraRules?: Record<string, AuraRule[]>;
   /** The caller's personal layer (absent on older servers). */
   personal?: { rev: number; owner: string; buckets: Record<string, unknown> };

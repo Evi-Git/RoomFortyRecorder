@@ -497,10 +497,15 @@ local function parse(text)
   return value()
 end
 
-test("aura sounds: the shared fixture's bundle registers as it says", function()
+local function readContract()
   local f = assert(io.open("tools/addon/aura-rules-contract.json"))
   local contract = parse(f:read("*a"))
   f:close()
+  return contract
+end
+
+test("aura sounds: the shared fixture's bundle registers as it says", function()
+  local contract = readContract()
   game(contract.sample.auraRules, function(G)
     G.role, G.roster[1][2], G.roster[3][2], G.difficulty = "TANK", "TANK", "HEALER", 15
     G.on()
@@ -511,6 +516,22 @@ test("aura sounds: the shared fixture's bundle registers as it says", function()
       one.id = "uvalid0"
       _G.RoomForty_Data = { auraRules = { always = { one } } }
       assertEqual(#G.RF.Auras.Rules.All(), 1, entry.why)
+    end
+  end)
+end)
+
+test("aura sounds: rules with pictures play their sounds, ones with only a picture none", function()
+  local pictures = readContract().pictures
+  game(pictures.sample.auraRules, function(G)
+    G.role, G.roster[1][2], G.roster[3][2], G.difficulty = "TANK", "TANK", "HEALER", 15
+    G.on()
+    assertEqual(G.list(), "0 player 900102, 0 raid2 900101, 2 player 900103")
+    assertEqual(G.info(900101).throttleSeconds, 2)
+    for _, entry in ipairs(pictures.valid) do
+      local one = entry.rule
+      one.id = "uvalid0"
+      _G.RoomForty_Data = { auraRules = { always = { one } } }
+      assertEqual(#G.RF.Auras.Rules.All(), one.sound and 1 or 0, entry.why)
     end
   end)
 end)
