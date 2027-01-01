@@ -37,9 +37,14 @@ local function db()
   return RF.Profile.GetDB()
 end
 
+-- A boss pull, also one we came back into without hearing of it.
+local function pulling()
+  return inEncounter or RF.EncounterInProgress()
+end
+
 -- In any combat: the game allows no trade then.
 local function busy()
-  return inEncounter or (type(InCombatLockdown) == "function" and InCombatLockdown()) and true or false
+  return pulling() or (type(InCombatLockdown) == "function" and InCombatLockdown()) and true or false
 end
 
 local function plain(v)
@@ -928,15 +933,31 @@ local function show()
   redraw()
 end
 
+-- When only the game says a pull is on, no event may tell us that it is over.
+local looking = false
+local function lookAgain()
+  if looking or not (C_Timer and C_Timer.After) then return end
+  looking = true
+  C_Timer.After(1, function()
+    looking = false
+    if not wantOpen or inEncounter then return end
+    if pulling() then return lookAgain() end
+    wantOpen = false
+    show()
+    Trades.Queue()
+  end)
+end
+
 --- `/tk loot trades` and the council window's Trades button.
 function Trades.Open()
   if not Loot.IsEnabled() and #entries() == 0 then
     RF.Print("Loot council is OFF (/tk loot on).")
     return
   end
-  if inEncounter then
+  if pulling() then
     wantOpen = true
     RF.Print("Trades will open after the pull.")
+    if not inEncounter then lookAgain() end
   else
     show()
     Trades.Queue()

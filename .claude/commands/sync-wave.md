@@ -7,7 +7,7 @@ Synchronize `WAVE.md` in the private companion notes repo (`../RoomForty-Notes`,
 
 ## Layout (v2; keep it)
 
-Line 2 `main <sha> · Toolkit <version> (<date>) · addon <version> · SERVER_CHANGED_IN <version> · drafts: <…>` · line 3 `Fuel <date>: Claude OK (<reset>) · Antigravity <OK|low|out→day> · Gemini OK` · then `## In Flight (whose turn)`, `## Lanes` (Claude / Antigravity / Gemini / Evi, each `Now: … · Next: …`), `## Decision needed (Evi)`, `## Evi's checks (batched)`, `## Backlog`, `## Recent (≤5 rows)`.
+Line 2 `main <sha> · Toolkit <version> (<date>) · addon <version> · SERVER_CHANGED_IN <version> · test versions: <…>` · line 3 `Fuel <date>: Claude OK (<reset>) · Antigravity <OK|low|out→day> · Gemini OK` · then `## In Flight (whose turn)`, `## Lanes` (Claude / Antigravity / Gemini / Evi, each `Now: … · Next: …`), `## Decision needed (Evi)`, `## Evi's checks (batched)`, `## Backlog`, `## Recent (≤5 rows)`.
 
 Limits: ≤60 lines, ≤3 KB, ≤160 chars per line; `## Recent` ≤5 rows of ≤100 chars, newest first, for events that don't live on a PR.
 
@@ -15,8 +15,8 @@ Limits: ≤60 lines, ≤3 KB, ≤160 chars per line; `## Recent` ≤5 rows of �
 
 1. Locate the notes repo (`NOTES=../RoomForty-Notes` or `../roomforty-notes`) and run `git -C "$NOTES" pull --rebase`.
 2. Gather current `RoomFortyRecorder` state (REST only — `gh pr list` uses GraphQL):
-   - After `git fetch origin main`, read everything from `origin/main`, never the working tree (it may be a PR branch): `main` short SHA (`git rev-parse --short origin/main`), Toolkit version (`git show origin/main:release/app/package.json`), addon version (`"version"` in `git show origin/main:assets/addon/manifest.json`; matches `## Version` in `assets/addon/RoomForty/RoomForty.toc`) and `SERVER_CHANGED_IN` (`git show origin/main:src/renderer/serverVersion.ts`)
-   - Releases: `gh api 'repos/Evi-Git/RoomFortyRecorder/releases?per_page=10' --jq '.[] | "\(.tag_name) draft=\(.draft) published=\(.published_at)"'` (Toolkit `v*` and addon `addon-v*`)
+   - After `git fetch origin main`, read everything from `origin/main`, never the working tree (it may be a PR branch): `main` short SHA (`git rev-parse --short origin/main`), Toolkit version and date (the live one: `gh api repos/Evi-Git/RoomFortyRecorder/releases/latest --jq '.tag_name, .published_at'`; `release/app/package.json` is bumped before that), addon version (`"version"` in `git show origin/main:assets/addon/manifest.json`; matches `## Version` in `assets/addon/RoomForty/RoomForty.toc`) and `SERVER_CHANGED_IN` (`git show origin/main:src/renderer/serverVersion.ts`)
+   - Releases: `gh api 'repos/Evi-Git/RoomFortyRecorder/releases?per_page=30' --jq '.[] | "\(.tag_name) draft=\(.draft) test=\(.prerelease) published=\(.published_at)"'` (Toolkit `v*` and addon `addon-v*`; a Toolkit `v*` with `test=true` is a test version, **not released**: its PRs stay In Flight. Addon releases always say `test=true` and are live)
    - Open PRs with labels: `gh api 'repos/Evi-Git/RoomFortyRecorder/pulls?state=open&per_page=50' --jq '.[] | "#\(.number) \(.title) (\(.head.ref)) [\([.labels[].name] | join(","))]"'`
    - Merged PRs since the last release: `gh api 'repos/Evi-Git/RoomFortyRecorder/pulls?state=closed&sort=updated&direction=desc&per_page=20' --jq '.[] | select(.merged_at) | "#\(.number) \(.title)"'`, and whether any touched `guild-cloud-server/server-files.txt`.
    - Still owed a cross-review (open or merged, any age): `gh api 'repos/Evi-Git/RoomFortyRecorder/issues?labels=needs-cross-review&state=all&per_page=50' --jq '.[] | select(.pull_request) | "#\(.number) \(.title) \(.state)"'`

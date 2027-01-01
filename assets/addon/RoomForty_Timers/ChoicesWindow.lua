@@ -7,7 +7,7 @@ local Window = {}
 Timers.ChoicesWindow = Window
 
 local WIDTH, HEIGHT, LIST_W = 820, 580, 232
-local ROW_H, PANEL_H = 32, 276
+local ROW_H, PANEL_H = 32, 286
 local DIFFICULTIES = { { 17, "LFR" }, { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" } }
 local UNKNOWN_REASON = "Works once we have logged this boss a few times."
 local COLORS = {
@@ -90,9 +90,15 @@ end
 
 -- ---- Changes ----------------------------------------------------------------
 
+-- The reset's second click is for right after the first, not for after other work.
+local function disarm()
+  state.armed = false
+end
+
 local function change(field, value)
   local ability = ui.panel.ability
   if not ability then return end
+  disarm()
   local ok, reason = Timers.Abilities.Set(state.boss, ability, field, value)
   if not ok then RF.PrintError(reason) end
   Window.Refresh()
@@ -102,6 +108,7 @@ local function commitName()
   local panel = ui.panel
   local ability = panel.nameFor
   if not ability or not ability.known then return end
+  disarm()
   local typed = RF.Trim(panel.name:GetText() or "")
   if typed == (Timers.Abilities.Value(state.boss, ability, "name") or "") then return end
   local ok, reason = Timers.Abilities.Set(state.boss, ability, "name", typed ~= "" and typed or nil)
@@ -117,8 +124,8 @@ end
 -- ---- The options under an open ability ---------------------------------------
 
 local function label(panel, y, words)
-  local fs = text(panel, 11.5, "textSecondary")
-  at(fs, panel, 14, y + 6)
+  local fs = text(panel, 12.5, "textSecondary")
+  at(fs, panel, 14, y + 8) -- in line with the middle of its control
   fs:SetText(words)
   return fs
 end
@@ -128,11 +135,11 @@ local function buildPanel(parent)
   panel:SetHeight(PANEL_H)
   RF.Theme.ApplyBackdrop(panel, "bgWell", "borderHairline")
 
-  label(panel, 6, "Bar")
+  label(panel, 7, "Bar")
   panel.bar = RF.Widgets.CreateToggleSwitch(panel, { onChange = function(on) change("bar", on) end })
   at(panel.bar, panel, 170, 8)
-  local msg = text(panel, 11.5, "textSecondary")
-  at(msg, panel, 280, 12)
+  local msg = text(panel, 12.5, "textSecondary")
+  at(msg, panel, 280, 14)
   msg:SetText("Warning message")
   panel.message = RF.Widgets.CreateToggleSwitch(panel, { onChange = function(on) change("message", on) end })
   at(panel.message, panel, 400, 8)
@@ -189,10 +196,11 @@ local function buildPanel(parent)
   at(panel.name, panel, 170, 218)
   panel.name:HookScript("OnEditFocusLost", commitName)
 
-  panel.reason = text(panel, 10.5, "statusAmber")
+  panel.reason = text(panel, 11.5, "statusAmber")
   at(panel.reason, panel, 14, 252, 380)
   panel.reset = RF.Widgets.CreateButton(panel, { label = "Reset", width = 64, height = 24, onClick = function()
     if not panel.ability then return end
+    disarm()
     -- Not through leaveName: a half-typed name must not come back after the reset.
     panel.nameFor = nil
     panel.name:ClearFocus()
@@ -265,24 +273,26 @@ local function abilityRow(i)
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(22, 22)
   row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
-  row.name = text(row, 12)
+  row.name = text(row, 13)
   row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
   row.name:SetWidth(220)
   row.name:SetWordWrap(false)
-  row.tags = text(row, 10.5, "textMuted")
+  row.tags = text(row, 11.5, "textMuted")
   row.tags:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
   row.tags:SetPoint("RIGHT", row, "RIGHT", -8, 0)
   row.tags:SetWordWrap(false)
   tooltip(row)
   row:SetScript("OnClick", function(self)
     if not self.ability.timed then return end
+    disarm()
     leaveName()
     state.open = state.open ~= self.spellId and self.spellId or nil
     Window.Refresh()
   end)
   -- Only the rows that never get a timer use this.
-  row.reset = RF.Widgets.CreateButton(row, { label = "Reset", width = 52, height = 20, fontSize = 10.5,
+  row.reset = RF.Widgets.CreateButton(row, { label = "Reset", width = 52, height = 20, fontSize = 11.5,
     onClick = function()
+      disarm()
       Timers.Abilities.Clear(state.boss, row.ability)
       Window.Refresh()
     end })
@@ -396,7 +406,7 @@ local function renderList(raids)
   local selected = nil
   for _, raid in ipairs(raids) do
     headers = headers + 1
-    local head = ui.headers[headers] or text(child, 10.5, "textMuted")
+    local head = ui.headers[headers] or text(child, 11.5, "textMuted")
     ui.headers[headers] = head
     at(head, child, 8, y + 4, LIST_W - 24)
     head:SetText(raid.name)
@@ -406,7 +416,7 @@ local function renderList(raids)
       buttons = buttons + 1
       local b = ui.bosses[buttons]
       if not b then
-        b = RF.Widgets.CreateButton(child, { width = LIST_W - 24, height = 24, fontSize = 11.5, variant = "ghost",
+        b = RF.Widgets.CreateButton(child, { width = LIST_W - 24, height = 24, fontSize = 12.5, variant = "ghost", fixed = true, justify = "LEFT",
           onClick = function(self) Window.Select(self.encounterId) end })
         ui.bosses[buttons] = b
       end
@@ -473,7 +483,7 @@ local function build()
   notices:SetPoint("TOPRIGHT", f.body, "TOPRIGHT", 0, 0)
   notices:SetHeight(1)
   ui.notices = notices
-  ui.notice = text(notices, 11.5, "statusAmber")
+  ui.notice = text(notices, 12.5, "statusAmber")
   at(ui.notice, notices, 12, 7, WIDTH - 180)
   ui.turnOn = RF.Widgets.CreateButton(notices, { label = "Turn them on", width = 108, height = 24, variant = "accent",
     onClick = function() RF.SetModuleEnabled("Timers", true) end })
@@ -496,9 +506,9 @@ local function build()
   local child = ui.right.child
   ui.title = text(child, 15)
   at(ui.title, child, 10, 10, 340)
-  ui.stats = text(child, 11, "textSecondary")
+  ui.stats = text(child, 12, "textSecondary")
   at(ui.stats, child, 10, 32, 340)
-  ui.empty = text(child, 11.5, "textMuted")
+  ui.empty = text(child, 12.5, "textMuted")
   ui.resetBoss = RF.Widgets.CreateButton(child, { width = 160, height = 24, variant = "danger", onClick = function()
     if not state.armed then
       state.armed = true
@@ -512,6 +522,7 @@ local function build()
   end })
   ui.resetBoss:SetPoint("TOPRIGHT", child, "TOPRIGHT", -8, -10)
   ui.neverButton = RF.Widgets.CreateButton(child, { width = 240, height = 24, variant = "ghost", onClick = function()
+    disarm()
     state.showNever = not state.showNever
     Window.Refresh()
   end })
@@ -543,6 +554,7 @@ end
 local function refresh() Window.Refresh() end
 RF.RegisterCallback("MODULE_TOGGLED", Window, refresh)
 RF.RegisterCallback("PROFILE_CHANGED", Window, function()
+  disarm()
   if ui then ui.panel.nameFor = nil end -- never carry a typed name to another profile
   Timers.Abilities.Forget()
   Window.Refresh()

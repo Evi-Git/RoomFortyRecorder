@@ -736,6 +736,26 @@ return function(env)
     assertTrue(math.abs(Engine.Get("est:1002").endsAt - 1150) < 0.01)
   end)
 
+  test("Combat N2: the tick rests once every estimate is past, and the next phase wakes it", function()
+    fresh()
+    on()
+    timeline({ { 10, 1001 }, { 130, 1002 } }, NAMES, { { n = 1, t = 0 }, { n = 2, t = 100 } })
+    startBoss()
+    RF.EncounterBus.SetPhase(1, "bigwigs")
+    advance(5)
+    assertEqual(#Engine.List(), 1)
+    assertTrue(ticking() > 0)
+    advance(10)
+    assertEqual(#Engine.List(), 0)
+    assertEqual(ticking(), 0, "nothing left to count down in this phase")
+    RF.EncounterBus.SetPhase(2, "bigwigs")
+    assertEqual(#Engine.List(), 1)
+    assertTrue(ticking() > 0)
+    advance(40)
+    assertEqual(ticking(), 0)
+    endBoss(0)
+  end)
+
   test("Timers 13: guesses are all or nothing", function()
     local index = Saved.Index({ casts = { { 10, 1001 }, { 20, 1002 }, { 40, 1001 }, { 42, 1002 } } })
     local ids = Saved.Guess(index, 0, 0, { 10.5, 20 })
@@ -1134,6 +1154,73 @@ return function(env)
     Timers.Refresh()
     assertEqual(cvars.combatWarningsEnabled, "0")
     assertEqual(_G.RoomFortyDB.timersCvars, nil)
+  end)
+
+  -- Blizzard's timers on a view: a pool that hands the same frames out again.
+  local function eventFrames(view)
+    local registry = { callbacks = {} }
+    function registry:RegisterCallback(event, fn, owner) self.callbacks[event] = { fn, owner } end
+    _G.EventRegistry = registry
+    local used = {}
+    function view:EnumerateEventFrames() return pairs(used) end
+    return function(frame, protected)
+      if not frame then
+        frame = { mouse = true }
+        function frame:SetMouseMotionEnabled(on) self.mouse = on end
+        function frame:IsProtected() return protected == true, false end
+      end
+      used[frame] = true
+      local cb = registry.callbacks["EncounterTimeline.OnEventFrameAcquired"]
+      if cb then cb[1](cb[2], view, frame, 1, true) end
+      return frame
+    end, function(frame) used[frame] = nil end
+  end
+
+  test("Combat N3: Blizzard's faded timers show no tooltip under the mouse", function()
+    fresh()
+    local add, remove = eventFrames(_G.EncounterTimeline.TrackView)
+    local early = add()
+    on()
+    assertEqual(_G.EncounterTimeline.TrackView.alpha, 0)
+    assertEqual(early.mouse, false, "there when we hid it")
+    _G.InCombatLockdown = function() return true end
+    startBoss()
+    local later = add()
+    assertEqual(later.mouse, false, "came in the fight")
+    assertEqual(add(nil, true).mouse, true, "a frame the game protects is left alone in combat")
+    remove(early)
+    endBoss(0)
+    _G.InCombatLockdown = function() return false end
+    set("timers.hideBlizzard", false)
+    assertEqual(early.mouse, true, "given back, also while it waits in the pool")
+    assertEqual(later.mouse, true)
+    assertEqual(add(early).mouse, true)
+    _G.EventRegistry = nil
+  end)
+
+  test("Combat N3: after a /reload in a fight Blizzard's timeline is hidden at once, its warnings afterwards", function()
+    fresh()
+    local views = _G.EncounterTimeline
+    views.TimerView.alpha = 0.8
+    _G.InCombatLockdown = function() return true end
+    _G.IsEncounterInProgress = function() return true end
+    on()
+    assertEqual(views.TrackView.alpha, 0)
+    assertEqual(views.TimerView.alpha, 0)
+    assertEqual(world.warningsShown, true, "the switches wait")
+    assertFalse(Timers.Native.IsHidingWarnings(), "so their sound stays Blizzard's")
+    views.TrackView.alpha = 1 -- Edit Mode puts its layout on a moment after a /reload
+    fire("EDIT_MODE_LAYOUTS_UPDATED")
+    assertEqual(views.TrackView.alpha, 0)
+    _G.InCombatLockdown = function() return false end
+    _G.IsEncounterInProgress = nil
+    fire("PLAYER_REGEN_ENABLED")
+    assertEqual(world.warningsShown, false)
+    assertTrue(Timers.Native.IsHidingWarnings())
+    RF.SetModuleEnabled("Timers", false)
+    assertEqual(views.TrackView.alpha, 1)
+    assertEqual(views.TimerView.alpha, 0.8)
+    assertEqual(world.warningsShown, true)
   end)
 
   -- ---- 22-25 ----

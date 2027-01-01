@@ -187,6 +187,44 @@ return function(env)
     assertEqual(world.tier, 4)
   end)
 
+  test("Combat N5: reading the journal leaves the player's own on the raid and boss it was on", function()
+    local opened, boss
+    _G.EJ_SelectInstance = function(id) opened, boss = id, nil end
+    _G.EJ_SelectEncounter = function(id) boss = id end
+    local function read(instanceID, encounterID)
+      reset()
+      local selectTier = _G.EJ_SelectTier
+      _G.EJ_SelectTier = function(n)
+        selectTier(n)
+        opened, boss = nil, nil -- as the game does
+      end
+      opened, boss = instanceID, encounterID
+      _G.EncounterJournal = { IsShown = function() return false end, instanceID = instanceID, encounterID = encounterID }
+      assertTrue(select(2, Abilities.Raids()))
+      assertEqual(world.tier, 4)
+      assertEqual(opened, instanceID)
+      assertEqual(boss, encounterID)
+    end
+    read(777, 2601)
+    read(777, nil) -- a raid's page, no boss yet
+    read(nil, nil) -- never opened
+    _G.EncounterJournal, _G.EJ_SelectInstance, _G.EJ_SelectEncounter = nil, nil, nil
+  end)
+
+  test("Choices list: an empty Current Season falls back to the tier before it (#369 A1)", function()
+    reset()
+    _G.EJ_GetNumTiers = function() return 14 end
+    local raids, read = Abilities.Raids()
+    assertTrue(read)
+    assertEqual(raids[1].name, "New Raid")
+    assertEqual(world.tier, 4, "put back")
+    reset()
+    _G.EJ_GetNumTiers = function() return 14 end
+    world.tier = 14
+    assertTrue(select(2, Abilities.Raids()))
+    assertEqual(world.tier, 14)
+  end)
+
   test("Choices list: the journal is left alone while shown or in a fight", function()
     reset()
     _G.EncounterJournal = { IsShown = function() return true end }
@@ -462,6 +500,35 @@ return function(env)
     assertEqual(Choices.Get(801, 101).bar, false)
   end)
 
+  test("Choices window: other work in between takes the reset's second click back (#369 A2)", function()
+    reset()
+    Choices.Set(800, 101, "bar", false)
+    local ui = open(800)
+    click(ui.resetBoss)
+    click(row("Smash"))
+    assertEqual(ui.resetBoss.label:GetText(), "Reset this boss")
+    click(ui.resetBoss)
+    click(ui.panel.message)
+    assertEqual(ui.resetBoss.label:GetText(), "Reset this boss")
+    click(ui.resetBoss)
+    assertEqual(Choices.Get(800, 101).bar, false, "asked anew each time")
+    for what, act in pairs({
+      never = function() click(ui.neverButton) end,
+      panel = function() click(ui.panel.reset) end,
+      row = function() ui.rows[1].reset:Fire("OnClick") end,
+      profile = function() RF.FireCallback("PROFILE_CHANGED") end,
+    }) do
+      if ui.resetBoss.label:GetText() == "Reset this boss" then click(ui.resetBoss) end
+      assertEqual(ui.resetBoss.label:GetText(), "Click again to reset all", what)
+      act()
+      assertEqual(ui.resetBoss.label:GetText(), "Reset this boss", what)
+    end
+    Choices.Set(800, 101, "bar", false)
+    click(ui.resetBoss)
+    click(ui.resetBoss)
+    assertEqual(Choices.Get(800, 101).bar, true)
+  end)
+
   test("Choices window: stats, and lines for module off, boss mods and combat", function()
     reset()
     RF.Profile.GetDB().bossStats = { ["800-15"] = { kills = 1, wipes = 3, best = 245 } }
@@ -506,6 +573,10 @@ return function(env)
       if r:IsShown() and r.label:GetText() == found.label then button = r.action end
     end
     assertTrue(button ~= nil and button:IsShown(), "no button on the settings page")
+    button:SetEnabledState(false)
+    click(button)
+    assertTrue(settings:IsShown(), "a button that is off does nothing (#369 A3)")
+    button:SetEnabledState(true)
     click(button)
     assertTrue(ui.frame:IsShown())
     assertFalse(settings:IsShown())
