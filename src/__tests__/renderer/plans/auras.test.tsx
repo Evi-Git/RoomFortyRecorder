@@ -701,6 +701,20 @@ test('an empty list asks again every 30 seconds, and stops once it has debuffs',
   expect(got.filter((r) => r.action === 'planDebuffs')).toHaveLength(asked);
 });
 
+test('"needs an update" goes away after the update, also when the first ask fails', async () => {
+  oldServer = true;
+  await open();
+  expect(screen.getByText(/needs an update for aura sounds/)).toBeTruthy();
+  oldServer = false;
+  away = true;
+  await live('resync');
+  away = false;
+  expect(screen.queryByText(/needs an update for aura sounds/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+  await settle();
+  expect(screen.getByRole('button', { name: /Synthetic Brand/ })).toBeTruthy();
+});
+
 test('a server that is away for a moment leaves the page as it was', async () => {
   unread = true;
   listed = [{ id: '3999', rules: 4 }];

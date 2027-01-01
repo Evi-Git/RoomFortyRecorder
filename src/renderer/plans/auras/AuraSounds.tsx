@@ -80,8 +80,7 @@ const AuraSounds = ({
       else
         setListed((was) =>
           // A list that is here already is better than none.
-          !r.ok &&
-          (was.status === 'old' || (was.status === 'ready' && !was.failed))
+          !r.ok && was.status === 'ready' && !was.failed
             ? was
             : {
                 status: 'ready',
