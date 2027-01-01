@@ -259,7 +259,7 @@ const tierLine = async (env, fetchImpl, now) => {
   const missing = missingPieces(sets);
   if (!missing) return `${start} all known, so tokens and catalyst versions are simmed.`;
   const why = problem ? `not all known. ${shown(problem, 300).replace(/\.$/, '')}.` : `Blizzard has none for ${missing}.`;
-  return `${start} ${why} Without them, tokens and catalyst versions are only simmed when a pasted Raidbots sim shows the piece.`;
+  return `${start} ${why} Without them, tokens and catalyst versions are left out, unless a pasted Raidbots sim happens to name the piece.`;
 };
 
 /** Returns the exit code. */

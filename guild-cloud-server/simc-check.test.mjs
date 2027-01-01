@@ -222,7 +222,7 @@ test('the check ends with one line on the tier pieces, and never fails over them
   api.down = 403;
   assert.match(await line(), /^Tier pieces of The Venomous Abyss: not all known\. Blizzard API .* failed \(403\)\. Without them/);
   api.down = null;
-  assert.match(await line(), /: Blizzard has none for any class\. Without them, .*only simmed when a pasted Raidbots sim shows the piece\.$/);
+  assert.match(await line(), /: Blizzard has none for any class\. Without them, tokens and catalyst versions are left out, unless a pasted Raidbots sim happens to name the piece\.$/);
   api.season(2055);
   assert.match(await line(), /^Tier pieces of The Venomous Abyss: all known/);
   const asked = api.calls.length;

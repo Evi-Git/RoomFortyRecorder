@@ -750,9 +750,10 @@ A tier token is simmed as the piece it gives, and a drop for a tier slot also as
 its catalyst version. The five pieces of each class come from Blizzard's item
 sets, with the same keys as the armory: about 80 small requests before the first
 sim of a new raid, then none. What Blizzard doesn't have yet is asked for again
-once a day (after an hour if Blizzard didn't answer); until then pasted Raidbots
-sims of that raid fill in, and the sim says what it left out. The pieces are kept
-in `<storage>/loot/tier-sets.json`, which can be deleted at any time.
+once a day (after an hour if Blizzard didn't answer). Until then the sims leave
+those tokens and catalyst versions out and say so, unless a pasted Raidbots sim
+of that raid happens to name the piece. The pieces are kept in
+`<storage>/loot/tier-sets.json`; to start over, delete it and restart the server.
 
 The check's last line says how it stands for the raid that is open, or for the
 next one from a week before it opens:
