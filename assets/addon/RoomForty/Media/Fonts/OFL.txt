@@ -51,6 +51,12 @@ League Spartan (LeagueSpartan.ttf)
 Poppins (Poppins.ttf)
   Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
 
+Urbanist (Urbanist.ttf)
+  Copyright 2021 The Urbanist Project Authors (https://github.com/coreyhu/Urbanist)
+
+Outfit (Outfit.ttf)
+  Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
+
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 -----------------------------------------------------------

@@ -467,7 +467,7 @@ return function(env)
         handle:close()
       end
     end
-    assertEqual(ours, 16)
+    assertEqual(ours, 18)
     local handle = io.open("assets/addon/RoomForty/Media/Fonts/OFL.txt", "rb")
     local license = handle:read("*a")
     handle:close()

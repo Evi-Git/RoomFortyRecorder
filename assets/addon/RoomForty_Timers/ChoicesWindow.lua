@@ -7,7 +7,7 @@ local Window = {}
 Timers.ChoicesWindow = Window
 
 local WIDTH, HEIGHT, LIST_W = 820, 580, 232
-local ROW_H, PANEL_H = 32, 276
+local ROW_H, PANEL_H = 32, 286
 local DIFFICULTIES = { { 17, "LFR" }, { 14, "Normal" }, { 15, "Heroic" }, { 16, "Mythic" } }
 local UNKNOWN_REASON = "Works once we have logged this boss a few times."
 local COLORS = {

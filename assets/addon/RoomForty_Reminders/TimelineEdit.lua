@@ -1044,6 +1044,9 @@ local function buildStrip(footer)
   -- Yours can be deleted, a plan line only reset: they share the place.
   w.deleteBtn = button(strip, w.muteBtn, 104, "Delete", Edit.DeleteSelected, "Delete your line (Undo brings it back)")
   w.info = label(strip, 11, "statusAmber", 584, 1)
+  w.info:ClearAllPoints()
+  w.info:SetPoint("LEFT", w.deleteBtn, "RIGHT", 10, 0)
+  w.info:SetPoint("RIGHT", strip, "RIGHT", -8, 0)
   w.info:SetWordWrap(true) -- the longest explanations take the footer's second line
   w.info:SetMaxLines(2)
   -- Escape hides the strip (the top dialog): that deselects. Hidden with the
@@ -1104,7 +1107,6 @@ end
 function Edit.Resized()
   local stripW = host.footer:GetWidth() - 216
   w.strip:SetWidth(stripW)
-  w.info:SetWidth(stripW - 592)
   w.guide:SetHeight(ui.mouse:GetHeight())
   w.headLine:SetHeight(ui.mouse:GetHeight())
   Editor.Resized()

@@ -134,7 +134,7 @@ end
 local OUR_FONTS = {
   "Montserrat Narrow", "PT Sans Narrow", "Archivo Semi Condensed", "Atkinson Hyperlegible", "Barlow",
   "Barlow Condensed", "Exo 2", "Figtree", "Fira Sans Condensed", "League Spartan", "Montserrat", "Oswald",
-  "Poppins", "Rajdhani", "Roboto Condensed", "Sofia Sans Semi Condensed",
+  "Outfit", "Poppins", "Rajdhani", "Roboto Condensed", "Sofia Sans Semi Condensed", "Urbanist",
 }
 local ourPaths = {}
 for i = 1, #OUR_FONTS do
@@ -557,6 +557,31 @@ function Theme.ApplyHeaderGradient(tex, topKey, botKey)
   tex:SetColorTexture(top[1], top[2], top[3], top[4])
 end
 
+-- The texts of our windows and their size, for when another font is picked. Weak: a text
+-- that is gone is forgotten.
+local windowTexts = setmetatable({}, { __mode = "k" })
+
+local function setFont(fs, size, flags, isHud)
+  -- The game can't find a font file added since it started, or one from an addon that
+  -- is gone: its own font then.
+  if fs:SetFont(Theme.GetFont(nil, isHud), size, flags) == false then
+    fs:SetFont(DEFAULT_FONT, size, flags)
+  end
+end
+
+local windowFont = nil
+
+--- After a setting or profile changed. With another font for windows every text made so
+--- far gets it, in its own size and color.
+function Theme.CheckWindowFont()
+  local path = Theme.GetFont()
+  if path == windowFont then return end
+  windowFont = path
+  for fs, size in pairs(windowTexts) do
+    setFont(fs, size, "", false)
+  end
+end
+
 --- GQ-10 §3 Typography split:
 ---   * `context == "hud"` (or `true`): 3D combat HUD -> OUTLINE + (1,-1) shadow @ 1.00 alpha.
 ---   * `context == "window"` (default): opaque windows -> no outline + (1,-1) shadow @ 0.85-0.90 alpha.
@@ -566,11 +591,8 @@ function Theme.StyleFontString(fs, size, colorKey, context)
   end
   local isHud = (context == "hud" or context == true)
   local flags = isHud and Theme.GetFontFlags() or ""
-  -- The game can't find a font file added since it started, or one from an addon that
-  -- is gone: its own font then.
-  if fs:SetFont(Theme.GetFont(nil, isHud), size or 12, flags) == false then
-    fs:SetFont(DEFAULT_FONT, size or 12, flags)
-  end
+  setFont(fs, size or 12, flags, isHud)
+  windowTexts[fs] = not isHud and (size or 12) or nil
   if not isHud and type(fs.SetSpacing) == "function" then
     fs:SetSpacing(2) -- between the lines of a longer text
   end

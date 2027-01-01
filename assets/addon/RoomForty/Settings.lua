@@ -1393,12 +1393,12 @@ if RF.IsWoW then
   _G.SLASH_ROOMFORTY3 = "/rf" -- what it was before 0.2.8
   _G.SLASH_ROOMFORTY4 = "/roomforty"
   _G.SlashCmdList.ROOMFORTY = handleSlash
-  RF.RegisterCallback("SETTING_CHANGED", Settings, function()
-    Settings.Refresh()
-  end)
-  RF.RegisterCallback("PROFILE_CHANGED", Settings, function()
-    Settings.Refresh()
-  end)
+  for _, event in ipairs({ "SETTING_CHANGED", "PROFILE_CHANGED" }) do
+    RF.RegisterCallback(event, Settings, function()
+      RF.Theme.CheckWindowFont()
+      Settings.Refresh()
+    end)
+  end
   RF.RegisterCallback("VERSION_CHECK_CHANGED", Settings, function()
     if ui.page == "version" and not ui.suppressFullRefresh and ui.frame and ui.frame:IsShown() and not isFiltered() then
       renderContent()

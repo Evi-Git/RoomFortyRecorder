@@ -910,6 +910,13 @@ local function newSurface(frame)
     tex:SetAlpha(alpha or 1)
     return tex
   end
+  --- One of our own line icons.
+  function surface.glyph(x, y, size, name, color)
+    local tex = place(pool("glyph", false, "ARTWORK", 3), x, y, size, size)
+    RF.Theme.SetIcon(tex, name)
+    tex:SetVertexColor(color[1], color[2], color[3], 1)
+    return tex
+  end
   function surface.text(x, y, w, text, size, color, alpha)
     local fs = pool("text", true, "OVERLAY")
     if fs._size ~= size then
@@ -976,8 +983,8 @@ function Canvas.IsLine(ref, line)
   return ref ~= nil and line.id == ref.id and line.bucketKey == ref.bucketKey
 end
 
-local function foldIcon(collapsed)
-  return collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up"
+local function foldArrow(names, y, collapsed)
+  names.glyph(8, y, 13, collapsed and "right" or "down", RF.Theme.GetColor("textSecondary"))
 end
 
 local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
@@ -985,7 +992,7 @@ local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
   if row.kind == "section" then
     names.rect("section", "BACKGROUND", -5, 0, y, NAMES_W, SECTION_H - 1, C.section)
     lanes.rect("section", "BACKGROUND", -5, 0, y, width, SECTION_H - 1, C.section)
-    names.icon(8, y + 5, 14, foldIcon(row.collapsed))
+    foldArrow(names, y + 5, row.collapsed)
     names.text(28, y + 6, NAMES_W - 34, string.format("%s (%d)", string.upper(row.title), row.count), 10.5, secondary)
     if row.note then
       lanes.text(8, y + 6, width - 16, row.note, 10.5, RF.Theme.GetColor("textMuted"))
@@ -1022,7 +1029,7 @@ local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
   local left0, textY = 10, y + 8
   if row.foldKey then
     left0, textY = 28, y + (row.kind == "caster" and 6 or 8)
-    names.icon(8, textY - 1, 14, foldIcon(row.collapsed))
+    foldArrow(names, textY - 1, row.collapsed)
   elseif row.source then
     left0 = 42
     if row.spellId or row.itemId then

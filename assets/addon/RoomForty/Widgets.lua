@@ -493,9 +493,8 @@ function Widgets.CreateButton(parent, opts)
     btn:SetWidth(math.max(leastWidth, wide + beside + 2 * padding))
   end
 
-  local function refreshVisual()
+  local function paint()
     local pal = RF.Theme.GetPalette()
-    fit() -- also after another font was picked
     if not btn._enabled then
       RF.Theme.ApplyBackdrop(btn, "bgDisabled", "borderHairline")
       btn:SetBackdropBorderColor(pal.borderHairline[1], pal.borderHairline[2], pal.borderHairline[3], 0.35)
@@ -514,6 +513,11 @@ function Widgets.CreateButton(parent, opts)
       local icCol = (btn._active or btn._hovered) and pal.accentCyan or pal.textPrimary
       btn.iconTex:SetVertexColor(icCol[1], icCol[2], icCol[3], 1.0)
     end
+  end
+
+  local function refreshVisual()
+    paint()
+    fit() -- after it: another font may have been picked
   end
 
   btn.RefreshVisual = refreshVisual
