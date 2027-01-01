@@ -1,6 +1,6 @@
 // [RoomFortyRecorder] Guild aura sounds: the `auras` shared document (one per
 // boss, or `always`), its ops and the debuff list behind "Add". The server's
-// rules are in docs/AuraRules.md.
+// rules are in docs/AuraRules.md. What a rule shows is in pictures.ts.
 import type { CollabOp, NoteWho } from '../model';
 import { planText } from '../planItems';
 import { BUILTIN_SOUNDS } from '../sounds';
@@ -18,21 +18,52 @@ export const DIFF_LABEL: Record<number, string> = {
 };
 export const LIMITS = { rules: 60, name: 80, sound: 100, who: 10 };
 
+export const PICTURE_LIMITS = { text: 24, maxDur: [1, 600], perBoss: 30 };
+
+/** What a picture goes by: at least one of these. */
+export type Look = {
+  /** Seconds, 1 to 600: debuffs that last at most this long. */
+  maxDur?: number;
+  dispel?: string;
+  /** Only ever stored as true: only what the game calls a boss debuff. */
+  boss?: boolean;
+};
+
 /** The values a newer server may add are kept and shown as they are. */
 export type AuraRule = {
   spellId: number;
   name: string;
   on: string;
   unit: string;
-  sound: string;
+  /** Absent: only a picture. */
+  sound?: string;
+  /** A picture; `text` is what a big text says instead of the debuff's name. */
+  show?: { as: string; text?: string };
+  look?: Look;
   who?: NoteWho[];
   diffs?: number[];
   every?: number;
   off?: boolean;
 };
 
-export type AuraData = { rules: Record<string, AuraRule> };
+/**
+ * Rules with a sound are in `rules`, the ones with only a picture in
+ * `pictures`: a Toolkit from before pictures reads `rules` and needs a sound.
+ */
+export type AuraData = {
+  rules: Record<string, AuraRule>;
+  pictures?: Record<string, AuraRule>;
+};
+export type Section = keyof AuraData;
 export const EMPTY_AURAS: AuraData = { rules: {} };
+
+export const allRules = (data: AuraData): AuraData['rules'] => ({
+  ...data.pictures,
+  ...data.rules,
+});
+
+export const sectionOf = (rule: AuraRule): Section =>
+  rule.sound === undefined ? 'pictures' : 'rules';
 
 export const UNIT_LABEL: Record<string, string> = {
   me: 'On me',
@@ -64,6 +95,9 @@ const placesOf = (unit: string, difficulty: number) => {
   return unit === 'boss' ? 5 : 1;
 };
 
+export const isOnFor = (rule: AuraRule, difficulty: number) =>
+  !rule.off && (!rule.diffs || rule.diffs.includes(difficulty));
+
 /**
  * The most places the rules need together, on any one difficulty. Rules for
  * the same moment, unit, spell and sound are registered once.
@@ -73,7 +107,7 @@ export const placesNeeded = (rules: AuraRule[]) =>
     ...DIFFS.map((d) => {
       const places = new Map<string, number>();
       rules
-        .filter((r) => !r.off && (!r.diffs || r.diffs.includes(d)))
+        .filter((r) => r.sound !== undefined && isOnFor(r, d))
         .forEach((r) =>
           places.set(
             [r.on, r.unit, r.spellId, plain(String(r.sound))].join('|'),
@@ -87,6 +121,8 @@ export const placesNeeded = (rules: AuraRule[]) =>
 /** What may not work as people think (docs/AuraRules.md). */
 export const ruleWarnings = (rule: AuraRule): string[] => {
   const out: string[] = [];
+  if (rule.sound === undefined)
+    return rule.unit === 'cotank' ? ['Only tanks have a co-tank.'] : out;
   // The game's aura sounds take a file. Only two of its own have a known one
   // (docs/AddonSync.md); another name plays the raider's warning sound.
   if (!soundFile(rule.sound) && BUILTIN_SOUNDS.includes(rule.sound)) {
@@ -174,19 +210,21 @@ export const addRule = (id: string, rule: AuraRule): CollabOp[] => [
   { op: 'set', path: ['rules', id], value: rule },
 ];
 
-export const removeRule = (id: string): CollabOp[] => [
-  { op: 'del', path: ['rules', id] },
-];
+export const removeRule = (
+  id: string,
+  section: Section = 'rules',
+): CollabOp[] => [{ op: 'del', path: [section, id] }];
 
 /** One field; `undefined` takes an optional one away. */
 export const setRuleField = <F extends keyof AuraRule>(
   id: string,
   field: F,
   value: AuraRule[F] | undefined,
+  section: Section = 'rules',
 ): CollabOp[] => [
   value === undefined
-    ? { op: 'del', path: ['rules', id, field] }
-    : { op: 'set', path: ['rules', id, field], value },
+    ? { op: 'del', path: [section, id, field] }
+    : { op: 'set', path: [section, id, field], value },
 ];
 
 /**
@@ -201,6 +239,7 @@ export const nextOn = (rules: AuraData['rules'], spellId: number) =>
           r.spellId === spellId &&
           r.on === on &&
           r.unit === 'me' &&
+          r.sound !== undefined &&
           !r.who &&
           !r.diffs,
       ),
@@ -224,10 +263,14 @@ export type Debuff = {
   seconds: number;
   typical: number;
   stacks: number;
+  /** Put on someone who still had it, so `seconds` can be several in a row. */
+  refreshed?: boolean;
+  /** Tanks who got it, summed over the pulls. */
+  tanks?: number;
 };
 
 /** Several difficulties' lists as one, the spells seen in most pulls first. */
-export const mergeDebuffs = (lists: Debuff[][]): Debuff[] => {
+export const mergeDebuffs = (lists: (readonly Debuff[])[]): Debuff[] => {
   const spells = new Map<number, Debuff & { timed: number }>();
   for (const d of lists.flat()) {
     const timed = d.typical > 0 ? d.pulls : 0;
