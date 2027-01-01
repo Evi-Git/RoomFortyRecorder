@@ -129,7 +129,7 @@ const appVersionOrNull = (): string | null => {
   }
 };
 
-const githubGet: HttpGet = async (url, opts) => {
+export const githubGet: HttpGet = async (url, opts) => {
   const res = await axios.get(url, {
     responseType: opts.binary ? 'arraybuffer' : 'json',
     timeout: 20_000,
