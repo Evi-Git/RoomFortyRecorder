@@ -20,6 +20,7 @@ local LivePush = {}
 Reminders.LivePush = LivePush
 
 local waiting = {} -- by boss: { rev, msg, more } last handed to the send queue
+local lastMore -- the last PLAN_MORE: it can go on behind a PLAN_PUSH of the same boss
 local toldOld = {} -- by boss: a ready check said its plan is from an earlier week
 local toldBig = {} -- by boss: the leader heard its plan is too large to send
 local others = {} -- other bosses still to send after a ready check, in order
@@ -146,8 +147,11 @@ local function isFromLeader(sender)
     if UnitIsGroupLeader(prefix .. i) then
       local name, realm = UnitName(prefix .. i)
       if RF.IsSecret(name) or RF.IsSecret(realm) or not name then return true end
-      if not realm or realm == "" then realm = GetNormalizedRealmName() end
-      return key == RF.AddonKey(name, realm) or key == RF.AddonKey(name)
+      -- Without a realm, a sender is from ours.
+      local own = GetNormalizedRealmName()
+      if not realm or realm == "" then realm = own end
+      local leader = RF.AddonKey(name, realm)
+      return key == leader or leader == RF.AddonKey(name, own) and key == RF.AddonKey(name)
     end
   end
   return not isLeader()
@@ -184,6 +188,7 @@ local function tellBoss(difficultyId)
   local enc, diff = pickedBoss()
   if enc and isLeader() and RF.Comms and diff == (difficultyId or diff) then
     RF.Comms.Send("PLAN_BOSS", { e = enc, d = diff })
+    leaderSaid = RF.Now() -- holds here as long as it does for the raid
   end
 end
 
@@ -254,6 +259,7 @@ function LivePush.PushPlan(plan, silent, extra, more)
     return false, 0, bytes, err
   end
   waiting[bossKey] = { rev = rev, msg = msg, more = more }
+  lastMore = more and msg or lastMore
   if not silent then
     RF.Print(string.format(
       "Pushed plan %s (rev %s) — %d packet(s), %d bytes%s.",
@@ -648,6 +654,9 @@ end
 --- a time, so that each is judged as it is now.
 function sendNext()
   if not RF.Comms then
+    return
+  end
+  if RF.Comms.IsWaiting(lastMore) then
     return
   end
   for _, last in pairs(waiting) do

@@ -65,51 +65,27 @@ end
 
 -- ---- Bosses -----------------------------------------------------------------
 
-local function walkJournal(out)
-  for i = 1, 30 do
-    local instanceId = EJ_GetInstanceByIndex(i, true) -- raids
-    if not instanceId then
-      break
-    end
-    for j = 1, 40 do
-      -- The 7th return is the id ENCOUNTER_START uses.
-      local name, _, _, _, _, _, encounterId = EJ_GetEncounterInfoByIndex(j, instanceId)
-      if not name then
-        break
-      end
-      if type(encounterId) == "number" and encounterId > 0 and not RF.IsSecret(name) and not out.names[encounterId] then
-        out.names[encounterId] = name
-        out.order[#out.order + 1] = encounterId
-      end
-    end
-  end
-end
-
--- The latest tier's raid bosses from the Encounter Journal, without showing it.
--- Reading a tier means selecting it, so the selection is put back.
+-- The newest raids' bosses from the Encounter Journal, without showing it.
 local function readJournal()
   if journal then
     return journal
   end
   journal = { order = {}, names = {} }
-  local open = _G.EncounterJournal and _G.EncounterJournal:IsShown()
-  if not open and EJ_GetNumTiers and EJ_GetCurrentTier and EJ_SelectTier and EJ_GetInstanceByIndex
-    and EJ_GetEncounterInfoByIndex then
-    pcall(function()
-      local before, latest = EJ_GetCurrentTier(), EJ_GetNumTiers()
-      -- Only when the selection can be put back.
-      if type(before) ~= "number" or before < 1 or type(latest) ~= "number" or latest < 1 then
-        return
+  RF.WithJournalRaids(function(raids)
+    for i = 1, #raids do
+      for j = 1, 40 do
+        -- The 7th return is the id ENCOUNTER_START uses.
+        local name, _, _, _, _, _, encounterId = EJ_GetEncounterInfoByIndex(j, raids[i].id)
+        if not name then
+          break
+        end
+        if type(encounterId) == "number" and encounterId > 0 and not RF.IsSecret(name) and not journal.names[encounterId] then
+          journal.names[encounterId] = name
+          journal.order[#journal.order + 1] = encounterId
+        end
       end
-      if before ~= latest then
-        EJ_SelectTier(latest)
-      end
-      pcall(walkJournal, journal)
-      if before ~= latest then
-        EJ_SelectTier(before)
-      end
-    end)
-  end
+    end
+  end)
   return journal
 end
 
@@ -542,11 +518,12 @@ local function label(parent, size, colorKey, point, x, width)
   return fs
 end
 
-local function button(parent, x, width, text, onClick, tooltip)
+-- `after`: the control on its left.
+local function button(parent, after, width, text, onClick, tooltip)
   local b = RF.Widgets.CreateButton(parent, {
-    label = text, width = width, height = 26, fontSize = 11.5, onClick = onClick, tooltip = tooltip,
+    label = text, width = width, height = 26, fontSize = 12.5, onClick = onClick, tooltip = tooltip,
   })
-  b:SetPoint("LEFT", parent, "LEFT", x, 0)
+  b:SetPoint("LEFT", after, "RIGHT", 6, 0)
   return b
 end
 
@@ -743,28 +720,28 @@ local function build()
       pick(state.encounterId, difficultyId)
     end,
   })
-  ui.diffDrop:SetPoint("LEFT", toolbar, "LEFT", 276, 0)
-  ui.zoomOutBtn = button(toolbar, 388, 26, "-", function()
+  ui.diffDrop:SetPoint("LEFT", ui.bossDrop, "RIGHT", 8, 0)
+  ui.zoomOutBtn = button(toolbar, ui.diffDrop, 26, "-", function()
     zoomAt(state.view.width / 2, 1 / ZOOM_STEP)
   end, "Zoom out")
-  ui.zoomInBtn = button(toolbar, 418, 26, "+", function()
+  ui.zoomInBtn = button(toolbar, ui.zoomOutBtn, 26, "+", function()
     zoomAt(state.view.width / 2, ZOOM_STEP)
   end, "Zoom in")
-  ui.fitBtn = button(toolbar, 448, 44, "Fit", function()
+  ui.fitBtn = button(toolbar, ui.zoomInBtn, 44, "Fit", function()
     Reminders.TimelineModel.Fit(state.view)
     redraw()
   end, "Show the whole fight")
-  ui.hiddenBtn = button(toolbar, 500, 100, "Show hidden", function()
+  ui.hiddenBtn = button(toolbar, ui.fitBtn, 100, "Show hidden", function()
     state.showHidden = not state.showHidden
     ui.hiddenBtn:SetActiveState(state.showHidden)
     ui.stale = true
     redraw()
   end, "Also show reminders you have hidden")
-  ui.status = label(f.header, 11, "statusAmber", "RIGHT", -46, 600)
+  ui.status = label(f.header, 12, "statusAmber", "RIGHT", -46, 600)
 
   local corner = box(f.body, 0, TOOLBAR_H, Canvas.NAMES_W, Canvas.RULER_H)
   panel(corner, "bgControl")
-  label(corner, 10.5, "textMuted", "LEFT", 10, Canvas.NAMES_W - 20):SetText("Time from the pull")
+  label(corner, 11.5, "textMuted", "LEFT", 10, Canvas.NAMES_W - 20):SetText("Time from the pull")
   local rulerInner, rulerClip = clipped(f.body, Canvas.NAMES_W, TOOLBAR_H, Canvas.LANES_W, Canvas.RULER_H)
   local top = TOOLBAR_H + Canvas.RULER_H
   local namesInner, namesClip = clipped(f.body, 0, top, Canvas.NAMES_W, VIEW_H)
@@ -783,17 +760,17 @@ local function build()
   ui.cursorTag:SetColorTexture(0.945, 0.961, 0.976, 0.95)
   ui.cursorTag:Hide()
   ui.cursorTime = ui.tagHost:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  RF.Theme.StyleFontString(ui.cursorTime, 10.5, "textPrimary", "window")
+  RF.Theme.StyleFontString(ui.cursorTime, 11.5, "textPrimary", "window")
   ui.cursorTime:SetTextColor(0.043, 0.063, 0.090, 1)
   ui.cursorTime:SetShadowOffset(0, 0)
   ui.cursorTime:SetPoint("CENTER", ui.cursorTag, "CENTER", 0, 0)
 
   local footer = box(f.body, 0, BODY_H - FOOTER_H, BODY_W, FOOTER_H)
   panel(footer, "bgSidebar")
-  ui.help = label(footer, 11, "textSecondary", "LEFT", 10, BODY_W - 230)
+  ui.help = label(footer, 12, "textSecondary", "LEFT", 10, BODY_W - 230)
   ui.helpText = "Drag: retime (Shift: fine)  ·  Click: options  ·  Wheel: zoom  ·  Right-drag: move  ·  Time ruler: start point"
   ui.help:SetText(ui.helpText)
-  ui.range = label(footer, 11, "textSecondary", "RIGHT", -(GRIP + 6), 190)
+  ui.range = label(footer, 12, "textSecondary", "RIGHT", -(GRIP + 6), 190)
 
   local mouse = box(f.body, 0, top, BODY_W, VIEW_H)
   mouse:SetFrameLevel(lanesInner:GetFrameLevel() + 20)

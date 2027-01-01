@@ -372,7 +372,7 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 | `L_ITEMSTATE` | `s, i, o, q` | council with lead or assist |
 | `L_CLOSE` | `s, q` | council with lead or assist |
 | `L_LEAD` | `c, q` | the current loot leader |
-| `L_RUN` | `on`, `f` | council: their addon rolls for the raid, or stopped; `f` = 1: in flex Mythic too |
+| `L_RUN` | `on`, `f`, `x?` | council: `x`, maybe empty: their addon rolls for the raid, except maybe on these bosses (ids); without `x` it doesn't. For 0.2.14 and older: `on` = 1 rolls on everything, `f` = 1 in flex Mythic too |
 | `L_SYNC` | `s?` | anyone in the group (once per login or group join) |
 | `L_STATE` | see below | council |
 
@@ -392,6 +392,11 @@ go over `RF.Comms` (`i` = item, `q` = the sender's increasing number):
 - Unsent changes wait in `RoomFortyDB.lootOutbox` until `RF.Comms` has sent
   them, and go out after a `/reload` once in a group. Dropped after 24 hours, if
   their session is gone, or when the module is switched off; never for tests.
+- What was still waiting when we left a raid (`left`, for a session with `s.raid`) waits
+  for a raid that is mostly guild: not for a party, LFR or a pug, and losing assist there
+  doesn't take an award back. What is done after the raid goes to the group it is done in.
+  A login in no group counts as having left only after 5 s, as the game tells of the group a
+  moment later. Who is in our guild can load without an event, so in a raid we look every 5 s.
 - An `L_AWARD` still unsent when its sender loses assist or leaves the council is
   taken back on their screen (the ledger row is tombstoned), said in chat, and the
   council is asked for the session again (`L_SYNC`).
@@ -429,12 +434,30 @@ a drop that everyone passes and nobody rolled for is gone.
   `CANCEL_LOOT_ROLL`, others close while `RollOnLoot` still runs. Not in the history 5 s
   after its window closed or ran out: one chat line, nobody is told. The same when no roll is allowed.
 - **Passing at once** (Evi, 12-30): a leader whose addon rolls for the raid says so with
-  `L_RUN` (`on`), on a change, at a ready check and when someone joins. Raiders then pass
+  `L_RUN` (`x`), on a change, at a ready check and when someone joins. Raiders then pass
   the same drops as soon as they show, unless the leader is offline or not surely near.
-  In flex Mythic (the game's 233) they do so only for an `L_RUN` with `f`: 0.2.13 and older
-  don't roll there. Without `L_RUN` (an older addon) they wait for the word of each roll, as below. A ready
+  Without `L_RUN` they wait for the word of each roll, as below. A ready
   check forgets what was said before: a leader who took the addon off the game's list and
   did a `/reload` never says so. `L_RUN` skips the outbox and goes ahead of a plan in `RF.Comms`.
+- **A leader already saved to a boss** may get no roll on it [VERIFY], and then a drop that
+  everyone passes is gone. Their addon reads the lockouts of the raid they are in
+  (`C_RaidLocks.IsEncounterComplete` per journal boss, without those this raid killed since the
+  leader came in: outside, it may have been reset), says so at a ready check or pull timer and on `/tk loot`, and lists them in `L_RUN` (`x`). On those bosses,
+  and when the drop's boss isn't known, raiders wait for the word of each roll. No word of any
+  after 5 s: one chat line that says to roll themselves. Until the game has read the lockouts
+  (`UPDATE_INSTANCE_INFO`), and outside the raid, the leader's addon sends no `x`.
+  No warning on Mythic (16), where a boss you killed is dead in the one raid
+  you can enter. A second night in the same Heroic raid gives one line too many.
+- **Mixed versions** (#407): a window that shows for a moment beats a drop that nobody rolled
+  on. A leader on 0.2.14 or older sends `on` without `x`, so we wait for their word too, and the
+  same chat line comes when there is none. The other way round, our leader sends `on` = 0
+  while `x` has bosses: those addons would pass on every boss. What can't be helped: an old leader
+  who is saved to a boss, in a raid where only old addons get a window.
+- **A raid leader whose name never loads** on someone's client: a council member they hear
+  but can't find, while only the leader's place has no name, is the leader. Without that an
+  officer with assist thought they led, and rolled too. Their sessions and awards count as the
+  leader's. Only for messages on the group's own channels (`RAID`, `PARTY`, `INSTANCE_CHAT`),
+  and never for ourselves: while we lead, the leader's place is ours, with or without a name.
 - **Gathering:** 3 s after the last new roll, at most 10 s after the first, it
   opens one session per boss, and sends `L_ROLL` for drops not told yet. The boss is the
   last kill of the past 10 minutes, else 0. A later roll opens another session.
@@ -618,12 +641,21 @@ Nothing is sent for it beyond `L_GIVEN`.
 
 ## Fonts and windows
 
-- `core.hudFont` ("On screen", default Montserrat Narrow) is for what shows in a
-  fight, `core.font` ("In windows", default PT Sans Narrow) for our windows. A font
+- `core.hudFont` ("On screen") is for what shows in a
+  fight, `core.font` ("In windows") for our windows; both are Outfit by default. A font
   picked before there were two stays on both.
-- Sixteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
+- Eighteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
   what was changed). `Theme.ListFonts` offers ours, the game's, then SharedMedia's; a
   file the game can't find falls back to Friz Quadrata. Never add a commercial font.
+  Outfit has no Cyrillic: such text needs another font, e.g. PT Sans Narrow.
+- `Theme.StyleFontString` remembers every text of our windows, so another font reaches
+  all of them at once (`Theme.CheckWindowFont`). Don't call `SetFont` on one yourself.
+- A raider's font can be much wider than ours. `Widgets.CreateButton` takes `width` as the
+  least and grows with its words: hang the next control on its `RIGHT`, not on a number.
+  `fixed = true` is for a button that fills its place (a list row, a column).
+- What lies under a window or an open list must not show through: `bgShell`, `bgSidebar`
+  and the header colors are solid. Lines are one `Theme.Pixel` thick, or they look uneven
+  at most UI scales.
 - Settings, the timeline and the paste window can be dragged off
   the screen. Opening them again, or a `/reload`, brings them home; `/tk` on moved
   settings brings them back before it closes them. The loot windows remember their
@@ -644,8 +676,10 @@ right-dragging moves, and hovering explains a line.
 - It reads the plan with `SelectActivePlan` and never loads a boss into the
   engine, so looking around can't change what a ready check pushes.
 - The boss list is planned bosses, then bosses with only your own lines, then
-  the latest Encounter Journal tier. Reading the journal selects that tier for a
-  moment and puts yours back; an open journal is left alone.
+  the newest Encounter Journal tier that has raids (the current season can be empty).
+  Reading it (`RF.WithJournalRaids`, also for the boss timers) selects that tier for a
+  moment and puts yours back, with the raid and boss it was on; an open journal is left
+  alone.
 - It doesn't open in combat or during an encounter, and closes when either
   starts. Boss, zoom and scroll are kept until you log out or `/reload`.
 - Drag the bottom-right corner to resize it (`RoomFortyDB.timelineWindow`, one size
@@ -861,7 +895,9 @@ settings alone. Otherwise colors and sounds change out of combat only, the game
 settings we raise (`combatWarningsEnabled`, and with hiding
 `encounterTimelineEnabled` and `encounterWarningsEnabled`) are remembered in
 `RoomFortyDB.timersCvars` and put back, and Blizzard's displays are made
-transparent, never removed. Colors and sounds go back at logout and `/reload`
+transparent, never removed. Its timers would still show a tooltip under the mouse, so
+theirs is off meanwhile. After a `/reload` in a fight the timeline goes transparent at
+once, the rest after the fight. Colors and sounds go back at logout and `/reload`
 too, since Blizzard may keep them; what can't, as in a fight, waits in
 `RoomFortyDB.timersEvents` for the next session.
 

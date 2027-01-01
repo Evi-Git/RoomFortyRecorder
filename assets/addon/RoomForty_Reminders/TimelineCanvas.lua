@@ -453,7 +453,7 @@ end
 
 --- Rows from top to bottom for a `TimelineModel.Build` model. `opts`: `pps`,
 --- `collapsed` (by section key, or a caster's `foldKey`), `showHidden`, `playerName`, `playerClass`, `playerKey`.
---- Sections are `boss`, `mine`, `own` and `others`. No rows: nothing to show.
+--- Sections are `boss`, `mine` (your own lines too) and `others`. No rows: nothing to show.
 function Canvas.Layout(model, opts)
   local collapsed = opts.collapsed or {}
   local layout = { rows = {}, height = 0, pps = opts.pps }
@@ -910,6 +910,13 @@ local function newSurface(frame)
     tex:SetAlpha(alpha or 1)
     return tex
   end
+  --- One of our own line icons.
+  function surface.glyph(x, y, size, name, color)
+    local tex = place(pool("glyph", false, "ARTWORK", 3), x, y, size, size)
+    RF.Theme.SetIcon(tex, name)
+    tex:SetVertexColor(color[1], color[2], color[3], 1)
+    return tex
+  end
   function surface.text(x, y, w, text, size, color, alpha)
     local fs = pool("text", true, "OVERLAY")
     if fs._size ~= size then
@@ -952,7 +959,7 @@ local function drawChip(lanes, item, x, y)
   elseif line.muted then
     color = RF.Theme.GetColor("textMuted")
   end
-  lanes.text(x + 23, top + 5, w - 25, item.label, 10.5, color, alpha)
+  lanes.text(x + 23, top + 5, w - 25, item.label, 11.5, color, alpha)
   local moved, changed = Canvas.Changes(line)
   if moved or changed then
     lanes.rect("strip", "ARTWORK", 4, x + 1, top + CHIP_H - 2, w - 2, 2, C.edited, alpha)
@@ -976,8 +983,8 @@ function Canvas.IsLine(ref, line)
   return ref ~= nil and line.id == ref.id and line.bucketKey == ref.bucketKey
 end
 
-local function foldIcon(collapsed)
-  return collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up"
+local function foldArrow(names, y, collapsed)
+  names.glyph(8, y, 13, collapsed and "right" or "down", RF.Theme.GetColor("textSecondary"))
 end
 
 local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
@@ -985,10 +992,10 @@ local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
   if row.kind == "section" then
     names.rect("section", "BACKGROUND", -5, 0, y, NAMES_W, SECTION_H - 1, C.section)
     lanes.rect("section", "BACKGROUND", -5, 0, y, width, SECTION_H - 1, C.section)
-    names.icon(8, y + 5, 14, foldIcon(row.collapsed))
-    names.text(28, y + 6, NAMES_W - 34, string.format("%s (%d)", string.upper(row.title), row.count), 10.5, secondary)
+    foldArrow(names, y + 5, row.collapsed)
+    names.text(28, y + 6, NAMES_W - 34, string.format("%s (%d)", string.upper(row.title), row.count), 11.5, secondary)
     if row.note then
-      lanes.text(8, y + 6, width - 16, row.note, 10.5, RF.Theme.GetColor("textMuted"))
+      lanes.text(8, y + 6, width - 16, row.note, 11.5, RF.Theme.GetColor("textMuted"))
     end
     return
   end
@@ -1000,7 +1007,7 @@ local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
     local color = KIND_COLORS[row.abilityKind] or KIND_COLORS.other
     names.rect("swatch", "ARTWORK", 0, 0, y + 4, 3, ROW_H - 8, color)
     names.icon(10, y + 5, 18, RF.Theme.ResolveReminderIcon(row.spellId))
-    names.text(34, y + 8, NAMES_W - 40, row.name, 11.5, primary)
+    names.text(34, y + 8, NAMES_W - 40, row.name, 12.5, primary)
     local bars = Canvas.VisibleBars(row, pps, left, left + width)
     for i = 1, #bars do
       local bar = bars[i]
@@ -1022,19 +1029,19 @@ local function drawRow(names, lanes, row, y, height, left, width, pps, scene)
   local left0, textY = 10, y + 8
   if row.foldKey then
     left0, textY = 28, y + (row.kind == "caster" and 6 or 8)
-    names.icon(8, textY - 1, 14, foldIcon(row.collapsed))
+    foldArrow(names, textY - 1, row.collapsed)
   elseif row.source then
     left0 = 42
     if row.spellId or row.itemId then
       names.icon(18, y + 5, 18, RF.Theme.ResolveReminderIcon(row.spellId, nil, row.itemId))
     end
   end
-  names.text(left0, textY, NAMES_W - left0 - 6, row.label, 11.5, class or (row.source and secondary) or primary)
+  names.text(left0, textY, NAMES_W - left0 - 6, row.label, 12.5, class or (row.source and secondary) or primary)
   if row.kind == "caster" then
     return
   end
   if row.count == 0 and row.empty then
-    lanes.text(8, y + 8, width - 16, row.empty, 11, RF.Theme.GetColor("textMuted"))
+    lanes.text(8, y + 8, width - 16, row.empty, 12, RF.Theme.GetColor("textMuted"))
   end
   for k = 1, #row.subs do
     local top = y + (k - 1) * ROW_H
@@ -1083,7 +1090,7 @@ local function drawBackground(lanes, ruler, scene, left, width)
       local name = Canvas.PhaseName(p)
       local w = math.min(90, 10 + #name * 6)
       ruler.rect("badge", "ARTWORK", 1, x, 3, w, 14, C.badge)
-      ruler.text(x + 4, 5, w - 6, name, 10, C.badgeText)
+      ruler.text(x + 4, 5, w - 6, name, 11, C.badgeText)
       badges[#badges + 1] = { x, x + w }
     end
   end
@@ -1107,7 +1114,7 @@ local function drawBackground(lanes, ruler, scene, left, width)
       covered = covered or (x + 3 < badges[b][2] and x + 40 > badges[b][1])
     end
     if not covered then
-      ruler.text(x + 3, 5, 44, Canvas.FormatTime(ticks[i]), 10.5, secondary)
+      ruler.text(x + 3, 5, 44, Canvas.FormatTime(ticks[i]), 11.5, secondary)
     end
   end
 end

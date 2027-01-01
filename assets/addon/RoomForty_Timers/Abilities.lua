@@ -7,7 +7,7 @@ local Timers = RF.Timers
 local Abilities = {}
 Timers.Abilities = Abilities
 
-local MAX_INSTANCES, MAX_BOSSES, MAX_SECTIONS = 30, 40, 600
+local MAX_BOSSES, MAX_SECTIONS = 40, 600
 local ICON_FALLBACK = "Interface\\Icons\\INV_Misc_QuestionMark"
 local OTHER = "Other bosses"
 
@@ -46,36 +46,17 @@ local function bossesOf(instanceId)
   return bosses
 end
 
--- Listing a tier's raids means selecting the tier, which the player's own journal
--- shares: never with it open or in a fight, and always put back.
 local function readJournal()
   if journal then return journal end
-  if type(EJ_GetNumTiers) ~= "function" or type(EJ_GetCurrentTier) ~= "function" or type(EJ_SelectTier) ~= "function"
-    or type(EJ_GetInstanceByIndex) ~= "function" or type(EJ_GetEncounterInfoByIndex) ~= "function" then
-    return nil
-  end
-  if inFight() or (_G.EncounterJournal and _G.EncounterJournal:IsShown()) then return nil end
-  local okBefore, before = pcall(EJ_GetCurrentTier)
-  local okLatest, latest = pcall(EJ_GetNumTiers)
-  if not okBefore or not okLatest or type(before) ~= "number" or before < 1
-    or type(latest) ~= "number" or latest < 1 then
-    return nil
-  end
-  if before ~= latest and not pcall(EJ_SelectTier, latest) then return nil end
-  local instances = {}
-  for i = 1, MAX_INSTANCES do
-    local ok, id, name = pcall(EJ_GetInstanceByIndex, i, true)
-    if not ok or not id then break end
-    instances[#instances + 1] = { id = id, name = name }
-  end
-  if before ~= latest then pcall(EJ_SelectTier, before) end
-
+  if inFight() then return nil end
   local out = {}
-  for i = #instances, 1, -1 do
-    local bosses = bossesOf(instances[i].id)
-    if #bosses > 0 then out[#out + 1] = { name = instances[i].name or "Raid", bosses = bosses } end
-  end
-  if #out == 0 then return nil end -- not ready yet: ask again next time
+  RF.WithJournalRaids(function(instances)
+    for i = #instances, 1, -1 do
+      local bosses = bossesOf(instances[i].id)
+      if #bosses > 0 then out[#out + 1] = { name = instances[i].name or "Raid", bosses = bosses } end
+    end
+  end)
+  if #out == 0 then return nil end -- not ready yet, or open: ask again next time
   journal = out
   return journal
 end

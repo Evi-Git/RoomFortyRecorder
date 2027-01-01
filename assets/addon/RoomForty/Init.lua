@@ -377,6 +377,74 @@ function RF.SetModuleEnabled(name, enabled)
   RF.FireCallback("MODULE_TOGGLED", name, enabled == true)
 end
 
+-- ---- The Encounter Journal --------------------------------------------------
+
+local JOURNAL_API = { "EJ_GetNumTiers", "EJ_GetCurrentTier", "EJ_SelectTier", "EJ_GetInstanceByIndex", "EJ_GetEncounterInfoByIndex" }
+
+-- The raids of the selected tier.
+local function listRaids()
+  local raids = {}
+  for i = 1, 30 do
+    local ok, id, name = pcall(EJ_GetInstanceByIndex, i, true)
+    if not ok or not id then
+      break
+    end
+    raids[i] = { id = id, name = name }
+  end
+  return raids
+end
+
+--- Call `fn(raids)` (`{ { id, name } }`, oldest first) while the journal's newest tier
+--- with raids is selected. The player's own journal shares that selection: not while it
+--- is open, and its tier, raid and boss are put back. False when it can't be read now.
+--- Staying out of fights is up to the caller.
+function RF.WithJournalRaids(fn)
+  for _, name in ipairs(JOURNAL_API) do
+    if type(_G[name]) ~= "function" then
+      return false
+    end
+  end
+  local own = _G.EncounterJournal
+  if own and own:IsShown() then
+    return false
+  end
+  local okBefore, before = pcall(EJ_GetCurrentTier)
+  local okLatest, latest = pcall(EJ_GetNumTiers)
+  if not okBefore or not okLatest or type(before) ~= "number" or before < 1
+    or type(latest) ~= "number" or latest < 1 then
+    return false
+  end
+  local selected = before
+  local function selectTier(tier)
+    if tier == selected then
+      return true
+    end
+    selected = tier
+    return (pcall(EJ_SelectTier, tier))
+  end
+  local ok = selectTier(latest)
+  local raids = ok and listRaids() or {}
+  if ok and #raids == 0 and latest > 1 then
+    -- The last one is "Current Season", which can be empty between two seasons.
+    ok = selectTier(latest - 1)
+    raids = ok and listRaids() or {}
+  end
+  if ok then
+    pcall(fn, raids)
+  end
+  if selected ~= before then
+    pcall(EJ_SelectTier, before)
+    -- That forgets which raid and boss were open, and the journal wouldn't notice.
+    if own and own.instanceID and type(EJ_SelectInstance) == "function" then
+      pcall(EJ_SelectInstance, own.instanceID)
+      if own.encounterID and type(EJ_SelectEncounter) == "function" then
+        pcall(EJ_SelectEncounter, own.encounterID)
+      end
+    end
+  end
+  return ok
+end
+
 -- ---- Chat logging ----------------------------------------------------------
 
 function RF.Print(msg)

@@ -992,12 +992,17 @@ local function label(parent, size, colorKey, x, width)
   return fs
 end
 
+-- `x`: its place, or the control on its left.
 local function button(parent, x, width, text, onClick, tooltip, tooltipTitle)
   local b = RF.Widgets.CreateButton(parent, {
-    label = text, width = width, height = 26, fontSize = 11.5, onClick = onClick,
+    label = text, width = width, height = 26, fontSize = 12.5, onClick = onClick,
     tooltip = tooltip, tooltipTitle = tooltipTitle,
   })
-  b:SetPoint("LEFT", parent, "LEFT", x, 0)
+  if type(x) == "table" then
+    b:SetPoint("LEFT", x, "RIGHT", 6, 0)
+  else
+    b:SetPoint("LEFT", parent, "LEFT", x, 0)
+  end
   return b
 end
 
@@ -1011,7 +1016,7 @@ end
 
 local function darkText(parent, anchor)
   local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  RF.Theme.StyleFontString(fs, 10.5, "textPrimary", "window")
+  RF.Theme.StyleFontString(fs, 11.5, "textPrimary", "window")
   fs:SetTextColor(0.043, 0.063, 0.090, 1)
   fs:SetShadowOffset(0, 0)
   fs:SetPoint("CENTER", anchor, "CENTER", 0, 0)
@@ -1031,14 +1036,17 @@ local function buildStrip(footer)
   strip:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
   strip:Hide()
   w.strip = strip
-  w.title = label(strip, 11.5, "textPrimary", 10, 270)
+  w.title = label(strip, 12.5, "textPrimary", 10, 270)
   w.editBtn = button(strip, 288, 48, "Edit", Edit.OpenSelected, "Change what it says and how it shows")
-  w.hideBtn = button(strip, 340, 58, "Hide", Edit.ToggleHidden, "A hidden line doesn't show or play")
-  w.muteBtn = button(strip, 402, 66, "Mute", Edit.ToggleMuted, "A muted line shows without sound")
-  w.resetBtn = button(strip, 472, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
+  w.hideBtn = button(strip, w.editBtn, 58, "Hide", Edit.ToggleHidden, "A hidden line doesn't show or play")
+  w.muteBtn = button(strip, w.hideBtn, 66, "Mute", Edit.ToggleMuted, "A muted line shows without sound")
+  w.resetBtn = button(strip, w.muteBtn, 104, "Reset to plan", Edit.Reset, "Drop every change you made to this line")
   -- Yours can be deleted, a plan line only reset: they share the place.
-  w.deleteBtn = button(strip, 472, 104, "Delete", Edit.DeleteSelected, "Delete your line (Undo brings it back)")
-  w.info = label(strip, 11, "statusAmber", 584, 1)
+  w.deleteBtn = button(strip, w.muteBtn, 104, "Delete", Edit.DeleteSelected, "Delete your line (Undo brings it back)")
+  w.info = label(strip, 12, "statusAmber", 584, 1)
+  w.info:ClearAllPoints()
+  w.info:SetPoint("LEFT", w.deleteBtn, "RIGHT", 10, 0)
+  w.info:SetPoint("RIGHT", strip, "RIGHT", -8, 0)
   w.info:SetWordWrap(true) -- the longest explanations take the footer's second line
   w.info:SetMaxLines(2)
   -- Escape hides the strip (the top dialog): that deselects. Hidden with the
@@ -1061,7 +1069,7 @@ local function buildOrphans()
   pop:Hide()
   w.orphans = pop
   local title = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  RF.Theme.StyleFontString(title, 11.5, "textPrimary", "window")
+  RF.Theme.StyleFontString(title, 12.5, "textPrimary", "window")
   title:SetPoint("TOPLEFT", pop, "TOPLEFT", 12, -10)
   title:SetText("Your edits to lines the plan no longer has")
   w.orphanRows = {}
@@ -1069,14 +1077,14 @@ local function buildOrphans()
     local row = CreateFrame("Frame", nil, pop)
     row:SetSize(504, ORPHAN_ROW_H)
     row:SetPoint("TOPLEFT", pop, "TOPLEFT", 8, -(30 + (i - 1) * ORPHAN_ROW_H))
-    row.text = label(row, 11, "textSecondary", 4, 410)
+    row.text = label(row, 12, "textSecondary", 4, 410)
     row.button = button(row, 424, 72, "Dismiss", function()
       Edit.Dismiss(row.id)
     end)
     w.orphanRows[i] = row
   end
   w.orphanMore = pop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  RF.Theme.StyleFontString(w.orphanMore, 11, "textMuted", "window")
+  RF.Theme.StyleFontString(w.orphanMore, 12, "textMuted", "window")
   w.orphanMore:SetPoint("BOTTOMLEFT", pop, "BOTTOMLEFT", 12, 6)
   pop:SetScript("OnHide", function(self)
     if not self:IsShown() then
@@ -1099,7 +1107,6 @@ end
 function Edit.Resized()
   local stripW = host.footer:GetWidth() - 216
   w.strip:SetWidth(stripW)
-  w.info:SetWidth(stripW - 592)
   w.guide:SetHeight(ui.mouse:GetHeight())
   w.headLine:SetHeight(ui.mouse:GetHeight())
   Editor.Resized()
@@ -1117,13 +1124,13 @@ function Edit.Build(windowHost)
   ui.help:SetText(ui.helpText)
   local toolbar, footer = host.toolbar, host.footer
 
-  w.undoBtn = button(toolbar, 612, 52, "Undo", Edit.Undo, function()
+  w.undoBtn = button(toolbar, ui.hiddenBtn, 52, "Undo", Edit.Undo, function()
     return history:CanUndo(ui.model.bossKey) or ""
   end, "Undo (Ctrl+Z)")
-  w.redoBtn = button(toolbar, 668, 52, "Redo", Edit.Redo, function()
+  w.redoBtn = button(toolbar, w.undoBtn, 52, "Redo", Edit.Redo, function()
     return history:CanRedo(ui.model.bossKey) or ""
   end, "Redo (Ctrl+Y)")
-  w.orphanBtn = button(toolbar, 728, 140, "", toggleOrphans, "Your edits to lines the plan no longer has")
+  w.orphanBtn = button(toolbar, w.redoBtn, 140, "", toggleOrphans, "Your edits to lines the plan no longer has")
   w.simBtn = button(toolbar, 0, 100, "Simulate", Edit.ToggleSimulate,
     "Play your reminders from the marker on the time ruler")
   w.simBtn:ClearAllPoints()
