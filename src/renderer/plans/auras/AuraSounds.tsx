@@ -331,11 +331,11 @@ const AuraSounds = ({
         </div>
       )}
 
-      {doc.status === 'loading' && <LoadingState label="Loading the sounds…" />}
+      {doc.status === 'loading' && <LoadingState label="Loading the rules…" />}
       {doc.status === 'failed' && (
         <ErrorState
           error={doc.error ?? ''}
-          what="Couldn't load these sounds"
+          what="Couldn't load these rules"
           onRetry={doc.reload}
         />
       )}
@@ -344,7 +344,7 @@ const AuraSounds = ({
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             {list.length ? (
               <ul
-                aria-label="Sound rules"
+                aria-label="Sounds and pictures"
                 className="m-0 flex list-none flex-col gap-2 p-0"
               >
                 {list.map(([id, rule]) => (
@@ -363,13 +363,13 @@ const AuraSounds = ({
             ) : (
               <EmptyState>
                 {encounterId === null
-                  ? 'No sounds for every boss yet.'
-                  : 'No sounds for this boss yet.'}
+                  ? 'Nothing for every boss yet.'
+                  : 'Nothing for this boss yet.'}
               </EmptyState>
             )}
             {encounterId !== null && !!everyBoss && (
               <p className="m-0 text-xs text-foreground">
-                The sounds under Every boss count here too.
+                What is under Every boss counts here too.
               </p>
             )}
           </div>

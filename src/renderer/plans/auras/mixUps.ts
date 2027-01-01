@@ -81,7 +81,7 @@ export const mixUpText = (rule: AuraRule, seen: SeenDebuffs | null) => {
   if (!seen) return "On every boss, so we can't list what else it shows for.";
   const { also, unsure, own, compared } = mixUps(rule, seen);
   if (!compared)
-    return "No debuffs seen on this boss yet, so we can't say what else it shows for.";
+    return "No debuffs seen yet on this rule's difficulties, so we can't say what else it shows for.";
   // Our logs hold neither trait, so with one of them set nothing is certain.
   const { dispel, boss } = rule.look ?? {};
   const kind = [dispel, boss && 'boss'].filter(Boolean).join(' ');

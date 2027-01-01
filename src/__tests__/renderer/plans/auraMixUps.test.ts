@@ -114,8 +114,9 @@ test("each of the rule's difficulties is looked at on its own", () => {
   // 12 s on Mythic, and still short enough on Heroic.
   expect(also()).toEqual(['Mark', 'Heroic only', 'Mythic only']);
   expect(also([16])).toEqual(['Mythic only']);
+  // The list beside the card can be full: of the other difficulties.
   expect(mixUpText(rule({ maxDur: 8 }, { diffs: [14] }), seen)).toMatch(
-    /^No debuffs seen/,
+    /^No debuffs seen yet on this rule's difficulties, /,
   );
 });
 

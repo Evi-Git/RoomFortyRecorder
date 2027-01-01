@@ -980,6 +980,20 @@ const change = async (act_: () => void) => {
   expect(serverTakes(before, sent[0])).toBe('ok');
   return sent[0];
 };
+/** Another officer's batch: on the server, and live on this page. */
+const theirs = async (...ops: object[]) => {
+  const { applyOps } = jest.requireActual('../../../renderer/plans/sync');
+  const doc = docs['3182'];
+  docs['3182'] = { version: doc.version + 1, data: applyOps(doc.data, ops) };
+  const data = {
+    type: 'auras',
+    id: '3182',
+    version: doc.version + 1,
+    opId: `theirs-${doc.version}`,
+    ops,
+  };
+  await act(async () => listeners.forEach((fn) => fn({ event: 'doc', data })));
+};
 const pick = (where: ReturnType<typeof within>, name: string, value: string) =>
   fireEvent.change(where.getByLabelText(name), { target: { value } });
 const type = (
@@ -1148,6 +1162,22 @@ test('the sound can go, and come back: the rule moves and keeps its id', async (
   expect(card().getByLabelText('When')).toBeTruthy();
 });
 
+test('a boss with nothing yet, and with only a picture: no word of sounds', async () => {
+  await openPictures({ rules: {} });
+  expect(screen.getByText('Nothing for this boss yet.')).toBeTruthy();
+  await theirs({
+    op: 'set',
+    path: ['pictures', 'uaaa000001'],
+    value: { ...WITHOUT_SOUND, ...PICTURE },
+  });
+  const list = within(
+    screen.getByRole('list', { name: 'Sounds and pictures' }),
+  );
+  expect(
+    list.getByRole('listitem', { name: 'Synthetic Brand picture' }),
+  ).toBeTruthy();
+});
+
 test('without a sound: off, and deleted', async () => {
   const at = ['pictures', 'uaaa000001'];
   await openPictures({
@@ -1186,21 +1216,6 @@ test('whose debuff: a picture that does not fit there becomes one that does', as
   await change(() => fireEvent.keyDown(window, { key: 'z', ctrlKey: true }));
   expect(shows()).toEqual(both);
 });
-
-/** Another officer's batch: on the server, and live on this page. */
-const theirs = async (...ops: object[]) => {
-  const { applyOps } = jest.requireActual('../../../renderer/plans/sync');
-  const doc = docs['3182'];
-  docs['3182'] = { version: doc.version + 1, data: applyOps(doc.data, ops) };
-  const data = {
-    type: 'auras',
-    id: '3182',
-    version: doc.version + 1,
-    opId: `theirs-${doc.version}`,
-    ops,
-  };
-  await act(async () => listeners.forEach((fn) => fn({ event: 'doc', data })));
-};
 
 test.each(['raid', 'boss'])(
   "whose debuff, onto the %s: Ctrl+Z leaves another officer's changes alone",
