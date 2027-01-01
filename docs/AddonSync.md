@@ -609,6 +609,7 @@ Nothing is sent for it beyond `L_GIVEN`.
 - Eighteen open-license fonts ship in `RoomForty/Media/Fonts` (`OFL.txt` lists them and
   what was changed). `Theme.ListFonts` offers ours, the game's, then SharedMedia's; a
   file the game can't find falls back to Friz Quadrata. Never add a commercial font.
+  Outfit has no Cyrillic: such text needs another font, e.g. PT Sans Narrow.
 - `Theme.StyleFontString` remembers every text of our windows, so another font reaches
   all of them at once (`Theme.CheckWindowFont`). Don't call `SetFont` on one yourself.
 - A raider's font can be much wider than ours. `Widgets.CreateButton` takes `width` as the

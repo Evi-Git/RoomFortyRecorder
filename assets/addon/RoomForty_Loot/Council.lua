@@ -1218,7 +1218,8 @@ end)
 RF.RegisterCallback("MODULE_TOGGLED", Council, function() redraw() end)
 RF.RegisterCallback("PROFILE_CHANGED", Council, function() redraw() end)
 RF.RegisterCallback("SETTING_CHANGED", Council, function(_, key)
-  if key == "modules.Loot.enabled" or key == "loot.hideVotes" then redraw() end
+  -- Another font: the buttons at the bottom have new widths, and stand by them.
+  if key == "modules.Loot.enabled" or key == "loot.hideVotes" or key == "core.font" then redraw() end
 end)
 local function pullStarted()
   encounter = true

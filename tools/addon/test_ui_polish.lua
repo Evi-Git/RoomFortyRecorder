@@ -68,6 +68,19 @@ t.mocked(function(env)
     window:Hide()
   end)
 
+  test("font: our new default is not shown as a change by the guild", function()
+    P.SetOverride("core.font", "Barlow")
+    P.SetOverride("core.hudFont", "Barlow")
+    local snap = P.GetActiveProfile().guildSnapshot
+    snap["core.font"], snap["core.hudFont"] = "PT Sans Narrow", "Montserrat Narrow"
+    assertEqual(P.CountGuildUpdated(), 2)
+    P.Init()
+    assertEqual(P.CountGuildUpdated(), 0)
+    assertEqual(P.Get("core.font") .. P.Get("core.hudFont"), "BarlowBarlow")
+    P.ResetToGuildDefault("core.font")
+    P.ResetToGuildDefault("core.hudFont")
+  end)
+
   test("button: one with only an icon keeps the size it was given", function()
     local b = W.CreateButton(CreateFrame("Frame", nil, UIParent), { icon = "x", width = 32 })
     b:SetSize(28, 28)

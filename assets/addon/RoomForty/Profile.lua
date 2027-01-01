@@ -637,6 +637,10 @@ local function migrateProfileLegacyFields(p)
   if p.guildSnapshot["audio.countdownEnd"] == "Toolkit: Target (low)" then
     p.guildSnapshot["audio.countdownEnd"] = Profile.DEFAULTS["audio.countdownEnd"]
   end
+  -- Our new default fonts are not the guild's choice: someone with their own font hears nothing.
+  for key, old in pairs({ ["core.font"] = "PT Sans Narrow", ["core.hudFont"] = "Montserrat Narrow" }) do
+    if p.guildSnapshot[key] == old then p.guildSnapshot[key] = Profile.DEFAULTS[key] end
+  end
 
   -- Loot is on for everyone since 0.2.12: having it on is no longer a choice of your own.
   if not p._migratedLootOn then
