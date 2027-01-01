@@ -255,6 +255,12 @@ export const PREF = {
     'session',
     'The addon update notice (its time, ms) already seen on the Updates page.',
   ),
+  // W7d: test versions (updates/TestVersions.tsx)
+  updatesTestVersions: def(
+    'rf-updates-test-versions',
+    'local',
+    'Updates page: offer the owner test versions on this PC, "1"/"0".',
+  ),
   // W7c: the owner's "Update server" button (updates/serverUpdate.ts)
   serverUpdateRun: def(
     'rf-server-update-run',

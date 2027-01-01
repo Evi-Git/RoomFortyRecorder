@@ -95,23 +95,27 @@ const getSnapshot = () => snapshot;
 export const useAppUpdate = (): AppUpdate =>
   useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-/** "Check for updates". Does nothing while one is running or ready. */
-export const checkForAppUpdate = async (): Promise<void> => {
+const ask = async (
+  channel: 'checkForUpdates' | 'downloadTestVersion',
+): Promise<void> => {
   const { state } = snapshot.status;
   if (snapshot.ready || state === 'checking' || state === 'downloading') {
     return;
   }
   set({ status: { state: 'checking' } });
   try {
-    const status = await window.electron.ipcRenderer.invoke(
-      'checkForUpdates',
-      [],
-    );
+    const status = await window.electron.ipcRenderer.invoke(channel, []);
     if (status) set({ status: status as UpdateStatus });
   } catch {
     set({ status: { state: 'error', message: 'Update check failed.' } });
   }
 };
+
+/** "Check for updates". Does nothing while one is running or ready. */
+export const checkForAppUpdate = () => ask('checkForUpdates');
+
+/** Downloads the test version (main looks up which); the same rules. */
+export const downloadTestVersion = () => ask('downloadTestVersion');
 
 /** Installs the downloaded update (main asks first if the app is busy). */
 export const restartToUpdate = () => {

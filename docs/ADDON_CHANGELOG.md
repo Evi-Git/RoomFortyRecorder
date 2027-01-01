@@ -16,6 +16,7 @@ Comes with Toolkit 1.9.202. **Restart WoW once:** there are new files.
 - **Ready for patch 12.2:** not called out of date on patch day, and boss timers keep their icons.
 ### Changed
 - **A ready check sends every changed plan of this week,** the loaded boss's first, so the next boss's first pull has the right plan too. Whoever joined late gets the loaded boss's plan at the next ready check.
+- **The raid leader picks the next boss for everyone:** after `/tk boss`, a ready check or `/tk push` moves the whole raid to that boss's note and pre-pull lines. Another officer's plan no longer changes it.
 ### Fixed
 - **Flex Mythic raids (Kith'ix)** count as Mythic: plans, your own edits, boss timers, the combat log and loot rolls work there. For loot, the leader and the raiders need this version.
 - `/tk` stays open and says why when a button can't open its window. The bags button works right after a promotion, and Escape closes the window on top first.
