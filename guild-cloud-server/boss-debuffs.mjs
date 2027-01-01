@@ -27,7 +27,8 @@ export const MIN_SECONDS = 30;
 const MAX_OLDER = 5000;
 /** The start-up pass waits for the server to settle, and for the timelines' pass. */
 const BACKFILL_DELAY_MS = 45 * 1000;
-const RETRY_AFTER_MS = 10 * 60 * 1000;
+/** A log that can't be read waits this long for its next try: the clean-up starts a pass after every upload. */
+const RETRY_AFTER_MS = 12 * 60 * 60 * 1000;
 
 const PULL_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -177,7 +178,7 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
     });
 
   // ---- Reading (one log at a time, behind uploads) -------------------------------
-  const failedAt = new Map(); // pullId -> time of a failed read (not retried for a while)
+  const failedAt = new Map(); // pullId -> when its log couldn't be read
   const failedRecently = (id) => Date.now() - (failedAt.get(id) ?? -Infinity) < RETRY_AFTER_MS;
   const queue = [];
   let running = null;
@@ -201,6 +202,11 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
     let debuffs;
     try {
       debuffs = await desk.readDebuffs(() => desk.readFullLog(pull.id), { encounterId: pull.encounterId }, { priority: 'background' });
+      failedAt.delete(pull.id);
+    } catch (error) {
+      // A log that is gone is not a failure: the pull just has nothing.
+      if (error?.code !== 'ENOENT') failedAt.set(pull.id, Date.now());
+      throw error;
     } finally {
       reading = null;
     }
@@ -220,11 +226,8 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
         try {
           // eslint-disable-next-line no-await-in-loop
           await read(pull);
-          failedAt.delete(pull.id);
         } catch (error) {
-          // A log that is gone is not a failure: the pull just has nothing.
           if (error?.code === 'ENOENT' || closed) continue;
-          failedAt.set(pull.id, Date.now());
           log(`[pulldesk] Boss debuffs for ${pull.id} failed: ${error?.message || error}`);
         }
       }
@@ -235,7 +238,7 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
   };
 
   const enqueue = (pull) => {
-    if (closed || (failedRecently(pull.id) && !pull.replaced && !pull.retry)) return;
+    if (closed || (failedRecently(pull.id) && !pull.replaced)) return;
     const queued = queue.find((q) => q.id === pull.id);
     if (queued) {
       queued.replaced ||= pull.replaced;
@@ -287,8 +290,7 @@ export const createBossDebuffs = ({ storage, pullDesk, backfillDelayMs = BACKFIL
         );
       }
       const file = files.get(key);
-      // Also one that just failed: the clean-up may delete its log next.
-      if (file && !isRead(file, pull.id)) enqueue({ ...pull, retry: true });
+      if (file && !isRead(file, pull.id)) enqueue({ ...pull });
     }
     await (running || pump());
     log(`[pulldesk] Read boss debuffs from ${readInRun} pulls`);

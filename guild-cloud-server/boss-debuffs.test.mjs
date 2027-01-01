@@ -314,7 +314,8 @@ test('onFullLog reads at once, files flex Mythic as Mythic, and re-reads a repla
   assert.deepEqual(s.saved().pulls.p1.debuffs.map((d) => d.id), [2]);
 });
 
-test('a replaced log that could not be read keeps the old data and is read by the next pass', async () => {
+test('a replaced log that could not be read keeps the old data and is read by a later pass', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
   let fail = false;
   const s = await setup([pull('p1', 1)], {
     answer: () => {
@@ -328,7 +329,8 @@ test('a replaced log that could not be read keeps the old data and is read by th
   await s.debuffs.idle();
   assert.equal(s.saved().pulls.p1.debuffs.length, 1);
   assert.equal(s.saved().pulls.p1.stale, true);
-  // The next pass tries once more, and a restart does too.
+  // A pass 12 hours later tries once more, and a restart does too.
+  t.mock.timers.tick(12 * HOUR);
   await s.debuffs.backfill();
   assert.equal(s.reads.length, 3);
   assert.equal(s.saved().pulls.p1.debuffs.length, 1);
@@ -421,22 +423,38 @@ test('a file the disk will not give is left alone, and its logs are not opened',
   assert.deepEqual(s.reads, []);
   assert.deepEqual(names(s), ['3000-16.json']);
   assert.equal((await s.get()).status, 500);
+  // The log was fine: the next pass after the disk gives the file reads it.
+  await fsp.rmdir(s.file());
+  assert.equal(await s.debuffs.backfill(), 1);
 });
 
-test('a failed read is not retried at once, the next pass tries once more, and a gone log is no failure', async () => {
+test('a log that cannot be read is left alone for 12 hours by every pass, and a gone log is no failure', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const s = await setup([pull('p1', 1), pull('p2', 2)], {
     answer: (id) => {
       throw Object.assign(new Error('nope'), { code: id === 'p2' ? 'ENOENT' : undefined });
     },
   });
+  const readsOf = (id) => s.reads.filter((r) => r === id).length;
   await s.debuffs.backfill();
-  assert.deepEqual(s.reads, ['p1', 'p2']);
+  assert.deepEqual([readsOf('p1'), readsOf('p2')], [1, 1]);
   s.debuffs.onFullLog(s.desk.pulls[0]);
   await s.debuffs.idle();
-  assert.deepEqual(s.reads, ['p1', 'p2']);
+  assert.equal(readsOf('p1'), 1);
+  // The clean-up asks for a pass after every upload of the night.
+  for (let pass = 0; pass < 3; pass += 1) {
+    t.mock.timers.tick(HOUR);
+    await s.debuffs.backfill();
+  }
+  assert.deepEqual([readsOf('p1'), readsOf('p2')], [1, 4]);
+  assert.equal(s.logs.filter((l) => l.includes('failed')).length, 1);
+  t.mock.timers.tick(9 * HOUR);
   await s.debuffs.backfill();
-  assert.deepEqual(s.reads, ['p1', 'p2', 'p1', 'p2']);
-  assert.equal(s.logs.filter((l) => l.includes('failed')).length, 2);
+  assert.equal(readsOf('p1'), 2);
+  // A bigger log is another log: read at once.
+  s.debuffs.onFullLog(s.desk.pulls[0], { replaced: true });
+  await s.debuffs.idle();
+  assert.equal(readsOf('p1'), 3);
 });
 
 test('a bigger log that arrives during the read is still read after a restart', async () => {
