@@ -478,9 +478,28 @@ test("aura healers: one more look, two seconds later, catches raid frames that a
     G.fire("GROUP_ROSTER_UPDATE")
     G.tick()
     swap()
-    assertEqual(#G.clock, 1)
     G.settle()
     right("after two changes")
+
+    -- Also when that look was up to eight seconds away, for someone without a frame.
+    state[3].hidden = true
+    G.fire("GROUP_ROSTER_UPDATE")
+    G.tick() -- next frame
+    G.tick() -- after two seconds
+    assertEqual(G.clock[#G.clock][1], 4)
+    G.fire("GROUP_ROSTER_UPDATE")
+    local late = table.remove(G.clock, 1) -- the one in four seconds
+    G.tick()
+    swap()
+    assertEqual(#G.clock, 1)
+    assertEqual(G.clock[1][1], 2, "a new change is looked at two seconds later")
+    G.tick()
+    right("after a long wait")
+    local left = #G.clock
+    late[2]()
+    assertEqual(#G.clock, left, "the old look does nothing")
+    state[3].hidden = nil
+    G.settle()
 
     G.set("auras.glow", false)
     G.settle()
