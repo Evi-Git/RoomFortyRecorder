@@ -1,0 +1,17 @@
+{
+  "about": "Pace: how much health the boss had in our last kill and our best pull. Made by the guild server, drawn by the addon (RoomForty_Data.pace). Keys are <encounterId>-<difficultyId>, flex Mythic (233) is 16. `hp` is health in tenths of a percent of the one boss, one value every `step` seconds from the pull on (0 s first); it ends where it can't be compared any more (the boss got health back, or the pull ended). `at` is the pull's start in Unix seconds, `seconds` its length, `left` what the boss had left in tenths of a percent. `kill` or `best` can be missing, not both. An encounter without one clear boss has no entry.",
+  "v": 1,
+  "step": 3,
+  "maxPoints": 400,
+  "pace": {
+    "3540-16": {
+      "npc": 240001,
+      "kill": { "at": 1798600000, "seconds": 24, "hp": "1000,992,970,941,800,610,402,180,0" },
+      "best": { "at": 1798690000, "seconds": 15, "left": 124, "hp": "1000,985,900,640,300,124" }
+    },
+    "3541-15": {
+      "npc": 240002,
+      "best": { "at": 1798690500, "seconds": 12, "left": 655, "hp": "1000,960,880,760,655" }
+    }
+  }
+}
