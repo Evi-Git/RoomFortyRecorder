@@ -23,9 +23,16 @@ const startServer = async (storage, env = {}) => {
   const port = await freePort();
   const fixture = path.join(storage, 'discord.json');
   fs.writeFileSync(fixture, JSON.stringify({ roles: [], members: {} }));
+  // A temp folder of its own: a server with a SimC path clears the run folders
+  // in it when it starts, also those of sims in the test files running beside this.
+  const temp = path.join(storage, 'temp');
+  fs.mkdirSync(temp);
   const child = spawn(process.execPath, ['--import', path.join(harness, 'aws-stub.mjs'), '--import', path.join(harness, 'discord-stub.mjs'), path.join(dir, 'server.mjs')], {
     env: {
       PATH: process.env.PATH,
+      TMPDIR: temp,
+      TEMP: temp,
+      TMP: temp,
       RF_HARNESS_AWS_STUB: '1',
       RF_HARNESS_DISCORD_FIXTURE: fixture,
       GUILD_CLOUD_DISCORD_BOT_TOKEN: 'stub',
