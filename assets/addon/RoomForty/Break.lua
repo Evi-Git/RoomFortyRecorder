@@ -11,6 +11,7 @@ local BAR_WIDTH, BAR_HEIGHT = 268, 28
 local BREAK_ICON = "Interface\\Icons\\INV_Misc_Fork&Knife"
 
 local bar = nil
+local driver = nil -- ticks while a break runs, else hidden: a hidden frame still gets its events
 local total = 0
 local endAt = 0
 
@@ -100,6 +101,9 @@ function Break.Refresh()
   if not RF.IsWoW then
     return
   end
+  if driver then
+    driver[endAt > 0 and "Show" or "Hide"](driver)
+  end
   ensureBar()
   bar._whole = nil
   styleBar(bar)
@@ -161,7 +165,8 @@ RF.RegisterCallback("BREAK_CANCELED", Break, function(_, sender)
 end)
 
 if RF.IsWoW then
-  local driver = CreateFrame("Frame")
+  driver = CreateFrame("Frame")
+  driver:Hide()
   driver:RegisterEvent("PLAYER_LOGIN")
   driver:SetScript("OnEvent", function()
     -- Register and style the bar at login, so a saved place holds from the first break.
@@ -169,9 +174,6 @@ if RF.IsWoW then
   end)
   local accum = 0
   driver:SetScript("OnUpdate", function(_, elapsed)
-    if endAt <= 0 then
-      return
-    end
     accum = accum + elapsed
     if accum >= 0.1 then
       accum = 0

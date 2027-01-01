@@ -395,7 +395,8 @@ local function paintControl(row, item, locked)
   elseif kind == "button" then
     row.action:SetLabel(item.button)
     row.action:SetEnabledState(not locked)
-    row.action:SetScript("OnClick", function()
+    row.action:SetScript("OnClick", function(self)
+      if not self._enabled then return end
       ui.frame:Hide()
       RF.FireCallback(item.event)
     end)
@@ -1351,7 +1352,7 @@ local function otherOwner(word, ourList)
   local taken = false
   for key, value in pairs(_G) do
     if type(key) == "string" and type(value) == "string" and string.sub(key, 1, 6) == "SLASH_"
-      and string.lower(value) == word then
+      and not RF.IsSecret(value) and string.lower(value) == word then
       local name = string.sub(key, 7)
       while string.find(name, "%d$") do
         name = string.sub(name, 1, -2)

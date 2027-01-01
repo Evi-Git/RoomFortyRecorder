@@ -65,51 +65,27 @@ end
 
 -- ---- Bosses -----------------------------------------------------------------
 
-local function walkJournal(out)
-  for i = 1, 30 do
-    local instanceId = EJ_GetInstanceByIndex(i, true) -- raids
-    if not instanceId then
-      break
-    end
-    for j = 1, 40 do
-      -- The 7th return is the id ENCOUNTER_START uses.
-      local name, _, _, _, _, _, encounterId = EJ_GetEncounterInfoByIndex(j, instanceId)
-      if not name then
-        break
-      end
-      if type(encounterId) == "number" and encounterId > 0 and not RF.IsSecret(name) and not out.names[encounterId] then
-        out.names[encounterId] = name
-        out.order[#out.order + 1] = encounterId
-      end
-    end
-  end
-end
-
--- The latest tier's raid bosses from the Encounter Journal, without showing it.
--- Reading a tier means selecting it, so the selection is put back.
+-- The newest raids' bosses from the Encounter Journal, without showing it.
 local function readJournal()
   if journal then
     return journal
   end
   journal = { order = {}, names = {} }
-  local open = _G.EncounterJournal and _G.EncounterJournal:IsShown()
-  if not open and EJ_GetNumTiers and EJ_GetCurrentTier and EJ_SelectTier and EJ_GetInstanceByIndex
-    and EJ_GetEncounterInfoByIndex then
-    pcall(function()
-      local before, latest = EJ_GetCurrentTier(), EJ_GetNumTiers()
-      -- Only when the selection can be put back.
-      if type(before) ~= "number" or before < 1 or type(latest) ~= "number" or latest < 1 then
-        return
+  RF.WithJournalRaids(function(raids)
+    for i = 1, #raids do
+      for j = 1, 40 do
+        -- The 7th return is the id ENCOUNTER_START uses.
+        local name, _, _, _, _, _, encounterId = EJ_GetEncounterInfoByIndex(j, raids[i].id)
+        if not name then
+          break
+        end
+        if type(encounterId) == "number" and encounterId > 0 and not RF.IsSecret(name) and not journal.names[encounterId] then
+          journal.names[encounterId] = name
+          journal.order[#journal.order + 1] = encounterId
+        end
       end
-      if before ~= latest then
-        EJ_SelectTier(latest)
-      end
-      pcall(walkJournal, journal)
-      if before ~= latest then
-        EJ_SelectTier(before)
-      end
-    end)
-  end
+    end
+  end)
   return journal
 end
 

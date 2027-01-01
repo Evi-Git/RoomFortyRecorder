@@ -453,7 +453,7 @@ end
 
 --- Rows from top to bottom for a `TimelineModel.Build` model. `opts`: `pps`,
 --- `collapsed` (by section key, or a caster's `foldKey`), `showHidden`, `playerName`, `playerClass`, `playerKey`.
---- Sections are `boss`, `mine`, `own` and `others`. No rows: nothing to show.
+--- Sections are `boss`, `mine` (your own lines too) and `others`. No rows: nothing to show.
 function Canvas.Layout(model, opts)
   local collapsed = opts.collapsed or {}
   local layout = { rows = {}, height = 0, pps = opts.pps }

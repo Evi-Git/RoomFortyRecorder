@@ -477,6 +477,27 @@ return function(env)
       end
     end
 
+    -- Rows made for a longer list of ticks stay away from a list with one choice (#370 A1).
+    local shared, many = MRF.Widgets.CreateDropdown(_G.UIParent, {}), {}
+    for i = 1, 14 do many[i] = { "o" .. i, "Option " .. i } end
+    shared:SetMulti(true)
+    shared:SetOptions(many)
+    shared:Fire("OnClick")
+    local function up()
+      local n = 0
+      for _, r in ipairs(shared.menu._rows) do
+        if r:IsShown() then n = n + 1 end
+      end
+      return n
+    end
+    assertEqual(up(), 14)
+    MRF.Widgets.CloseAllDropdowns()
+    shared:SetMulti(false)
+    for i = 15, 30 do many[i] = { "o" .. i, "Option " .. i } end
+    shared:SetOptions(many)
+    shared:Fire("OnClick")
+    assertEqual(up(), 11, "ten in view and one on its way in")
+    MRF.Widgets.CloseAllDropdowns()
     local drop = MRF.Widgets.CreateDropdown(_G.UIParent, { options = { { "a", "A", "x.ttf" }, { "b", "B" } } })
     drop:Fire("OnClick")
     assertEqual(drop.menu._rows[1].text._fontPath, "x.ttf")
