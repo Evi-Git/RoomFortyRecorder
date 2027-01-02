@@ -256,10 +256,22 @@ test.each([
   const { result } = renderHook(() => useBoardList());
   await settle();
   // An answer still on its way is for who was signed in.
+  const late = deferred<ReturnType<typeof boards>>();
+  mocked.listBoards.mockReturnValueOnce(late.promise as never);
   await emit('boards');
   await emit(event, data);
+  await act(async () => late.resolve(boards('1-16')));
   expect(result.current).toMatchObject({ status: 'failed', guides: [] });
   await emit('liveStatus', { state: 'open' });
+  expect(result.current.status).toBe('ready');
+});
+
+test('a lost connection keeps the list', async () => {
+  mocked.listBoards.mockResolvedValue(boards('1-16'));
+  const { result } = renderHook(() => useBoardList());
+  await settle();
+  await emit('liveStatus', { state: 'closed' });
+  await emit('liveStatus', { state: 'connecting' });
   expect(result.current.status).toBe('ready');
 });
 
