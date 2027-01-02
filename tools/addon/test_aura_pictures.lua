@@ -242,6 +242,21 @@ test("aura pictures: big text says the rule's words, else its name", function()
   end)
 end)
 
+test("aura pictures: a spell stored by its number is said by its name (#408 C10)", function()
+  local old = _G.C_Spell
+  for answer, want in pairs({ ["Real Name"] = "Real Name", ["SECRET"] = "Spell 900101", [""] = "Spell 900101" }) do
+    _G.C_Spell = { GetSpellName = function(id) return id == 900101 and answer or "wrong" end }
+    _G.issecretvalue = function(v) return v == "SECRET" end
+    game({ always = { rule("ua", "me", "text", nil, { spellId = 900101, name = "Spell 900101" }) } }, function(G)
+      G.on()
+      local said
+      for _, fs in ipairs(on(G, "player").slots.text1.button.texts) do said = said or fs.text ~= "" and fs.text or nil end
+      assertEqual(said, want)
+    end)
+  end
+  _G.C_Spell, _G.issecretvalue = old, nil
+end)
+
 test("aura pictures: made before the pull, and a fight makes nothing and touches no button", function()
   game({ always = { rule("ua", "me", "icon") }, ["3009"] = { rule("ub", "me", "icon", { maxDur = 5 }), rule("uc", "raid", "glow", { boss = true }),
     rule("ue", "cotank", "bar") }, ["3010"] = { rule("ud", "me", "icon", { maxDur = 7 }), rule("uf", "raid", "glow", { maxDur = 3 }) } }, function(G)

@@ -41,8 +41,16 @@ for _, kind in ipairs(Pictures.KINDS) do KIND[kind.as] = kind end
 
 -- ---- Which pictures ----------------------------------------------------------
 
+-- A spell added to the plan before its name was known is stored by its number.
+local function nameOf(rule)
+  local name = tostring(rule.name or rule.spellId)
+  if name ~= "Spell " .. tostring(rule.spellId) or type(C_Spell) ~= "table" then return name end
+  local ok, known = pcall(C_Spell.GetSpellName, rule.spellId)
+  return ok and not RF.IsSecret(known) and type(known) == "string" and known ~= "" and known or name
+end
+
 local function wordsOf(rule)
-  local words = rule.show.text or tostring(rule.name or rule.spellId)
+  local words = rule.show.text or nameOf(rule)
   return rule.unit == "cotank" and CO_TANK .. ": " .. words or words
 end
 
