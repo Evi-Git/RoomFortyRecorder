@@ -868,10 +868,11 @@ test('bundle: pace as the contract gives it, only with planView, and its hint', 
 
 // ---- Aura sounds ----------------------------------------------------------------
 
-const AURAS = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/aura-rules-contract.json'), 'utf8')).sample;
-const postAuras = async (post) => {
-  for (const [id, data] of Object.entries(AURAS.docs)) {
-    const ops = Object.entries(data.rules).map(([ruleId, rule]) => set(['rules', ruleId], rule));
+const AURA_CONTRACT = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/aura-rules-contract.json'), 'utf8'));
+const AURAS = AURA_CONTRACT.sample;
+const postAuras = async (post, sample = AURAS) => {
+  for (const [id, data] of Object.entries(sample.docs)) {
+    const ops = Object.entries(data).flatMap(([section, rules]) => Object.entries(rules).map(([ruleId, rule]) => set([section, ruleId], rule)));
     // eslint-disable-next-line no-await-in-loop -- four docs, in order
     if (ops.length) await post('officer', 'auras', id, ops);
   }
@@ -886,6 +887,13 @@ test('bundle: aura sounds as the contract gives them, only with planView', async
   assert.equal(JSON.stringify(after.auraRules), JSON.stringify(AURAS.auraRules));
   assert.notEqual(after.bundleHash, before.bundleHash);
   assert.equal((await get('alice')).body.bundleHash, after.bundleHash);
+  assert.deepEqual((await get('guest')).body.auraRules, {});
+});
+
+test('bundle: pictures as the contract gives them', async () => {
+  const { post, get } = await setup();
+  await postAuras(post, AURA_CONTRACT.pictures.sample);
+  assert.equal(JSON.stringify((await get('alice')).body.auraRules), JSON.stringify(AURA_CONTRACT.pictures.sample.auraRules));
   assert.deepEqual((await get('guest')).body.auraRules, {});
 });
 

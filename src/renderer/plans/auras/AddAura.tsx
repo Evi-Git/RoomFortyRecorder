@@ -13,16 +13,9 @@ import {
   LoadingState,
 } from '../../components/States/States';
 import SpellIcon, { loadSpellTexts } from '../../logs/SpellIcon';
-import { subscribeLive } from '../../liveEvents';
-import { getDebuffs } from '../api';
 import { FIELD } from '../ReminderSettings';
-import { Debuff, debuffFacts, mergeDebuffs } from './model';
-
-type Found =
-  | { status: 'loading' }
-  | { status: 'old' }
-  | { status: 'failed'; error: string }
-  | { status: 'ready'; debuffs: Debuff[] };
+import { debuffFacts, mergeDebuffs } from './model';
+import type { Found } from './useSeen';
 
 /** The "when" the next rule for a spell gets; null: it has them all. */
 type NextOn = (spellId: number) => string | null;
@@ -35,20 +28,16 @@ const ADD_WHEN: Record<string, string> = {
 
 const DOUBLE_CLICK_MS = 600;
 
-/** An empty list asks again: the server may still be reading old pulls. */
-const EMPTY_RETRY_MS = 30000;
-
 /** Every difficulty's debuffs of one boss, merged. */
 const Seen = ({
-  encounterId,
-  difficulties,
+  found,
+  onRetry,
   nextOn,
   full,
   onAdd,
 }: {
-  encounterId: number;
-  /** The ones the guild has pulled, comma-separated. */
-  difficulties: string;
+  found: Found;
+  onRetry: () => void;
   nextOn: NextOn;
   full: boolean;
   onAdd: (spellId: number, name: string) => void;
@@ -62,51 +51,6 @@ const Seen = ({
     setTimeout(() => justAdded.current.delete(spellId), DOUBLE_CLICK_MS);
     onAdd(spellId, name);
   };
-  const [found, setFound] = React.useState<Found>({ status: 'loading' });
-  const [attempt, setAttempt] = React.useState(0);
-  React.useEffect(() => {
-    let live = true;
-    const asked = difficulties.split(',').filter(Boolean).map(Number);
-    Promise.all(asked.map((d) => getDebuffs(encounterId, d))).then(
-      (answers) => {
-        if (!live) return;
-        const bad = answers.find((a) => !a.ok);
-        if (bad && !bad.ok)
-          setFound((was) => {
-            if (bad.status === 404) return { status: 'old' };
-            // Asked again by itself: what is shown stays, and the next ask may work.
-            if (was.status !== 'loading') return was;
-            return { status: 'failed', error: bad.error };
-          });
-        else
-          setFound({
-            status: 'ready',
-            debuffs: mergeDebuffs(
-              answers.map((a) => (a.ok ? a.data.debuffs : [])),
-            ),
-          });
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [encounterId, difficulties, attempt]);
-
-  const again =
-    found.status === 'old' ||
-    (found.status === 'ready' && !found.debuffs.length);
-  React.useEffect(() => {
-    if (!again) return undefined;
-    const ask = () => setAttempt((n) => n + 1);
-    const id = window.setInterval(ask, EMPTY_RETRY_MS);
-    const stop = subscribeLive(({ event }) => {
-      if (event === 'resync') ask();
-    });
-    return () => {
-      window.clearInterval(id);
-      stop();
-    };
-  }, [again]);
 
   if (found.status === 'loading')
     return <LoadingState label="Loading debuffs…" />;
@@ -122,13 +66,11 @@ const Seen = ({
       <ErrorState
         error={found.error}
         what="Couldn't load the debuffs"
-        onRetry={() => {
-          setFound({ status: 'loading' });
-          setAttempt((n) => n + 1);
-        }}
+        onRetry={onRetry}
       />
     );
-  if (!found.debuffs.length)
+  const debuffs = mergeDebuffs([...found.seen.values()]);
+  if (!debuffs.length)
     return (
       <EmptyState>
         No debuffs seen yet. They come from the full logs of our kills and wipes
@@ -141,7 +83,7 @@ const Seen = ({
       aria-label="Debuffs from our pulls"
       className="m-0 flex max-h-[55vh] list-none flex-col gap-0.5 overflow-y-auto p-0"
     >
-      {found.debuffs.map((d) => {
+      {debuffs.map((d) => {
         const next = nextOn(d.id);
         return (
           <li key={d.id}>
@@ -245,14 +187,16 @@ const ById = ({
 
 const AddAura = ({
   encounterId,
-  difficulties,
+  found,
+  onRetry,
   nextOn,
   full,
   onAdd,
 }: {
   /** null: every boss, which has no debuff list of its own. */
   encounterId: number | null;
-  difficulties: string;
+  found: Found;
+  onRetry: () => void;
   nextOn: NextOn;
   full: boolean;
   onAdd: (spellId: number, name: string) => void;
@@ -273,9 +217,8 @@ const AddAura = ({
       </p>
     ) : (
       <Seen
-        key={`${encounterId}:${difficulties}`}
-        encounterId={encounterId}
-        difficulties={difficulties}
+        found={found}
+        onRetry={onRetry}
         nextOn={nextOn}
         full={full}
         onAdd={onAdd}

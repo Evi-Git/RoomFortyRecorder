@@ -65,7 +65,7 @@ t.mocked(function(env)
       seen[item.key], left[item.key] = true, nil
       assertTrue(P.DEFAULTS[item.key] ~= nil or item.kind == "button", "no default: " .. item.key)
     end
-    assertEqual(#P.SCHEMA, 148)
+    assertEqual(#P.SCHEMA, 159)
     local names = {}
     for key in pairs(left) do names[#names + 1] = key end
     table.sort(names)
