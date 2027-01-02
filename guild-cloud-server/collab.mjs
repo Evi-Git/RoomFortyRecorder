@@ -683,6 +683,17 @@ export const createCollab = ({
     return () => commitListeners.delete(fn);
   };
 
+  /**
+   * Drop a loaded doc's recent batches: whoever is behind gets the whole doc
+   * instead (`reset`), without what was in between.
+   */
+  const forgetHistory = (type, id) => {
+    const entry = loaded.get(`${type}/${id}`);
+    if (!entry) return;
+    entry.ring = [];
+    entry.ringBytes = 0;
+  };
+
   const sweep = async () => {
     const at = now();
     for (const entry of [...loaded.values()]) {
@@ -728,6 +739,7 @@ export const createCollab = ({
     listIds,
     peek,
     onCommit,
+    forgetHistory,
     sweep,
     loadedCount: () => loaded.size,
   };

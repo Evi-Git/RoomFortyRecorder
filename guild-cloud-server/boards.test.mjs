@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,8 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createCollab } from './collab.mjs';
 import { createLiveHub } from './live.mjs';
 import { registerRosterTypes } from './roster.mjs';
-import { until } from './test-helpers.mjs';
-import { BOARD_TYPE, COLORS, KINDS, LIMITS, createBoardPics, createBoards, parseBoardId, pictureType, validateBoardOp } from './boards.mjs';
+import { BOARD_TYPE, COLORS, KINDS, LIMITS, MAX_PIC_SIDE, createBoardPics, createBoards, parseBoardId, pictureInfo, validateBoardOp } from './boards.mjs';
 
 // Made-up fixtures only: no real raiders, plans or pictures.
 const CONTRACT = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../tools/board/board-contract.json'), 'utf8'));
@@ -26,24 +26,33 @@ const json = (res, status, body) => {
 };
 const fail = (res, status, error) => json(res, status, { error });
 
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
-const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 2)]);
-const WEBP = Buffer.concat([Buffer.from('RIFF0000WEBPVP8 '), Buffer.alloc(40, 3)]);
+const u16 = (n) => [n >> 8, n & 255];
+const png = (w, h) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, ...Buffer.from('IHDR'), 0, 0, ...u16(w), 0, 0, ...u16(h), 8, 2, 0, 0, 0, 1, 2, 3, 4]);
+// A start, a 16-byte APP0, then the frame with its size.
+const jpg = (w, h) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...Buffer.alloc(14), 0xff, 0xc2, 0, 17, 8, ...u16(h), ...u16(w), 3, 0, 0, 0]);
+const le = (n, size) => Array.from({ length: size }, (_, i) => Math.floor(n / 256 ** i) % 256);
+const webp = (kind, rest) => Buffer.concat([Buffer.from(`RIFF0000WEBP${kind}0000`), Buffer.from(rest), Buffer.alloc(12)]);
+const PNG = png(960, 540);
+const JPG = jpg(640, 360);
+const WEBP = webp('VP8X', [0, 0, 0, 0, ...le(799, 3), ...le(449, 3)]);
 
 const page = (over = {}) => ({ title: 'Pull', phase: 'Phase 1', pos: 1, text: '', ...over });
 const boss = (over = {}) => ({ page: 'pabc1234', kind: 'boss', x: 0.5, y: 0.5, z: 1, ...over });
 
 let opCounter = 0;
-const setup = ({ now = Date.now, hub = null, seasonBosses, log = () => {} } = {}) => {
+const setup = ({ now = Date.now, hub = null, seasonBosses, log = () => {}, slow = 0 } = {}) => {
   const storage = tmp();
-  const can = async (person, key) => caps[person.userName].includes(key);
+  const can = async (person, key) => {
+    if (slow) await new Promise((resolve) => setTimeout(resolve, slow));
+    return caps[person.userName].includes(key);
+  };
   const collab = createCollab({ storage, hub, can, now, sweepMs: 3600000, log });
   registerRosterTypes(collab);
   const members = { charactersOf: (id) => (id === 'id-raider' ? [{ name: 'Linkedalt', key: 'linkedalt-azjolnerub' }] : []) };
   const boards = createBoards({ storage, collab, hub, members, now, log, seasonBosses });
-  const doc = async (user, method, rest, body) => {
+  const doc = async (user, method, rest, body, query = '') => {
     const res = {};
-    await collab.handle({ method, url: '/x', body }, res, rest, { readBody: async (req) => req.body ?? {}, json, fail, person: who(user) });
+    await collab.handle({ method, url: `/x${query}`, body }, res, rest, { readBody: async (req) => req.body ?? {}, json, fail, person: who(user) });
     return res;
   };
   const post = (user, id, ops, type = BOARD_TYPE) => {
@@ -57,7 +66,7 @@ const setup = ({ now = Date.now, hub = null, seasonBosses, log = () => {} } = {}
     await boards.handle(req, res, rest, { json, fail, person: who(user), can: (key) => can({ userName: user }, key) });
     return res;
   };
-  return { boards, collab, post, get, call, storage };
+  return { boards, collab, doc, post, get, call, storage };
 };
 
 test('the limits, colors, kinds and ids are the contract file’s', () => {
@@ -160,6 +169,14 @@ test('a field needs its thing and its kind; a thing needs its page', async () =>
   assert.equal((await post('officer', id, [set(['items', 'iabc1234'], { ...rest, phase: 'Phase 1' })])).status, 200, 'shared, set whole');
   assert.equal((await post('officer', id, [set(['items', 'iabc1234', 'phase'], 'Intermission')])).status, 200, 'its phase renamed');
   assert.deepEqual((await get('officer', id)).body.data.items.iabc1234, { ...rest, phase: 'Intermission' });
+  const chip = { page: 'pabc1234', kind: 'group', x: 0.5, y: 0.5, z: 1, gid: 'gabc1234' };
+  assert.equal((await post('officer', id, [set(['items', 'ichip123'], chip)])).body.error, "That group isn't there any more");
+  assert.equal((await post('officer', id, [set(['groups', 'gabc1234'], { name: 'A', color: 'red', who: [] }), set(['items', 'ichip123'], chip)])).status, 200);
+  await post('officer', id, [del(['groups', 'gabc1234'])]);
+  assert.equal((await post('officer', id, [set(['items', 'ichip123', 'x'], 0.2)])).status, 200, 'a chip whose group went can still move');
+  // Taking something off a guide nobody made doesn't make one.
+  assert.equal((await post('officer', '555-16', [del(['items', 'iabc1234'])])).status, 403);
+  assert.deepEqual(await collab.listIds(BOARD_TYPE), [id]);
   // A batch with one bad op changes nothing.
   assert.equal((await post('officer', id, [del(['items', 'iabc1234']), set(['items', 'iabc1234', 'x'], 0.1)])).status, 403);
   assert.ok((await get('officer', id)).body.data.items.iabc1234);
@@ -190,7 +207,13 @@ test('limits: pages, groups, things on a page and shared things of a phase', asy
 test('pictures: PNG, JPEG and WebP by their first bytes, 3 MB, officers only, sent with nosniff', async () => {
   const { collab, post, call, storage } = setup();
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>');
-  assert.deepEqual([PNG, JPG, WEBP, svg, Buffer.alloc(0), Buffer.from('<html>')].map(pictureType), ['png', 'jpg', 'webp', null, null, null]);
+  assert.deepEqual(pictureInfo(PNG), { ext: 'png', width: 960, height: 540 });
+  assert.deepEqual(pictureInfo(JPG), { ext: 'jpg', width: 640, height: 360 });
+  assert.deepEqual(pictureInfo(WEBP), { ext: 'webp', width: 800, height: 450 });
+  assert.deepEqual(pictureInfo(webp('VP8 ', [0, 0, 0, 0x9d, 1, 0x2a, ...le(300, 2), ...le(200, 2)])), { ext: 'webp', width: 300, height: 200 });
+  assert.deepEqual(pictureInfo(webp('VP8L', [0x2f, ...le(299 + 199 * 16384, 4)])), { ext: 'webp', width: 300, height: 200 });
+  const broken = [svg, Buffer.alloc(0), Buffer.from('<html>'), Buffer.from([0xff, 0xd8, 0xff, 0]), JPG.subarray(0, 24), PNG.subarray(0, 20), png(0, 5), webp('XXXX', [])];
+  for (const bytes of broken) assert.equal(pictureInfo(bytes), null);
   for (const [bytes, type] of [[PNG, 'image/png'], [JPG, 'image/jpeg'], [WEBP, 'image/webp']]) {
     const saved = await call('officer', 'POST', ['pic'], bytes);
     assert.equal(saved.status, 200);
@@ -199,6 +222,7 @@ test('pictures: PNG, JPEG and WebP by their first bytes, 3 MB, officers only, se
     assert.equal(sent.status, 200);
     assert.equal(sent.headers['Content-Type'], type);
     assert.equal(sent.headers['X-Content-Type-Options'], 'nosniff');
+    assert.equal(sent.headers['Content-Security-Policy'], "default-src 'none'");
     assert.ok(sent.body.equals(bytes));
     assert.equal((await call('guest', 'GET', ['pic', saved.body.pic])).status, 403);
     assert.equal((await call('officer', 'POST', ['pic'], bytes)).body.pic, saved.body.pic, 'the same picture is one file');
@@ -209,7 +233,12 @@ test('pictures: PNG, JPEG and WebP by their first bytes, 3 MB, officers only, se
   const big = Buffer.concat([PNG, Buffer.alloc(LIMITS.picBytes)]);
   assert.equal((await call('officer', 'POST', ['pic'], big)).status, 413);
   assert.equal((await call('officer', 'POST', ['pic'], PNG, { 'content-length': String(big.length) })).status, 413);
-  for (const name of ['..%2Fstate.json', '../docs/x.json', `${'b'.repeat(64)}.png`]) assert.equal((await call('officer', 'GET', ['pic', name])).status, 404);
+  assert.equal((await call('officer', 'POST', ['pic'], png(MAX_PIC_SIDE + 1, 10))).status, 413);
+  assert.equal((await call('officer', 'POST', ['pic'], png(10, MAX_PIC_SIDE))).status, 200);
+  // Files that are there: the router decodes %2F before the name gets here.
+  fs.writeFileSync(path.join(storage, 'state.json'), '{}');
+  fs.writeFileSync(path.join(storage, 'board-pics', 'notes.txt'), 'mine');
+  for (const name of ['../state.json', '..\\state.json', 'notes.txt', `${'b'.repeat(64)}.png`]) assert.equal((await call('officer', 'GET', ['pic', name])).status, 404, name);
   // A page can only have a picture that is here.
   const pic = `${'c'.repeat(64)}.png`;
   assert.equal((await post('officer', '3182-16', [set(['pages', 'pabc1234'], page({ pic }))])).status, 403);
@@ -234,16 +263,21 @@ test('pictures no guide uses go after 30 days, used ones stay, and a guide that 
   assert.equal(await boards.cleanPics(), 1);
   assert.deepEqual(files(), [used, later].sort());
   assert.ok(!files().includes(unused));
+  // Put on a page again: its 30 days start over too.
+  await post('officer', '3182-16', [set(['pages', 'pother12'], page({ pic: later }))]);
+  await post('officer', '3182-16', [del(['pages', 'pother12'])]);
   // Taken off the page: 30 days from when it was last in use.
   await post('officer', '3182-16', [del(['pages', 'pabc1234', 'pic'])]);
   at += 29 * DAY;
-  assert.equal(await boards.cleanPics(), 1);
-  assert.deepEqual(files(), [used]);
+  assert.equal(await boards.cleanPics(), 0);
+  assert.deepEqual(files(), [used, later].sort());
   await collab.flush();
   fs.writeFileSync(path.join(storage, 'docs', 'boards', '1-16.json'), '{"version":1,"data":[]}');
   at += 9 * DAY;
   await assert.rejects(boards.cleanPics());
-  assert.deepEqual(files(), [used]);
+  assert.deepEqual(files(), [used, later].sort());
+  fs.rmSync(path.join(storage, 'docs', 'boards', '1-16.json'));
+  assert.equal(await boards.cleanPics(), 2);
   await collab.close();
 });
 
@@ -254,6 +288,21 @@ test('the picture store keeps its hands off other files', async () => {
   const pics = createBoardPics({ storage, now: () => Date.now() + 90 * DAY });
   assert.equal(await pics.clean(new Set()), 0);
   assert.deepEqual(fs.readdirSync(path.join(storage, 'board-pics')), ['notes.txt']);
+});
+
+test('the picture store: a limit, and a picture used while the clean-up runs stays', async () => {
+  let at = Date.now();
+  const pics = createBoardPics({ storage: tmp(), now: () => at, max: 2 });
+  const names = [await pics.save(PNG, 'png'), await pics.save(JPG, 'jpg')];
+  assert.equal(await pics.save(WEBP, 'webp'), null);
+  assert.equal(await pics.save(PNG, 'png'), names[0], 'one that is here is no new one');
+  at += 31 * DAY;
+  for (let i = 0; i < 40; i += 1) {
+    const [, there] = await Promise.all([pics.clean(new Set()), pics.touch(names[0])]);
+    assert.equal(there, (await pics.names()).includes(names[0]), 'what touch says is true after the clean-up');
+    await pics.save(PNG, 'png');
+    at += 31 * DAY;
+  }
 });
 
 test('names come from the roster: a rename shows, someone who left is missing, mine are marked', async () => {
@@ -302,34 +351,49 @@ test('the list has the season’s bosses, and still answers when they or one gui
   await other.collab.close();
 });
 
-test('hiding a guide stops its live changes for raiders, and every app hears that the list changed', async () => {
-  const events = [];
-  const topics = { c1: new Set(['doc:boards:3182-16']), c2: new Set(['doc:boards:3182-16']) };
-  const hub = {
-    connections: () => [{ connectionId: 'c1', ...who('raider') }, { connectionId: 'c2', ...who('officer') }],
-    topicsOf: (c) => [...topics[c]],
-    unsubscribe: (c, topic) => topics[c].delete(topic),
-    publish: () => {},
-    broadcast: (event, data) => events.push([event, data]),
-  };
-  const { collab, post } = setup({ hub });
-  await post('officer', '3182-16', [set(['pages', 'pabc1234'], page())]);
-  await until(() => events.length === 1, 'a new guide is announced');
-  topics.c1.add('doc:boards:3182-16'); // dropped above: the guide was off
-  await post('officer', '3182-16', [set(['shown'], true)]);
-  await until(() => events.length === 2, 'shown is announced');
-  assert.equal(topics.c1.size, 1);
-  await post('officer', '3182-16', [set(['pages', 'pabc1234', 'title'], 'Quiet')]);
-  await post('officer', '3182-16', [set(['shown'], false)]);
-  await until(() => events.length === 3, 'hidden is announced');
-  assert.deepEqual(events, Array(3).fill(['boards', {}]));
-  assert.equal(topics.c1.size, 0, 'the raider is dropped');
-  assert.equal(topics.c2.size, 1, 'the officer is not');
-  await collab.close();
-});
-
-test('the hub this is written against has what it needs', () => {
+test('hiding a guide stops its live changes at once, however slow the permissions are; what was written while hidden stays hidden', async () => {
   const hub = createLiveHub({});
-  for (const name of ['connections', 'topicsOf', 'broadcast', 'unsubscribe']) assert.equal(typeof hub[name], 'function', name);
+  const open = (name) => {
+    const stream = Object.assign(new EventEmitter(), { text: '', writableLength: 0, writeHead: () => {}, flushHeaders: () => {}, end: () => {}, setTimeout: () => {} });
+    stream.write = (chunk) => {
+      stream.text += chunk;
+      return true;
+    };
+    const req = Object.assign(new EventEmitter(), { headers: {}, socket: { setTimeout: () => {}, setNoDelay: () => {}, setKeepAlive: () => {} } });
+    hub.handle(req, stream, who(name));
+    return { stream, id: hub.connections().find((c) => c.discordId === `id-${name}`).connectionId };
+  };
+  const { collab, post, doc } = setup({ hub, slow: 50 });
+  const id = '3182-16';
+  const [raider, officer] = [open('raider'), open('officer')];
+  const follow = (name, conn) => doc(name, 'POST', ['subscribe'], { connectionId: conn.id, docs: [{ type: BOARD_TYPE, id }] });
+  const title = (text) => set(['pages', 'pabc1234', 'title'], text);
+  const lists = () => raider.stream.text.split('event: boards').length - 1;
+
+  await post('officer', id, [set(['pages', 'pabc1234'], page({ title: 'FIRST DRAFT' }))]);
+  assert.equal(lists(), 1, 'a new guide is announced, without its id');
+  assert.ok(!raider.stream.text.includes('3182'));
+  assert.equal((await follow('raider', raider)).body.docs.length, 0);
+  await post('officer', id, [title('Final'), set(['shown'], true)]);
+  assert.equal(lists(), 2);
+  assert.equal((await follow('raider', raider)).body.docs.length, 1);
+  assert.equal((await follow('officer', officer)).body.docs.length, 1);
+  const caughtUp = await doc('raider', 'GET', [BOARD_TYPE, id, 'ops'], undefined, '?since=0');
+  assert.deepEqual(caughtUp.body, { version: 2, reset: true });
+
+  await post('officer', id, [title('Seen')]);
+  assert.ok(raider.stream.text.includes('Seen'));
+  await post('officer', id, [set(['shown'], false)]);
+  await post('officer', id, [title('SECRET')]);
+  assert.ok(!raider.stream.text.includes('SECRET'));
+  assert.equal(lists(), 3, 'and the app is told to look again');
+  assert.equal((await follow('raider', raider)).body.docs.length, 0);
+  assert.equal((await follow('officer', officer)).body.docs.length, 1, 'an officer follows it again');
+  await post('officer', id, [title('Public')]);
+  await post('officer', id, [set(['shown'], true)]);
+  const again = await doc('raider', 'GET', [BOARD_TYPE, id, 'ops'], undefined, '?since=3');
+  assert.deepEqual(again.body, { version: 7, reset: true });
+  assert.ok(officer.stream.text.includes('Public'));
   hub.close?.();
+  await collab.close();
 });

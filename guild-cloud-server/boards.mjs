@@ -39,6 +39,8 @@ export const LIMITS = {
 };
 /** Pictures kept at most; a picture no guide uses goes after this many days. */
 export const MAX_PICS = 1000;
+/** Pixels along a side: 3 MB of a flat color could otherwise need gigabytes to draw. */
+export const MAX_PIC_SIDE = 4096;
 export const PIC_KEEP_DAYS = 30;
 
 export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'white', 'gray', 'black'];
@@ -246,9 +248,8 @@ const countOf = (v) => (isPlain(v) ? Object.keys(v).length : 0);
 const roomFor = (items, item, exceptId) => {
   const key = Object.hasOwn(item, 'page') ? 'page' : 'phase';
   let count = 0;
-  for (const [id, other] of Object.entries(isPlain(items) ? items : {})) {
-    if (id !== exceptId && own(other, key) === item[key]) count += 1;
-  }
+  // for…in: a batch of 200 on a full guide looks at over a million things.
+  for (const id in isPlain(items) ? items : {}) if (id !== exceptId && items[id]?.[key] === item[key]) count += 1;
   return count < LIMITS.perPage;
 };
 
@@ -264,7 +265,8 @@ const makeAuthorize = (hasPic) => async (person, op, doc, ctx) => {
   const data = doc.data ?? {};
   const existing = own(data[section], id);
   const whole = op.path.length === 2;
-  if (op.op === 'del') return true; // of something already gone: nothing happens
+  // Of something already gone: nothing happens, but it must not make a guide.
+  if (op.op === 'del') return Boolean(doc.version) || existing !== undefined || 'Nobody has made this guide yet';
   // A field of something that isn't there would leave a half-made one.
   if (!whole && existing === undefined) return GONE[section];
 
@@ -282,6 +284,7 @@ const makeAuthorize = (hasPic) => async (person, op, doc, ctx) => {
     // A thing keeps being on a page or shared: to change that, set it whole.
     if (!fits && !((field === 'page' || field === 'phase') && Object.hasOwn(existing, field))) return MSG.shape;
   }
+  if (next.kind === 'group' && own(existing, 'gid') !== next.gid && own(data.groups, next.gid) === undefined) return GONE.groups;
   const moved = existing === undefined || own(existing, 'page') !== own(next, 'page') || own(existing, 'phase') !== own(next, 'phase');
   if (moved) {
     if (Object.hasOwn(next, 'page') && own(data.pages, next.page) === undefined) return GONE.pages;
@@ -310,19 +313,54 @@ export const boardDocType = ({ hasPic = async () => true } = {}) => ({
 
 // ---- Map pictures ---------------------------------------------------------------------
 
-/** 'png', 'jpg' or 'webp' by the first bytes, else null (an SVG, a page, a program...). */
-export const pictureType = (bytes) => {
-  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
-  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
-  if (bytes.length >= 16 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+const jpegSize = (b) => {
+  let at = 2;
+  while (at + 9 <= b.length && b[at] === 0xff) {
+    const marker = b[at + 1];
+    // A start of frame: its height and width. C4, C8 and CC are other things.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [b.readUInt16BE(at + 7), b.readUInt16BE(at + 5)];
+    at += marker === 0xff ? 1 : 2 + b.readUInt16BE(at + 2);
+  }
   return null;
+};
+const webpSize = (b) => {
+  const kind = b.subarray(12, 16).toString('latin1');
+  if (kind === 'VP8 ') return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
+  if (kind === 'VP8X') return [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1];
+  if (kind !== 'VP8L') return null;
+  const bits = b.readUInt32LE(21);
+  return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
+};
+
+/** `{ ext, width, height }` by the first bytes, or null (an SVG, a page, a program, half a picture...). */
+export const pictureInfo = (bytes) => {
+  let ext = null;
+  let size = null;
+  if (bytes.length >= 33 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    ext = 'png';
+    size = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  } else if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    ext = 'jpg';
+    size = jpegSize(bytes);
+  } else if (bytes.length >= 30 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') {
+    ext = 'webp';
+    size = webpSize(bytes);
+  }
+  return size && size[0] > 0 && size[1] > 0 ? { ext, width: size[0], height: size[1] } : null;
 };
 const PIC_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
 /** Map pictures in `<storage>/board-pics/<sha256>.<ext>`. A file's date is when it was last added or in use. */
-export const createBoardPics = ({ storage, now = Date.now } = {}) => {
+export const createBoardPics = ({ storage, now = Date.now, max = MAX_PICS } = {}) => {
   const dir = path.join(storage, 'board-pics');
   const fileOf = (name) => path.join(dir, name);
+  // One at a time: a picture put on a page while the clean-up looks at it stays.
+  let queue = Promise.resolve();
+  const inTurn = (work) => {
+    const run = queue.then(work);
+    queue = run.catch(() => {});
+    return run;
+  };
   const names = async () => {
     try {
       return (await fsp.readdir(dir)).filter((name) => PIC.test(name));
@@ -331,8 +369,7 @@ export const createBoardPics = ({ storage, now = Date.now } = {}) => {
       throw error;
     }
   };
-  /** Is it here? Then its 30 days start again. */
-  const touch = async (name) => {
+  const touchNow = async (name) => {
     if (!PIC.test(name)) return false;
     try {
       const at = new Date(now());
@@ -343,26 +380,30 @@ export const createBoardPics = ({ storage, now = Date.now } = {}) => {
       throw error;
     }
   };
+  /** Is it here? Then its 30 days start again. */
+  const touch = (name) => inTurn(() => touchNow(name));
   /** Save a picture; the same one twice is one file. Answers its name, or null when there are too many. */
-  const save = async (bytes, ext) => {
+  const save = (bytes, ext) => inTurn(async () => {
     const name = `${crypto.createHash('sha256').update(bytes).digest('hex')}.${ext}`;
-    if (await touch(name)) return name;
-    if ((await names()).length >= MAX_PICS) return null;
+    if (await touchNow(name)) return name;
+    if ((await names()).length >= max) return null;
     await fsp.mkdir(dir, { recursive: true });
     await writeFileAtomic(fileOf(name), bytes);
-    await touch(name);
+    await touchNow(name);
     return name;
-  };
+  });
   const read = (name) => fsp.readFile(fileOf(name));
   /** Delete pictures that are not in `used` and were last used over 30 days ago. Answers how many. */
   const clean = async (used) => {
     let removed = 0;
     for (const name of await names()) {
-      if (used.has(name)) await touch(name);
-      else if (now() - (await fsp.stat(fileOf(name))).mtimeMs > PIC_KEEP_DAYS * DAY) {
-        await fsp.rm(fileOf(name), { force: true });
-        removed += 1;
-      }
+      await inTurn(async () => {
+        if (used.has(name)) await touchNow(name);
+        else if (now() - (await fsp.stat(fileOf(name))).mtimeMs > PIC_KEEP_DAYS * DAY) {
+          await fsp.rm(fileOf(name), { force: true });
+          removed += 1;
+        }
+      });
     }
     return removed;
   };
@@ -394,24 +435,28 @@ const readPicture = async (req) => {
 export const createBoards = ({ storage, collab, hub = null, members = null, seasonBosses = async () => [], now = Date.now, log = console.warn }) => {
   const pics = createBoardPics({ storage, now });
   const type = boardDocType({ hasPic: pics.touch });
-  // Guides whose switch is in a batch being applied (a refused one only costs an extra check).
-  const switched = new Set();
+  // Guides whose switch is in a batch being applied, and to what (a refused batch only costs an extra check).
+  const switched = new Map();
   collab.registerDocType(BOARD_TYPE, {
     ...type,
     authorize: async (person, op, doc, ctx) => {
       const verdict = await type.authorize(person, op, doc, ctx);
-      if (verdict === true && op.path[0] === 'shown') switched.add(ctx.id);
+      if (verdict === true && op.path[0] === 'shown') switched.set(ctx.id, op.value);
       return verdict;
     },
   });
-  // A guide was made, shown or hidden: who follows it is checked again, and
-  // every open app asks for its list (`boards` carries nothing: not everyone may know).
+  // A guide was made, shown or hidden: every open app asks for its list, and
+  // whoever has the guide open follows it again (`boards` carries nothing: not
+  // everyone may know which). In the same tick as the change, so no later one
+  // reaches a raider: looking up who may still see it can take seconds.
   collab.onCommit(({ type: changed, id, version }) => {
-    if (changed !== BOARD_TYPE || !(switched.delete(id) || version === 1) || !hub) return;
-    const followers = hub.connections().filter((c) => hub.topicsOf(c.connectionId).includes(`doc:${BOARD_TYPE}:${id}`));
-    Promise.all([...new Set(followers.map((c) => c.discordId))].map((who) => collab.revalidate(who)))
-      .catch((error) => log('[boards] Could not check who follows a guide', error?.message || error))
-      .finally(() => hub.broadcast('boards', {}));
+    if (changed !== BOARD_TYPE) return;
+    const shown = switched.get(id);
+    switched.delete(id);
+    // What officers wrote before is not for raiders catching up.
+    if (shown === true) collab.forgetHistory(BOARD_TYPE, id);
+    if (shown === false) hub?.connections().forEach((c) => hub.unsubscribe(c.connectionId, `doc:${BOARD_TYPE}:${id}`));
+    if (shown !== undefined || version === 1) hub?.broadcast('boards', {});
   });
 
   const guides = async (officer) => {
@@ -509,9 +554,10 @@ export const createBoards = ({ storage, collab, hub = null, members = null, seas
       if (!(await can('planEditAll'))) return fail(res, 403, 'Only officers can change a strategy guide');
       const bytes = Number(req.headers['content-length']) > LIMITS.picBytes ? null : await readPicture(req);
       if (!bytes) return fail(res, 413, 'A map picture can be at most 3 MB');
-      const ext = pictureType(bytes);
-      if (!ext) return fail(res, 415, 'A map picture must be a PNG, JPEG or WebP');
-      const saved = await pics.save(bytes, ext);
+      const info = pictureInfo(bytes);
+      if (!info) return fail(res, 415, 'A map picture must be a PNG, JPEG or WebP');
+      if (Math.max(info.width, info.height) > MAX_PIC_SIDE) return fail(res, 413, `A map picture can be at most ${MAX_PIC_SIDE} pixels wide or high`);
+      const saved = await pics.save(bytes, info.ext);
       return saved ? json(res, 200, { pic: saved }) : fail(res, 507, 'The guild server has too many map pictures');
     }
     return fail(res, 404, 'Unknown API route');

@@ -495,7 +495,8 @@ until a role map is saved, and what a reset goes back to.
   files can't be rebuilt: `state.json` (the video list, chat, share links),
   `pulldesk\index.json` (every pull), `coach.json` (flags) and
   `permissions.json` (the Admin buckets and role map). `members.json`
-  (characters, overrides) is saved and copied the same way.
+  (characters, overrides) is saved and copied the same way. The map pictures of
+  strategy guides (`board-pics`) can't be rebuilt either and have no copies.
   `addon\timer-lengths` holds the boss timer lengths raiders' addons saw (no
   names); it isn't backed up, because new pulls fill it again.
 - The server copies each of those four into a `backups` folder next to it:

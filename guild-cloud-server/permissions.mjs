@@ -165,7 +165,7 @@ export const capabilities = (env = {}) => {
       key: 'planView',
       group: 'Plans',
       label: 'See cooldown plans',
-      help: "Open the raid's cooldown plans and your own assignments.",
+      help: "Open the raid's cooldown plans and strategy guides, and your own assignments.",
       defaults: [],
     },
     {
@@ -179,7 +179,7 @@ export const capabilities = (env = {}) => {
       key: 'planEditAll',
       group: 'Plans',
       label: "Edit everyone's plan rows",
-      help: "Move anyone's cooldowns, add and remove rows, change boss timelines.",
+      help: "Move anyone's cooldowns, add and remove rows, change boss timelines, write strategy guides.",
       defaults: [],
     },
     {
