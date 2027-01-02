@@ -380,6 +380,14 @@ test.each([
     () => mockState.live.forEach((fn) => fn({ event: 'permissions' })),
   ],
   [
+    'the connection',
+    () =>
+      mockState.live.forEach((fn) =>
+        fn({ event: 'liveStatus', data: { state: 'open' } }),
+      ),
+  ],
+  ['a resync', () => mockState.live.forEach((fn) => fn({ event: 'resync' }))],
+  [
     '"view as" ending',
     () => Object.assign(mockState, { permissions: { viewAs: '' } }),
   ],
