@@ -9,10 +9,14 @@ import PageMenu, { AddPage } from '../../../renderer/board/PageMenu';
 import PictureButtons, {
   usePictureUpload,
 } from '../../../renderer/board/PictureButtons';
+import { toast } from '../../../renderer/components/Toast/useToast';
 import type { CollabOp } from '../../../renderer/plans/model';
 
 jest.mock('../../../renderer/board/api', () => ({
   uploadPicture: jest.fn(),
+}));
+jest.mock('../../../renderer/components/Toast/useToast', () => ({
+  toast: jest.fn(),
 }));
 jest.mock('../../../renderer/board/picture', () => ({
   preparePicture: async () => ({ base64: 'AAAA' }),
@@ -78,6 +82,30 @@ describe('PageFields', () => {
     fireEvent.blur(phase);
     expect(sent[1]).toEqual([set('phase', 'Own')]);
   });
+});
+
+test('a phase whose shared things do not fit is refused, and says so', () => {
+  const thing = { kind: 'add', x: 0.5, y: 0.5, z: 1 };
+  const items = Object.fromEntries(
+    Array.from({ length: 151 }, (_, i) => [
+      `ifull${1000 + i}`,
+      i < 100
+        ? { ...thing, page: 'pone12345' }
+        : { ...thing, phase: 'Fixture phase' },
+    ]),
+  ) as unknown as BoardData['items'];
+  const pages = { ...guide.pages, ptwo12345: { ...page(2), phase: 'Other' } };
+  render(
+    <PageFields
+      data={{ ...guide, pages, items }}
+      pageId="pone12345"
+      send={send}
+    />,
+  );
+  fireEvent.change(input('Phase'), { target: { value: 'Other' } });
+  fireEvent.blur(input('Phase'));
+  expect(sent.flat()).toEqual([]);
+  expect(screen.getByRole('alert').textContent).toContain('at most 150');
 });
 
 describe('PageMenu', () => {
@@ -165,6 +193,25 @@ describe('PictureButtons', () => {
     unmount();
     await act(async () => answer({ ok: true, data: { pic: 'b.png' } }));
     expect(sent).toEqual([[set('pic', 'b.png')]]);
+  });
+
+  it('says it when an upload fails after editing ended', async () => {
+    let answer: (v: unknown) => void = () => {};
+    (uploadPicture as jest.Mock).mockReturnValue(
+      new Promise((done) => {
+        answer = done;
+      }),
+    );
+    const { unmount } = render(<Host pageId="pone12345" />);
+    await choose();
+    unmount();
+    await act(async () => answer({ ok: false, error: 'The disk is full' }));
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: expect.stringContaining('The disk is full'),
+      }),
+    );
+    expect(sent).toEqual([]);
   });
 
   it('says an old server needs an update', async () => {

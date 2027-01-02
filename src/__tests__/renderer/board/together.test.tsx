@@ -337,20 +337,6 @@ test("someone else's text leaves the cursor where it is", async () => {
   expect(text().selectionStart).toBe(7);
 });
 
-test('a save that crossed mine does not take my words away', async () => {
-  await open(START);
-  fireEvent.change(text(), { target: { value: 'Start. Mine.' } });
-  fireEvent.blur(text());
-  await settle();
-  // Written before they had seen mine.
-  await other([set(['pages', 'pone12345', 'text'], 'Start.\nTheirs.')]);
-  expect(mockServer.data.pages.pone12345.text).toBe('Start. Mine.\nTheirs.');
-  // Undone by me: not put in again.
-  undo();
-  await settle();
-  expect(mockServer.data.pages.pone12345.text).toBe('Start.\nTheirs.');
-});
-
 test('undoing a page I added leaves it when someone wrote on it', async () => {
   await open(START);
   await click('Add page');
@@ -371,4 +357,79 @@ test('a nudge is saved before the next key does its work', async () => {
   await settle();
   expect(mockServer.version).toBe(3);
   expect(mockServer.data.items.iboss1234.y).toBe(0.5);
+});
+
+const TEXT = ['pages', 'pone12345', 'text'];
+const save = async (value: string) => {
+  fireEvent.change(text(), { target: { value } });
+  fireEvent.blur(text());
+  await settle();
+};
+
+test.each([
+  ['puts theirs before it', 'Start. Tanks left.\nHealers right.'],
+  ['mends a word', 'Start.\nHealers Right.'],
+  ['takes it out', 'Start.'],
+])('someone %s right after my save: that stays', async (_what, theirs) => {
+  await open(START);
+  await save('Start.\nHealers right.');
+  await other([set(TEXT, theirs)]);
+  expect(mockServer.data.pages.pone12345.text).toBe(theirs);
+  expect(text().value).toBe(theirs);
+});
+
+test('what I undid stays away when someone writes', async () => {
+  await open(START);
+  await save('Start. Mine.');
+  undo();
+  await settle();
+  await other([set(TEXT, 'Start.\nTheirs.')]);
+  expect(mockServer.data.pages.pone12345.text).toBe('Start.\nTheirs.');
+});
+
+test('someone writes before my words while I type on: each once', async () => {
+  await open(START);
+  await save('Start.\nHealers right.');
+  fireEvent.change(text(), { target: { value: 'Start.\nHealers right. Go' } });
+  await other([set(TEXT, 'Start. Tanks left.\nHealers right.')]);
+  fireEvent.blur(text());
+  await settle();
+  expect(mockServer.data.pages.pone12345.text).toBe(
+    'Start. Tanks left.\nHealers right. Go',
+  );
+});
+
+test('undoing a copied page someone wrote on leaves its things too', async () => {
+  await open(START);
+  await click('Page menu: Pull');
+  await click(/^Duplicate/);
+  const pid = Object.keys(mockServer.data.pages).find(
+    (id) => id !== 'pone12345',
+  ) as string;
+  await other([set(['pages', pid, 'text'], 'Theirs')]);
+  undo();
+  await settle();
+  expect(mockServer.data.pages[pid].text).toBe('Theirs');
+  const on = Object.values(mockServer.data.items).filter((i) => i.page === pid);
+  expect(on).toHaveLength(1);
+});
+
+test('closing the tab saves a nudge whose key is still down', async () => {
+  await open(START);
+  pick('iadd12345');
+  fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+  view.unmount();
+  await settle();
+  expect(mockServer.data.items.iadd12345.x).toBe(0.2525);
+});
+
+test('closing the tab saves a label being typed', async () => {
+  await open(START);
+  pick('iadd12345');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Label' }), {
+    target: { value: 'Big one' },
+  });
+  view.unmount();
+  await settle();
+  expect(mockServer.data.items.iadd12345).toMatchObject({ label: 'Big one' });
 });

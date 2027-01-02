@@ -2,6 +2,7 @@
 // value together. Texts and group members are saved whole, so without this the
 // last one to save would take the other's words away.
 import { valueAt } from '../plans/sync';
+import type { CollabOp } from '../plans/model';
 import type { MergeUndo } from '../plans/usePlanDoc';
 import { BOARD_LIMITS, BoardData, BoardPage } from './model';
 
@@ -79,18 +80,6 @@ export const mergeText = (
   return both && words ? `${theirs.trimEnd()}\n${words}` : theirs;
 };
 
-/**
- * Did someone save over `mine` (made from `before`) without having seen it?
- * Two saves can cross on their way: the second one is then all there is.
- */
-export const isLostIn = (before: string, mine: string, now: string) => {
-  const to = cut(mine);
-  const { at, put } = editOf(cut(before), to);
-  // With a few words before it: "a" alone would be found anywhere.
-  const near = to.slice(Math.max(0, at - 6), at).join('');
-  return put.trim() !== '' && !now.includes(`${near}${put}`.trim());
-};
-
 /** Where the cursor belongs when `was` turns into `next` around it. */
 export const cursorIn = (was: string, next: string, at: number) => {
   if (next.startsWith(was.slice(0, at))) return at;
@@ -104,28 +93,39 @@ const isList = (v: unknown): v is string[] => Array.isArray(v);
 const sameAs = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/**
- * Undo (or redo) where someone else changed the same after me: only my part
- * goes back (`MergeUndo`).
- */
-export const mergeUndo: MergeUndo = (op, wrote, doc, ops) => {
-  const now = valueAt(doc, op.path);
-  const [section, id, field] = op.path;
-  if (op.op === 'del' && section === 'pages' && op.path.length === 2) {
-    // A page I added stays when someone else has put something on it.
-    const items = Object.entries((doc as BoardData).items);
-    const theirs = items.some(
-      ([iid, item]) =>
-        item.page === id &&
-        !ops.some((o) => o.op === 'del' && o.path.join('/') === `items/${iid}`),
+/** The pages `ops` would take away with what someone else put on them. */
+const pagesKept = (
+  ops: CollabOp[],
+  wroteAt: (op: CollabOp) => unknown,
+  doc: BoardData,
+) => {
+  const goes = new Set(
+    ops.filter((o) => o.op === 'del').map((o) => o.path.join('/')),
+  );
+  const isKept = (op: CollabOp) => {
+    const [section, id] = op.path;
+    if (op.op !== 'del' || section !== 'pages' || op.path.length !== 2)
+      return false;
+    const now = doc.pages[id];
+    const was = wroteAt(op) as BoardPage | undefined;
+    if (!now || !was) return false;
+    return (
+      (['title', 'phase', 'text', 'pic'] as const).some(
+        (field) => now[field] !== was[field],
+      ) ||
+      Object.entries(doc.items).some(
+        ([iid, item]) => item.page === id && !goes.has(`items/${iid}`),
+      )
     );
-    const is = now as BoardPage | undefined;
-    const was = wrote as BoardPage | undefined;
-    const changed =
-      !!is && !!was && (is.text !== was.text || is.title !== was.title);
-    return theirs || changed ? null : op;
-  }
+  };
+  return ops.filter(isKept).map((op) => op.path[1]);
+};
+
+/** One op of it; null for nothing. `wrote` is undefined for a thing I took away. */
+const undoOne = (op: CollabOp, wrote: unknown, doc: BoardData) => {
   if (op.op !== 'set') return op;
+  const now = valueAt(doc, op.path);
+  const field = op.path[2];
   // To bring back what I took away, unless it is there (again).
   if (wrote === undefined)
     return op.path.length === 2 && now !== undefined ? null : op;
@@ -147,4 +147,33 @@ export const mergeUndo: MergeUndo = (op, wrote, doc, ops) => {
       ].slice(0, BOARD_LIMITS.inGroup),
     };
   return op;
+};
+
+/**
+ * Undo (or redo) where someone else changed the same after me: only my part
+ * goes back, and a page they used stays with all that is on it.
+ */
+export const mergeUndo: MergeUndo = (ops, other, board) => {
+  const doc = board as BoardData;
+  const wroteAt = (op: CollabOp) => {
+    const path = op.path.join('/');
+    const mine = other.find((o) => o.path.join('/') === path);
+    return mine?.op === 'set' ? mine.value : undefined;
+  };
+  const kept = pagesKept(ops, wroteAt, doc);
+  const phases = kept.map((id) => doc.pages[id].phase);
+  const stays = (op: CollabOp) => {
+    if (op.op !== 'del' || op.path.length !== 2) return false;
+    const [section, id] = op.path;
+    if (section === 'pages') return kept.includes(id);
+    const item = section === 'items' ? doc.items[id] : undefined;
+    if (!item) return false;
+    return (
+      (item.page !== undefined && kept.includes(item.page)) ||
+      (item.phase !== undefined && phases.includes(item.phase))
+    );
+  };
+  return ops.flatMap((op) =>
+    stays(op) ? [] : (undoOne(op, wroteAt(op), doc) ?? []),
+  );
 };

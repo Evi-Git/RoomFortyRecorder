@@ -250,5 +250,22 @@ test('a full page says so and keeps the tool', () => {
   key('d', ctrl);
   expect(sends).toBe(0);
   expect(screen.getByRole('alert').textContent).toContain('full');
+  // The next page has room.
+  fireEvent.click(screen.getByRole('button', { name: /^2 ?Two$/ }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /^1 ?One$/ }));
+  pick('ifull1000');
+  expect(screen.queryByRole('alert')).toBeNull();
+  const types: string[] = [];
+  fireEvent(
+    window,
+    clipboard('copy', { setData: (type: string) => types.push(type) }),
+  );
+  fireEvent(
+    window,
+    clipboard('paste', { types, items: [], files: [], getData: () => '' }),
+  );
+  expect(sends).toBe(0);
+  expect(screen.getByRole('alert').textContent).toContain('full');
   START.items = was;
 });
