@@ -5663,22 +5663,6 @@ const simsScene = (name, shows, tab, after, answers = {}) => ({
     await press('Ledger');
     await press(tab);
     await t.settle(500);
-    // Pushed into the page: this server may be older than the new settings.
-    const doc = await t.ipc({ action: 'docGet', type: 'loot', id: 'settings' });
-    await t.page.evaluate((version) => {
-      window.__harness.emit('liveEvent', {
-        event: 'doc',
-        id: null,
-        data: {
-          type: 'loot', id: 'settings', version, opId: 'harness',
-          ops: [
-            { op: 'set', path: ['simLevelsHeroic', '1320'], value: { ilvl: 710 } },
-            { op: 'set', path: ['sims', 'raiders'], value: true },
-          ],
-        },
-      });
-    }, doc.data.version + 1);
-    await t.settle(500);
     await after?.(t, press);
     await t.settle(800);
   },
