@@ -292,6 +292,10 @@ test('with two health bars the app says how far a pull got', () => {
   const second = pull({ ...left(800, { healed: true }), bossPercent: 40 });
   assert.deepEqual(ids([first, second]), [['3540-16', null, second.id]]);
   assert.equal(pickPulls([first, second])[0].left, 400);
+  // An add that healed is not a second bar of the boss.
+  const add = pull({ ...left(900, { healed: true, npc: 999 }), bossPercent: 90, duration: 20 });
+  const far = pull({ ...left(100), bossPercent: 50 });
+  assert.deepEqual(ids([add, pull({ ...left(300), bossPercent: 5 }), far]), [['3540-16', null, far.id]]);
   // With one, the line itself does: the app may have followed an add.
   const real = pull({ ...left(200), bossPercent: 20 });
   assert.deepEqual(ids([pull({ ...left(600), bossPercent: 1 }), real]), [['3540-16', null, real.id]]);

@@ -228,7 +228,7 @@ export const createTierSets = ({ dir, journal, now = Date.now, log = console.war
     const due = again || !(wait > 0 && wait <= DAY);
     const source = journal();
     if (!source?.configured || !source.gameData) problem = 'Blizzard API keys are not set in the server .env.';
-    else if (due && missingPieces(entry.sets)) {
+    else if (due && !signal?.aborted && missingPieces(entry.sets)) {
       if (!flights.has(wanted.key)) {
         flights.set(wanted.key, lookUp(wanted, entry, source.gameData).finally(() => flights.delete(wanted.key)));
       }

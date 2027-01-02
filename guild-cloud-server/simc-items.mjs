@@ -135,7 +135,8 @@ export const wornTwoHander = (item, cls) =>
  * @param {object} o.character  { class, specId, gear: [{ slot, itemId, inv, enchantId, gemIds, ... }] }
  * @param {object} o.table      GET /loot/table (docs/Loot.md)
  * @param {object} o.content    { difficulty: 'raid-myth' | 'raid-heroic', ilvl,
- *   bossIlvl?: { <journalId>: ilvl }, tierSets?: { <CLASS>: { HEAD, SHOULDER, CHEST, HAND, LEGS } } }
+ *   bossIlvl?: { <journalId>: ilvl }, tierSets?: { <CLASS>: { HEAD, SHOULDER, CHEST, HAND, LEGS } },
+ *   pastRaids?: number[] } (raids of a season before: `tierSets` are not theirs)
  * @returns {{ items: object[], warnings: string[] }} one entry per item and place to try it
  */
 export const itemRows = ({ character, table, content }) => {
@@ -146,7 +147,8 @@ export const itemRows = ({ character, table, content }) => {
   if (difficulty !== 'raid-myth' && difficulty !== 'raid-heroic') throw new SimcError('Unknown difficulty');
 
   const worn = new Map((character.gear ?? []).map((g) => [simcSlot(g.slot), g]));
-  const tier = content.tierSets?.[classToken] ?? null;
+  const ofClass = content.tierSets?.[classToken] ?? null;
+  let tier = ofClass; // none in a raid of a season before: its tokens give other pieces
   const tierIds = new Set(Object.values(tier ?? {}).map(Number));
   const items = [];
   const seen = new Set();
@@ -247,6 +249,7 @@ export const itemRows = ({ character, table, content }) => {
   };
 
   for (const raid of table?.raids ?? []) {
+    tier = content.pastRaids?.includes(raid.id) ? null : ofClass;
     for (const boss of raid.bosses ?? []) {
       if (!boss.items) {
         skip("Some bosses' drops are not loaded yet");
