@@ -726,9 +726,12 @@ export const useSharedDoc = <T>(
       }
       if (event === 'boards' && type === 'boards') {
         // A guide was made, shown or hidden. Hiding one takes everyone off its
-        // live changes (docs/StrategyBoard.md): follow it again.
+        // live changes (docs/StrategyBoard.md): follow it again. One we were
+        // refused may be open to us now.
         trySubscribe().then(() => {
-          if (!stopped) catchUp();
+          if (stopped) return;
+          if (ref.current.loadFailed) loadIfFailed();
+          else catchUp();
         });
         return;
       }

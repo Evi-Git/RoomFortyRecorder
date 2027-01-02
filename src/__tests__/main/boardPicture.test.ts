@@ -29,6 +29,7 @@ test('3 MB at most goes up, and not nothing', () => {
   expect(boardPictureBytes(ok)).toHaveLength(3 * 1024 * 1024);
   const big = Buffer.alloc(3 * 1024 * 1024 + 1, 1).toString('base64');
   expect(() => boardPictureBytes(big)).toThrow('at most 3 MB');
-  expect(() => boardPictureBytes(undefined)).not.toThrow('3 MB');
+  expect(() => boardPictureBytes(undefined)).toThrow('Not a map');
+  expect(() => boardPictureBytes('!'.repeat(5e6))).toThrow('at most 3 MB');
   expect(() => boardPictureBytes('')).toThrow('Not a map');
 });

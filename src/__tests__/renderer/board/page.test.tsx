@@ -324,3 +324,29 @@ test('keys turn no pages in a hidden tab, a text field or behind a dialog', () =
   press('ArrowRight');
   expect(heading()).toContain('Soak');
 });
+
+test('no empty difficulty box; an officer leaves LFR with the boss', () => {
+  mockState.list = { guides: [entry('9001-16')], bosses: BOSSES };
+  setPageTarget(Pages.Board, { encounterId: 9002, difficultyId: 16 });
+  const { unmount } = render(<BoardPage />);
+  expect(screen.queryByLabelText('Difficulty')).toBeNull();
+  unmount();
+  mockState.canEdit = true;
+  mockState.list = { guides: [entry('9001-17')], bosses: BOSSES };
+  setPageTarget(Pages.Board, { encounterId: 9001, difficultyId: 17 });
+  render(<BoardPage />);
+  fireEvent.change(boss(), { target: { value: '9002' } });
+  expect(lastAsked()).toBe('9002-16');
+});
+
+test('an officer hears of a guide the server cannot read', () => {
+  mockState.canEdit = true;
+  mockState.list = {
+    guides: [{ ...entry('9001-16'), broken: true }],
+    bosses: BOSSES,
+  };
+  render(<BoardPage />);
+  expect(screen.getByRole('alert').textContent).toContain(
+    'First Boss (Mythic)',
+  );
+});
