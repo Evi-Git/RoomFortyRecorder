@@ -23,7 +23,11 @@ const mockCommit = (ops: CollabOp[], opId: string) => {
     const page = (o as { value?: { page?: string } }).value?.page;
     const gone =
       (o.path.length === 3 && !valueAt(data, o.path.slice(0, 2))) ||
-      (o.path[0] === 'items' && page && !data.pages[page]);
+      (o.path[0] === 'items' && page && !data.pages[page]) ||
+      // To make a thing shared, or not, it is set whole.
+      (o.path[2] === 'phase' &&
+        o.path[0] === 'items' &&
+        !('phase' in data.items[o.path[1]]));
     if (gone) return { ok: false, status: 403, error: 'That is gone' };
     data = applyOps(data, [o]);
   }
@@ -359,6 +363,12 @@ test('a nudge is saved before the next key does its work', async () => {
   expect(mockServer.data.items.iboss1234.y).toBe(0.5);
 });
 
+test('a boss without a guide: nothing is saved yet, so no line about it', async () => {
+  await open(START);
+  await other([{ op: 'del', path: ['pages', 'pone12345'] } as CollabOp]);
+  expect(screen.queryByTestId('board-sync')).toBeNull();
+});
+
 test('the line about saving shows while editing, not while reading', async () => {
   await open(START);
   expect(screen.getByTestId('board-sync')).toBeTruthy();
@@ -441,8 +451,80 @@ test('closing the tab saves a label being typed', async () => {
   expect(mockServer.data.items.iadd12345).toMatchObject({ label: 'Big one' });
 });
 
-test('a boss without a guide: nothing is saved yet, so no line about it', async () => {
+test('offline: a phase is renamed also when a shared thing is no longer one', async () => {
+  await open(TWO);
+  mockServer.online = false;
+  fireEvent.change(screen.getByLabelText('Phase'), {
+    target: { value: 'New' },
+  });
+  await click('Rename P1 on all 2 pages');
+  await other([
+    set(['items', 'iboss1234'], {
+      page: 'pone12345',
+      kind: 'boss',
+      x: 0.5,
+      y: 0.5,
+      z: 2,
+    }),
+  ]);
+  await online();
+  expect(mockServer.data.pages.ptwo12345.phase).toBe('New');
+  expect(mockServer.data.items.iboss1234).not.toHaveProperty('phase');
+});
+
+const groups = (...names: string[]) => ({
+  ...START,
+  groups: Object.fromEntries(
+    names.map((name, i) => [
+      `ggroup${100 + i}`,
+      { name, color: 'blue', who: [] },
+    ]),
+  ),
+});
+/** Type `value`, the cursor behind `to`, and take the first suggestion. */
+const suggest = async (value: string, to: string) => {
+  const el = text();
+  // As a browser does it: the cursor is there when the change is told.
+  Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value',
+  )?.set?.call(el, value);
+  el.setSelectionRange(to.length, to.length);
+  fireEvent.input(el);
+  fireEvent.keyDown(el, { key: 'Enter' });
+  fireEvent.blur(el);
+  await settle();
+};
+
+test('a group renamed after I typed goes by its new name', async () => {
+  await open(groups('Group 1') as BoardData);
+  await save('See @Group 1 here');
+  expect(mockServer.data.pages.pone12345.text).toBe('See @{ggroup100} here');
+  await other([set(['groups', 'ggroup100', 'name'], 'Left')]);
+  expect(text().value).toBe('See @Left here');
+  await save(`${text().value}, @Left too`);
+  expect(mockServer.data.pages.pone12345.text).toBe(
+    'See @{ggroup100} here, @{ggroup100} too',
+  );
+});
+
+test('a suggestion stays who was picked, whatever follows it', async () => {
+  await open(groups('Soak', 'Soak 1') as BoardData);
+  await suggest('@So1 goes left', '@So');
+  expect(mockServer.data.pages.pone12345.text).toMatch(
+    /^@\{ggroup100\} 1 goes left$/,
+  );
+});
+
+test('a new start cannot be undone into the old guide', async () => {
   await open(START);
-  await other([{ op: 'del', path: ['pages', 'pone12345'] } as CollabOp]);
-  expect(screen.queryByTestId('board-sync')).toBeNull();
+  await click('Page menu: Pull');
+  await click('Delete');
+  await click('Delete this page?');
+  expect(screen.getByText('Undo my last change')).toBeTruthy();
+  await click('Start with an empty page');
+  expect(mockServer.data.shown).toBe(false);
+  undo();
+  await settle();
+  expect(mockServer.data.pages).not.toHaveProperty('pone12345');
 });

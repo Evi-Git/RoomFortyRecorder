@@ -272,7 +272,7 @@ export const useCanvas = (
     const onKey = (k: KeyboardEvent) => {
       if (k.key !== 'Escape') return;
       k.preventDefault();
-      k.stopPropagation();
+      k.stopImmediatePropagation();
       end();
     };
     window.addEventListener('pointermove', onMove);
@@ -280,6 +280,13 @@ export const useCanvas = (
     window.addEventListener('pointercancel', end);
     window.addEventListener('keydown', onKey, true);
     stop.current = end;
+  };
+
+  /** Drops what the mouse is at; false when it is at nothing. */
+  const letGo = () => {
+    const busy = !!stop.current;
+    stop.current?.();
+    return busy;
   };
 
   /** With a tool in hand a press puts it down, also on top of a thing. */
@@ -364,5 +371,6 @@ export const useCanvas = (
     putInMiddle,
     nudge,
     settle,
+    letGo,
   };
 };

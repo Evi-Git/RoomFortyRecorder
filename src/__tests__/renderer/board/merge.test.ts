@@ -136,7 +136,60 @@ describe('undo after someone else changed the same', () => {
     expect(asked({ ...mine, pic: 'a.png' })).toEqual([]);
     const items = { ...doc.items, itheirs12: thing } as BoardData['items'];
     expect(asked(mine, { ...doc, items })).toEqual([]);
+    // The phase's shared things stay as long as one of its pages does.
+    const shared = {
+      ...doc.items,
+      ishared12: { ...thing, page: undefined, phase: '' },
+    } as unknown as BoardData['items'];
+    const all = [del('items', 'ishared12'), ...gone];
+    const go = (was: unknown, pages = doc.pages) =>
+      mergeUndo(all, [set(page, was)], { ...doc, pages, items: shared });
+    expect(go(mine)).toEqual(all);
+    expect(go({ ...mine, text: '' })).toEqual([]);
+    expect(go(mine, { ...doc.pages, ptheirs12: mine })).toEqual(gone);
+    // A shared thing on its own goes.
+    const one = [all[0]];
+    expect(mergeUndo(one, [], { ...doc, items: shared })).toEqual(one);
     // Adding it again would write over theirs.
     expect(mergeUndo([set(page, mine)], [del(...page)], START)).toEqual([]);
+  });
+
+  it('a group I made stays when someone else used it', () => {
+    const del = (...path: string[]) => ({ op: 'del', path }) as CollabOp;
+    const at = ['groups', 'gtwo12345'];
+    const mine = START.groups.gtwo12345;
+    const gone = [del(...at)];
+    const chip = { page: 'pone12345', kind: 'group', gid: 'gtwo12345' };
+    const items = { ichip1234: chip } as unknown as BoardData['items'];
+    expect(mergeUndo(gone, [set(at, mine)], START)).toEqual(gone);
+    expect(mergeUndo(gone, [set(at, { ...mine, who: [] })], START)).toEqual([]);
+    expect(mergeUndo(gone, [set(at, mine)], { ...START, items })).toEqual([]);
+    const all = [del('items', 'ichip1234'), ...gone];
+    expect(mergeUndo(all, [set(at, mine)], { ...START, items })).toEqual(all);
+    expect(
+      mergeUndo(all, [set(at, { ...mine, name: 'Old' })], { ...START, items }),
+    ).toEqual([]);
+  });
+
+  it('never makes a text the server would refuse', () => {
+    const on = (text: string) =>
+      ({ ...START, items: { itext1234: { text } } }) as unknown as BoardData;
+    const path = ['items', 'itext1234', 'text'];
+    const undo = (value: string, wrote: string, now: string) =>
+      mergeUndo([set(path, value)], [set(path, wrote)], on(now));
+    expect(undo('A\nB', 'A\nB\nC', '\nC')).toEqual([]);
+    const long = 'x'.repeat(150);
+    expect(undo(`${long} a`, 'a', `a ${long}`)).toEqual([]);
+    expect(undo('A', 'A b', 'New A b')).toEqual([set(path, 'New A')]);
+  });
+
+  it('a thing put back on its page stays where someone moved it', () => {
+    const shared = { phase: 'P1', kind: 'boss', x: 0.1, y: 0.1, z: 1 };
+    const own = { page: 'pone12345', kind: 'boss', x: 0.1, y: 0.1, z: 1 };
+    const path = ['items', 'iboss1234'];
+    const doc = { ...START, items: { iboss1234: { ...own, x: 0.7 } } };
+    expect(mergeUndo([set(path, shared)], [set(path, own)], doc)).toEqual([
+      set(path, { ...shared, x: 0.7 }),
+    ]);
   });
 });

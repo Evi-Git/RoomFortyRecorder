@@ -29,6 +29,7 @@ import {
   accept,
   Batch,
   dropGone,
+  withoutGone,
   initialSync,
   inverseOps,
   queue,
@@ -159,6 +160,7 @@ const drain = async (
 ) => {
   let version = baseVersion;
   let left = batches;
+  let lookedFor = '';
   let retryMs = 0;
   let signedOut = false;
   let wake: () => void = () => {};
@@ -204,8 +206,18 @@ const drain = async (
       } else if (answer.signedOut && (await isSignedOut())) {
         signedOut = true; // the next round gives up and says so
       } else if (isRefusal(answer)) {
-        gaveUp(answer.error);
-        return;
+        // Something in it may have been removed meanwhile: once without that.
+        const now =
+          batch.skipGone && lookedFor !== batch.opId
+            ? await getDoc<unknown>(type, docId)
+            : null;
+        const ops = now?.ok && withoutGone(now.data.data, batch.ops, type);
+        if (!ops || ops.length === batch.ops.length) {
+          gaveUp(answer.error);
+          return;
+        }
+        lookedFor = batch.opId;
+        left = [...(ops.length ? [{ ...batch, ops }] : []), ...left.slice(1)];
       } else if (!signedOut) {
         const waitMs = giveUpAt - Date.now();
         if (waitMs <= 0) {
@@ -594,13 +606,17 @@ export const useSharedDoc = <T>(
       const state = ref.current.sync;
       if (!state || ops.length === 0) return;
       const batches = isBatchList(ops) ? ops : splitOps(ops);
-      const flat = batches.flat();
+      const view = viewOf(state, type);
+      // What is gone already is no step to undo either.
+      const flat = options?.skipGone
+        ? withoutGone(view, batches.flat(), type)
+        : batches.flat();
       if (!flat.length) return;
       if (options?.replace) {
         setHistory({ undo: [], redo: [] });
       } else if (options?.undoable !== false) {
         const entry = {
-          undo: inverseOps(viewOf(state, type), flat),
+          undo: inverseOps(view, flat),
           redo: flat,
         };
         const h = historyRef.current;
