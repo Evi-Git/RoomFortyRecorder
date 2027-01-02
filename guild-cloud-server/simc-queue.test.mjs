@@ -1017,7 +1017,8 @@ test("a raider sims their own characters only, and sees nobody else's", async ()
   const mine = (await w.ask(['haaaaaa1'])).body.queued[0];
   const state = await w.see();
   assert.deepEqual([state.v, state.own, state.available], [2, true, true]);
-  assert.deepEqual(state.queue.map((j) => [j.id, j.cid, j.targets, j.ahead]), [[mine, 'haaaaaa1', 'st', 1]]);
+  assert.deepEqual(state.queue.map((j) => [j.id, j.cid, j.targets, j.ahead, j.mine]), [[mine, 'haaaaaa1', 'st', 1, true]]);
+  assert.ok((await w.get()).queue.every((j) => !('mine' in j)), 'officers can cancel any');
   assert.doesNotMatch(JSON.stringify(state), new RegExp(`${theirs}|hdddddd1`));
 
   // A guessed id answers like one that doesn't exist.
@@ -1037,7 +1038,7 @@ test("a raider can't cancel what an officer asked for, also by joining it", asyn
   assert.deepEqual((await w.ask(['haaaaaa1'])).body.queued, [id]);
   assert.equal((await w.saved()).jobs[0].by, OFFICER.discordId);
   assert.deepEqual((await w.as(RAIDER, 'DELETE', [id])).body, { deleted: false });
-  assert.equal((await w.see()).queue.length, 1, 'still shown: it is their character');
+  assert.deepEqual((await w.see()).queue.map((j) => j.mine), [false], 'still shown: it is their character');
 });
 
 test('a failure is shown to and dismissed by the owner only', async () => {

@@ -580,7 +580,11 @@ export const createSimQueue = ({
   const state = async (raider = null) => {
     const mine = raider === null ? null : await ownCids(raider);
     const data = await read();
-    const view = ({ id, cid, content, specId, reason, targets }) => ({ id, cid, content, specId, reason, targets: targetsOf(targets) });
+    // `mine`: they asked for it themselves, so they may cancel it.
+    const view = ({ id, cid, content, specId, reason, targets, by }) => ({
+      id, cid, content, specId, reason, targets: targetsOf(targets),
+      ...(mine ? { mine: reason === 'person' && by === raider } : {}),
+    });
     const shown = (entry) => !mine || mine.has(entry.cid);
     const job = running ? data.jobs.find((j) => j.id === running.id) : null;
     const waiting = data.jobs.filter((j) => j !== job);

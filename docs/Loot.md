@@ -223,7 +223,9 @@ their own roster card, looked up on every request.
   `POST` and `DELETE` 403.
 - `GET`: `{ v: 2, available: true, own: true, running, queue, blocked, failed,
   left }`, with their own characters' jobs and failures only. Each `queue` entry
-  has `ahead`: how many run or wait before it. `left`: `{ waiting, today }`.
+  has `ahead`: how many run or wait before it. `running` and each `queue` entry
+  have `mine`: they asked for it, so they can cancel it. `left`:
+  `{ waiting, today }`.
 - `POST`: their own characters only (else 403), `replace` included.
 - `DELETE /loot/simc/:job`: a job they asked for on their own character, or a
   failure of one of their characters. Anything else answers `{ deleted: false }`.
