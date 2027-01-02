@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
 import { useScopedIds } from '../../components/SettingsCard/SettingsCard';
 import Spinner from '../../components/Spinner/Spinner';
-import type { SimContent, SimJob } from '../model';
+import type { LootContent, SimContent, SimJob } from '../model';
 import {
   blockedLine,
   HEALER_NOTE,
@@ -26,6 +26,8 @@ type Props = {
   /** The roster's spec: what gets simmed. */
   spec: number;
   contents: { key: SimContent; label: string }[];
+  /** What the page shows: the choice follows it (not Mythic+). */
+  viewContent: LootContent;
   officer: boolean;
   enabled: boolean;
   active: boolean;
@@ -39,11 +41,16 @@ const beforeMine = (ahead: number) => {
   return `${ahead} ${ahead === 1 ? 'sim' : 'sims'} before yours`;
 };
 
+/** "Heroic: yours is next"; the status alone for Mythic on one target. */
+const withPick = (note: string, status: string) =>
+  note ? `${note}: ${status[0].toLowerCase()}${status.slice(1)}` : status;
+
 const SimMine = ({
   cid,
   name,
   spec,
   contents,
+  viewContent,
   officer,
   enabled,
   active,
@@ -52,7 +59,16 @@ const SimMine = ({
 }: Props) => {
   const sid = useScopedIds();
   const runs = useSimRuns(enabled, active, { own: !officer, onSent });
-  const { queue, reload, reset } = runs;
+  const { queue, reload, reset, setWhat } = runs;
+
+  // So nobody looks at Heroic and sims Mythic by mistake.
+  const [followed, setFollowed] = React.useState<LootContent | null>(null);
+  if (followed !== viewContent) {
+    setFollowed(viewContent);
+    if (viewContent !== 'mplus') {
+      setWhat((pick) => ({ ...pick, content: viewContent }));
+    }
+  }
 
   const switched = React.useRef(raiders);
   React.useEffect(() => {
@@ -153,7 +169,7 @@ const SimMine = ({
           <div key={job.id} className="flex flex-wrap items-center gap-2">
             {!job.waits && <Spinner size={14} decorative />}
             <span className="num text-foreground-lighter">
-              {`${job.status}${inBrackets(pickNote(job))}`}
+              {withPick(pickNote(job), job.status)}
             </span>
             {job.waits && blocked && (
               <span className="text-warning">{blocked}</span>

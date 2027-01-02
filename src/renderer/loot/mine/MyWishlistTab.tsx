@@ -627,6 +627,7 @@ const MyWishlistTab = () => {
           contents={SIM_CONTENT_CHOICES.filter((c) =>
             enabledContents.includes(c.key),
           )}
+          viewContent={activeContent}
           officer={me.lootEdit}
           enabled={me.lootView}
           active={active}

@@ -1062,6 +1062,55 @@ describe('a raider on My wishlist', () => {
     expect(block(view)).not.toBeNull();
   });
 
+  test.each([
+    [{ ahead: 2, targets: '2t' }, '2 targets: 2 sims before yours'],
+    [{ ahead: 0, content: 'raid-heroic' }, 'Heroic: yours is next'],
+    [{ ahead: 2, targets: 'st' }, '2 sims before yours'],
+  ])('a waiting sim reads %j as "%s"', async (over, line) => {
+    simc = { ...raider, queue: [mine(over)] };
+    const view = await open('mine');
+    expect(within(block(view)!).getByRole('status').textContent).toBe(line);
+  });
+
+  const chosen = (view: View) =>
+    within(view.getByRole('group', { name: 'Difficulty to sim' }))
+      .getAllByRole('button')
+      .find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent;
+  const look = (view: View, content: string) =>
+    choose(view, 'Sim content', content);
+
+  test('the sim choice follows what the page shows', async () => {
+    const view = await open('mine');
+    expect(chosen(view)).toBe('Mythic');
+    await look(view, 'Raid Heroic');
+    expect(chosen(view)).toBe('Heroic');
+    await look(view, 'Mythic+');
+    expect(chosen(view)).toBe('Heroic');
+    await look(view, 'Raid Mythic');
+    expect(chosen(view)).toBe('Mythic');
+    // Still a choice of its own, and the page stays.
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    expect(chosen(view)).toBe('Heroic');
+    await click(simButton(view));
+    expect(posted()[0]).toContain('"content":"raid-heroic"');
+  });
+
+  test('a block drawn anew starts with what the page shows', async () => {
+    const view = await open('mine');
+    await look(view, 'Raid Heroic');
+    // Another viewer draws the block anew; the page stays on Heroic.
+    server.viewAs = 'raider';
+    try {
+      await act(async () => {
+        refreshPermissions();
+      });
+      await settle();
+      expect(chosen(view)).toBe('Heroic');
+    } finally {
+      server.viewAs = null;
+    }
+  });
+
   test('starts a sim of the chosen difficulty and targets', async () => {
     const view = await open('mine');
     await click(simButton(view));
@@ -1153,7 +1202,7 @@ describe('a raider on My wishlist', () => {
     };
     act(() => live('lootSimQueue', { cid: CID }));
     await settle();
-    expect(text()).toContain('Simming, 2 of 3 (Heroic, 2 targets)');
+    expect(text()).toContain('Heroic, 2 targets: simming, 2 of 3');
   });
 
   test.each([
