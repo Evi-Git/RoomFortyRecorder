@@ -173,3 +173,31 @@ test('a pasted picture goes on the page', async () => {
   expect(mockUpload).toHaveBeenCalledWith('AAAA');
   expect(data.pages.pone12345.pic).toBe('new.webp');
 });
+
+test('without a mouse: step through the things, and put one in the middle', () => {
+  open();
+  const picked = () => screen.getByRole('status').textContent;
+  key('n');
+  expect(picked()).toBe('Picked: Boss');
+  key('n');
+  expect(picked()).toBe('Picked: Add');
+  key('n');
+  expect(picked()).toBe('Picked: Boss');
+  key('N', { shiftKey: true });
+  expect(picked()).toBe('Picked: Add');
+  key('Escape');
+  key('p');
+  expect(sends).toBe(0);
+  fireEvent.click(screen.getByText('Shapes & icons'));
+  fireEvent.click(screen.getByRole('button', { name: 'Skull marker' }));
+  key('p');
+  const marker = Object.values(data.items).find((i) => i.kind === 'marker');
+  expect(marker).toMatchObject({ x: 0.5, y: 0.5, page: 'pone12345' });
+  expect(picked()).toBe('Picked: Skull marker');
+});
+
+test('the keys are listed', () => {
+  open();
+  fireEvent.click(screen.getByRole('button', { name: 'Keys' }));
+  expect(screen.getByText('Undo or redo my own changes')).toBeTruthy();
+});

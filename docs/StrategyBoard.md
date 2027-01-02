@@ -111,3 +111,28 @@ not what was written before.
 In `<storage>/board-pics/`, only on the guild server. Once a day the ones no guide uses
 are deleted, 30 days after they were last in use. Nothing is deleted while a guide can't
 be read. They can't be rebuilt: include the folder in backups of the storage folder.
+
+## In the app
+
+*Strategy* in the sidebar (`src/renderer/board/`, `BoardPage.tsx`).
+
+- **Reading** needs *See cooldown plans*. Pick the boss and the difficulty; the arrow keys
+  turn pages, the wheel zooms, dragging moves the map. *My jobs* keeps the pages where your
+  characters or your groups are and lights up your spot; it goes by the roster card with
+  your Discord account.
+- **Writing** needs *Edit everyone's plan rows*: the *Edit* button. Start with an empty page
+  or copy another guide. A change is sent when the mouse button is released or the field is
+  left; undo takes back only your own changes. The keyboard button lists the keys.
+- **On every page of its phase** (in a thing's properties) makes it shared: moving it on
+  one page moves it on all of them.
+- **Raiders can see this** is off for a new guide. Until then only officers see it.
+- **Map picture:** paste one with Ctrl+V, drop it on the map or pick a file. The app makes a
+  large one smaller before it is sent.
+
+The guild server must have this feature. On an older one the page says it needs an update
+and nothing else changes.
+
+Files: `model.ts` (shape, sorting, who is where), `view.ts` (zoom), `ops.ts` (every change
+as ops), `geometry.ts` (sizes, handles, snapping), `useCanvas.ts` (mouse), `Things.tsx`
+(how each kind looks). Screenshots: `shots.mjs --only board`, with a made-up guide from
+`tools/harness/fixtures/board.mjs`.

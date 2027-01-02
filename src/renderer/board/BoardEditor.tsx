@@ -11,6 +11,7 @@ import { TabContext } from '../tabs/tabs';
 import { BoardMap, BoardMapHandle, ZoomButtons } from './BoardMap';
 import type { Editing, Tool } from './editing';
 import Groups from './Groups';
+import KeysHelp from './KeysHelp';
 import { BoardData, BoardPeople, itemsOn, Mine } from './model';
 import {
   addItems,
@@ -30,6 +31,7 @@ import Palette from './Palette';
 import { pictureFrom } from './picture';
 import PictureButtons, { usePictureUpload } from './PictureButtons';
 import Properties from './Properties';
+import { thingName } from './Things';
 import { useCanvas } from './useCanvas';
 
 /** Things copied with Ctrl+C, also for another page or guide. */
@@ -101,6 +103,14 @@ const BoardEditor = ({
     select(copies.ids);
   };
 
+  /** The next thing on the map (or the one before), bottom to top. */
+  const pickNext = (by: number) => {
+    const ids = [...here];
+    if (!ids.length) return;
+    const at = selected.length ? ids.indexOf(selected[0]) : by > 0 ? -1 : 0;
+    select([ids[(at + by + ids.length) % ids.length]]);
+  };
+
   const onKey = (e: KeyboardEvent) => {
     if (!active || isTyping(e.target) || hasModalDialog()) return;
     const key = e.key.toLowerCase();
@@ -119,6 +129,14 @@ const BoardEditor = ({
     if (e.key === 'Escape') {
       if (tool) act(() => setTool(null));
       else if (selected.length) act(() => select([]));
+      return;
+    }
+    if (!e.altKey && key === 'n') {
+      act(() => pickNext(e.shiftKey ? -1 : 1));
+      return;
+    }
+    if (!e.altKey && key === 'p' && tool) {
+      act(canvas.putInMiddle);
       return;
     }
     if (!selected.length) return;
@@ -225,6 +243,14 @@ const BoardEditor = ({
             <Magnet size={16} />
           </Button>
           <ZoomButtons map={map} />
+          <KeysHelp />
+          <span role="status" className="sr-only">
+            {selected.length === 1
+              ? `Picked: ${thingName(data.items[selected[0]], people, data.groups)}`
+              : selected.length > 1
+                ? `${selected.length} things picked`
+                : ''}
+          </span>
           <span className="flex-1" />
           <PictureButtons
             data={data}
