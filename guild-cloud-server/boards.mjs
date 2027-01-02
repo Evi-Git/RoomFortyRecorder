@@ -47,15 +47,15 @@ export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purp
 
 const DAY = 86400000;
 const DOC_ID = /^([1-9][0-9]{0,7})-(14|15|16|17)$/;
-const PAGE_ID = /^p[a-z0-9]{6,20}$/;
+const PAGE_ID = /^p(?!rototype$)[a-z0-9]{6,20}$/;
 const ITEM_ID = /^i[a-z0-9]{6,20}$/;
 const GROUP_ID = /^g[a-z0-9]{6,20}$/;
 const CHAR_ID = /^h[a-z0-9]{6,20}$/; // roster.mjs
 const PIC = /^[a-f0-9]{64}\.(png|jpg|webp)$/;
 // eslint-disable-next-line no-control-regex -- the point is to refuse control characters
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
-// eslint-disable-next-line no-control-regex -- as above, but text with lines may have \n
-const CONTROL_LINES = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+// eslint-disable-next-line no-control-regex -- as above, but text with lines may have \n, and tabs from a pasted table
+const CONTROL_LINES = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
 
 /** `{ encounterId, difficultyId }` for a guide's doc id, or null. */
 export const parseBoardId = (id) => {
@@ -434,28 +434,21 @@ const readPicture = async (req) => {
 export const createBoards = ({ storage, collab, hub = null, members = null, seasonBosses = async () => [], now = Date.now, log = console.warn }) => {
   const pics = createBoardPics({ storage, now });
   const type = boardDocType({ hasPic: pics.touch });
-  // Guides whose switch is in a batch being applied, and to what (a refused batch only costs an extra check).
-  const switched = new Map();
   collab.registerDocType(BOARD_TYPE, {
     ...type,
-    authorize: async (person, op, doc, ctx) => {
-      const verdict = await type.authorize(person, op, doc, ctx);
-      if (verdict === true && op.path[0] === 'shown') switched.set(ctx.id, op.value);
-      return verdict;
+    // A guide was made, shown or hidden: every open app asks for its list, and
+    // whoever has the guide open follows it again (`boards` carries nothing: not
+    // everyone may know which). This runs before the change itself goes out, so
+    // nothing of a hidden guide reaches a raider: looking up who may still see
+    // it can take seconds.
+    onChange: ({ id, version, before, after }) => {
+      const was = before.shown === true;
+      const is = after.shown === true;
+      // What officers wrote before is not for raiders catching up.
+      if (is && !was) collab.forgetHistory(BOARD_TYPE, id);
+      if (was && !is) collab.dropFollowers(BOARD_TYPE, id);
+      if (was !== is || version === 1) hub?.broadcast('boards', {});
     },
-  });
-  // A guide was made, shown or hidden: every open app asks for its list, and
-  // whoever has the guide open follows it again (`boards` carries nothing: not
-  // everyone may know which). In the same tick as the change, so no later one
-  // reaches a raider: looking up who may still see it can take seconds.
-  collab.onCommit(({ type: changed, id, version }) => {
-    if (changed !== BOARD_TYPE) return;
-    const shown = switched.get(id);
-    switched.delete(id);
-    // What officers wrote before is not for raiders catching up.
-    if (shown === true) collab.forgetHistory(BOARD_TYPE, id);
-    if (shown === false) hub?.connections().forEach((c) => hub.unsubscribe(c.connectionId, `doc:${BOARD_TYPE}:${id}`));
-    if (shown !== undefined || version === 1) hub?.broadcast('boards', {});
   });
 
   const guides = async (officer) => {
@@ -508,7 +501,7 @@ export const createBoards = ({ storage, collab, hub = null, members = null, seas
   /** Once a day: pictures no guide uses. Nothing goes while a guide can't be read. */
   const cleanPics = async () => {
     const used = new Set();
-    const ids = (await collab.listIds(BOARD_TYPE)).filter(parseBoardId);
+    const ids = (await collab.listIds(BOARD_TYPE, { strict: true })).filter(parseBoardId);
     if (!ids.length) return 0;
     for (const id of ids) {
       const doc = await collab.peek(BOARD_TYPE, id, { strict: true });

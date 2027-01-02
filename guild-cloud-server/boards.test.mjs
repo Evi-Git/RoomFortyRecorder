@@ -176,6 +176,8 @@ test('a field needs its thing and its kind; a thing needs its page', async () =>
   // Undoing a deleted page brings a chip back whose group went meanwhile.
   assert.equal((await post('officer', id, [del(['items', 'ichip123'])])).status, 200);
   assert.equal((await post('officer', id, [set(['items', 'ichip123'], chip)])).status, 200);
+  // A table pasted from a sheet has tabs.
+  assert.equal((await post('officer', id, [set(['pages', 'pabc1234', 'text'], 'Name\tJob\nOne\tSoak')])).status, 200);
   // Taking something off a guide nobody made doesn't make one.
   assert.equal((await post('officer', '555-16', [del(['items', 'iabc1234'])])).status, 403);
   assert.deepEqual(await collab.listIds(BOARD_TYPE), [id]);
@@ -249,7 +251,7 @@ test('pictures: PNG, JPEG and WebP by their first bytes, 3 MB, officers only, se
   await collab.close();
 });
 
-test('pictures no guide uses go after 30 days, used ones stay, and a guide that cannot be read stops the clean-up', async () => {
+test('pictures no guide uses go after 30 days, used ones stay, and a guide that cannot be read stops the clean-up', async (t) => {
   let at = Date.now();
   const { boards, collab, post, call, storage } = setup({ now: () => at });
   const save = async (bytes) => (await call('officer', 'POST', ['pic'], bytes)).body.pic;
@@ -279,6 +281,14 @@ test('pictures no guide uses go after 30 days, used ones stay, and a guide that 
   await assert.rejects(boards.cleanPics());
   assert.deepEqual(files(), [used, later].sort());
   fs.rmSync(path.join(storage, 'docs', 'boards', '1-16.json'));
+  // The folder of guides can't be listed, though one is in memory: wait.
+  const { readdir } = fsp;
+  const busy = t.mock.method(fsp, 'readdir', async (dir, ...rest) => {
+    if (String(dir).endsWith('boards')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return readdir(dir, ...rest);
+  });
+  await assert.rejects(boards.cleanPics());
+  busy.mock.restore();
   assert.equal(await boards.cleanPics(), 2);
   await collab.close();
 });
@@ -401,6 +411,25 @@ test('hiding a guide stops its live changes at once, however slow the permission
   const again = await doc('raider', 'GET', [BOARD_TYPE, id, 'ops'], undefined, '?since=3');
   assert.deepEqual(again.body, { version: 7, reset: true });
   assert.ok(officer.stream.text.includes('Public'));
+
+  // Hidden and edited in one batch: the edit doesn't go out with it.
+  assert.equal((await follow('raider', raider)).body.docs.length, 1);
+  await post('officer', id, [set(['shown'], false), title('SAME BATCH')]);
+  assert.ok(!raider.stream.text.includes('SAME BATCH'));
+  // Hidden while the raider's rights are looked up: not followed after all.
+  await post('officer', id, [set(['shown'], true)]);
+  const asking = follow('raider', raider);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await post('officer', id, [set(['shown'], false)]);
+  assert.equal((await asking).body.docs.length, 0);
+  // A refused switch does nothing, now or with the next change.
+  await post('officer', id, [set(['shown'], true)]);
+  assert.equal((await follow('raider', raider)).body.docs.length, 1);
+  const before = lists();
+  assert.equal((await post('officer', id, [set(['shown'], false), set(['items', 'igone1234', 'x'], 0.2)])).status, 403);
+  await post('officer', id, [title('Still here')]);
+  assert.ok(raider.stream.text.includes('Still here'));
+  assert.equal(lists(), before);
   hub.close?.();
   await collab.close();
 });
