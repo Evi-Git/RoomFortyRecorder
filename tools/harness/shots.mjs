@@ -31,9 +31,7 @@ const only = arg('only')?.split(',').filter(Boolean);
 // Extra URL parameters for every scene (appearance: tools/harness/mock.ts).
 const query = arg('query', '');
 if (!logsDir) {
-  console.error(
-    'usage: shots.mjs --logs <dir> --out <dir> [--only a,b] [--keep dir] [--reseed] [--no-build]',
-  );
+  console.error('usage: shots.mjs --logs <dir> --out <dir> [--only a,b] [--keep dir] [--reseed] [--no-build]');
   process.exit(2);
 }
 
@@ -82,15 +80,12 @@ const url = `http://127.0.0.1:${port}/?entry=app${query ? `&${query}` : ''}`;
 const { chromium } = resolveTool('playwright');
 const browser = await chromium.launch();
 const manifest = [];
-const selected = scenes.filter(
-  (s) => !only || only.some((o) => s.name === o || s.name.includes(o)),
-);
+const selected = scenes.filter((s) => !only || only.some((o) => s.name === o || s.name.includes(o)));
 
 let ctx = null;
 let page = null;
 let pad = 0;
-const IGNORED =
-  /Failed to load resource|ERR_UNKNOWN_URL_SCHEME|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION|ERR_TUNNEL/;
+const IGNORED = /Failed to load resource|ERR_UNKNOWN_URL_SCHEME|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION|ERR_TUNNEL/;
 let log = { console: [], page: [], ignored: 0 };
 
 const open = async (scene) => {
@@ -115,18 +110,12 @@ const open = async (scene) => {
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const text = m.text();
-    if (IGNORED.test(text) || /\[VideoPlayer\] Video Player Error/.test(text))
-      log.ignored += 1;
+    if (IGNORED.test(text) || /\[VideoPlayer\] Video Player Error/.test(text)) log.ignored += 1;
     else log.console.push(text.slice(0, 300));
   });
   // A scene can render one component on its own (entries/<name>.tsx).
-  await page.goto(
-    scene.entry ? url.replace('entry=app', `entry=${scene.entry}`) : url,
-  );
-  await page
-    .locator(scene.entry ? '#root > *' : '[data-sidebar]')
-    .first()
-    .waitFor({ timeout: 30000 });
+  await page.goto(scene.entry ? url.replace('entry=app', `entry=${scene.entry}`) : url);
+  await page.locator(scene.entry ? '#root > *' : '[data-sidebar]').first().waitFor({ timeout: 30000 });
   await page.waitForTimeout(600);
 };
 
@@ -134,29 +123,19 @@ let n = 0;
 for (const scene of selected) {
   n += 1;
   const file = `${String(n).padStart(2, '0')}-${scene.name}.png`;
-  const entry = {
-    index: n,
-    name: scene.name,
-    file,
-    shows: scene.shows,
-    status: 'ok',
-  };
+  const entry = { index: n, name: scene.name, file, shows: scene.shows, status: 'ok' };
   const t0 = Date.now();
   log = { console: [], page: [], ignored: 0 };
   let failuresBefore = 0;
   try {
     if (!scene.continue || !page) await open(scene);
     else if (scene.viewport) await page.setViewportSize(scene.viewport);
-    failuresBefore = await page.evaluate(
-      () => window.__harness.failures.length,
-    );
+    failuresBefore = await page.evaluate(() => window.__harness.failures.length);
     await scene.steps(makeHelpers(page));
     await page.waitForTimeout(scene.wait ?? 400);
   } catch (e) {
     entry.status = 'error';
-    entry.error = String(e.message || e)
-      .split('\n')[0]
-      .slice(0, 300);
+    entry.error = String(e.message || e).split('\n')[0].slice(0, 300);
   }
   try {
     await page.screenshot({ path: path.join(out, file) });
@@ -164,29 +143,20 @@ for (const scene of selected) {
       (from) => window.__harness.failures.slice(from),
       failuresBefore,
     );
-    entry.failedActions = [
-      ...new Map(failed.map((f) => [`${f.action}:${f.error}`, f])).values(),
-    ];
+    entry.failedActions = [...new Map(failed.map((f) => [`${f.action}:${f.error}`, f])).values()];
   } catch (e) {
     entry.status = 'error';
     entry.error ??= `screenshot failed: ${e.message}`;
   }
-  entry.consoleErrors = [
-    ...new Set([...log.page.map((m) => `PAGE ${m}`), ...log.console]),
-  ];
+  entry.consoleErrors = [...new Set([...log.page.map((m) => `PAGE ${m}`), ...log.console])];
   entry.ignoredResourceErrors = log.ignored;
   entry.ms = Date.now() - t0;
   manifest.push(entry);
-  console.log(
-    `${entry.status === 'ok' ? 'ok   ' : 'ERROR'} ${file}  ${entry.ms}ms${entry.error ? `  ${entry.error}` : ''}`,
-  );
+  console.log(`${entry.status === 'ok' ? 'ok   ' : 'ERROR'} ${file}  ${entry.ms}ms${entry.error ? `  ${entry.error}` : ''}`);
   if (scene.after) await scene.after?.(page).catch(() => {});
 }
 
-fs.writeFileSync(
-  path.join(out, 'manifest.json'),
-  JSON.stringify(manifest, null, 2),
-);
+fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
 await browser.close();
 server.close();
 await backend.stop();

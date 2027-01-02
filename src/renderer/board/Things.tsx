@@ -278,7 +278,7 @@ const Token = ({
         <Words
           x={x}
           y={y + below + (name ? font * 0.95 : 0)}
-          size={font * 0.8}
+          size={Math.max(22, font * 0.8)}
           fill={NAME_INK}
         >
           {label}

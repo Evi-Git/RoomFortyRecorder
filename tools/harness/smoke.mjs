@@ -73,7 +73,10 @@ try {
     .getByRole('button', { name: 'Enemies', exact: true })
     .first()
     .click();
-  await page.getByRole('tab', { name: 'Healing', exact: true }).first().click();
+  await page
+    .getByRole('tab', { name: 'Healing', exact: true })
+    .first()
+    .click();
   const ula = page.getByText("Blood of Ula'tek").first();
   let found = true;
   await ula.waitFor({ timeout: 15000 }).catch(() => {

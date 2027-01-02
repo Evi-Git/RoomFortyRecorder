@@ -251,6 +251,60 @@ test('a doc over 2 MB is refused whole and the stored doc is untouched', async (
   await collab.close();
 });
 
+test('a doc taken from its followers while someone is being checked is checked again', async () => {
+  const { collab, hub } = makeCollab(tmp());
+  let open = true;
+  let looks = 0;
+  collab.registerDocType('guide', {
+    ...fakeType(),
+    // Hidden right after the first look said yes, before the answer arrives.
+    view: async () => {
+      looks += 1;
+      const answer = open;
+      if (looks === 1) {
+        open = false;
+        collab.dropFollowers('guide', 'a');
+      }
+      return answer;
+    },
+  });
+  const again = () => {
+    open = true;
+    looks = 0;
+  };
+  const sub = await call(collab, 'evi', 'POST', ['subscribe'], { body: { connectionId: 'c-evi', docs: [{ type: 'guide', id: 'a' }] } });
+  assert.deepEqual([sub.body.docs.length, looks], [0, 2]);
+  assert.deepEqual(hub.topicsOf('c-evi'), []);
+  again();
+  assert.equal((await call(collab, 'evi', 'GET', ['guide', 'a'])).status, 403);
+  again();
+  assert.equal((await call(collab, 'evi', 'GET', ['guide', 'a', 'ops'], { query: 'since=0' })).status, 403);
+  await collab.close();
+});
+
+test('a type hears of a change before its followers do, and not of a refused one', async () => {
+  const { collab, hub } = makeCollab(tmp());
+  const heard = [];
+  collab.registerDocType('guide', {
+    ...fakeType(),
+    onChange: ({ id, version, before, after }) => {
+      heard.push([id, version, before.title, after.title]);
+      if (after.title === 'Hidden') collab.dropFollowers('guide', id);
+      if (after.title === 'Bad') throw new Error('a listener that fails breaks nothing');
+    },
+  });
+  const send = (...ops) => call(collab, 'evi', 'POST', ['guide', 'a', 'ops'], { body: { opId: `op-${Math.random()}`, baseVersion: 0, ops } });
+  const title = (value) => ({ op: 'set', path: ['title'], value });
+  hub.subscribe('c-bob', 'doc:guide:a');
+  await send(title('One'));
+  assert.equal((await send(title('Hidden'), { op: 'set', path: ['bad'], value: 1 })).status, 400);
+  await send(title('Hidden'));
+  assert.equal((await send(title('Bad'))).status, 200);
+  assert.deepEqual(heard, [['a', 1, 'New', 'One'], ['a', 2, 'One', 'Hidden'], ['a', 3, 'Hidden', 'Bad']]);
+  assert.deepEqual(hub.published.map((p) => p.to), [['c-bob'], [], []]);
+  await collab.close();
+});
+
 test('view decides who may read, write and subscribe; subscribe is for the stream owner only', async () => {
   const { collab, hub } = makeCollab(tmp());
   assert.equal((await call(collab, 'evi', 'GET', ['plan', 'secret'])).status, 403);
