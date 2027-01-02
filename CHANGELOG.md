@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Auras for healers (off until you switch them on in `/tk` > Auras):** raid frames glow when someone has a debuff you can dispel, in the color of its type, and a list shows the debuffs of the whole raid.
 - **Pictures for debuffs:** in Cooldown plans, where officers pick aura sounds, a debuff can now also show an icon, a bar, big text or a ring, or a glow on raid frames. The page says which other debuffs the picture can show for. Everyone with Auras on sees them and can hide any of them in `/tk` > Auras.
 - **Our own sims know tier pieces:** tokens and the catalyst count with the real tier piece of each class.
-- **Test versions:** the owner can switch on "Offer me test versions" on the Updates page and try a version before the guild gets it. Nobody else sees them.
+- **Test versions:** the owner can switch on "Offer me test versions" on the Updates page and try a version before the guild gets it. Nobody else is offered them.
 ### Changed
 - **The addon's windows look better:** buttons fit their text, switches are round, nothing shines through lists and windows, and the text in the timeline, loot and boss windows is one size bigger. **Outfit** is the new font, with **Urbanist** as another choice in `/tk` > Fonts and look. A font you picked yourself stays.
 ### Fixed
