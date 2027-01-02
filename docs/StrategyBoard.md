@@ -101,7 +101,8 @@ the shade.
 
 The live event `boards` (no data) tells every app that a guide was made, shown or
 hidden. Hiding a guide takes everyone off its live changes at once, officers too: an app
-that has a guide open must subscribe again on `boards`, and is checked then. Showing one
+that has a guide open must subscribe again on `boards` (it is checked then) and ask for
+what it missed (`ops?since=`). Showing one
 forgets its recent changes, so a raider who catches up gets the guide as it is now and
 not what was written before.
 
