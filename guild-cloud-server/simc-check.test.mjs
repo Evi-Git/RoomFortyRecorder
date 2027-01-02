@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { loadEnvFile } from './env-file.mjs';
 import { cli, main } from './simc-check.mjs';
-import { fakeSimc } from './simc-test-data.mjs';
+import { fakeGameData, fakeSimc, GAME_DATA_ENV } from './simc-test-data.mjs';
+import { RAID_ZONES } from './season.mjs';
 
 const ID = 'MadeUpReport0001';
 const worn = (text, ilevel = 690) => ({ name: 'x', encoded_item: `made_up,${text}`, ilevel });
@@ -203,4 +204,40 @@ test('started through a linked folder it still runs', () => {
     said = error.stdout;
   }
   assert.match(said, /not a file/);
+});
+
+test('the check ends with one line on the tier pieces, and never fails over them', async () => {
+  const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'rf-check-tier-'));
+  const api = fakeGameData();
+  const opens = RAID_ZONES.find((z) => z.name === 'The Worldcore').from;
+  let at = opens - 30 * 86400000;
+  const line = async (more = {}) => {
+    const w = world();
+    const env = { ...w.options.env, ...GAME_DATA_ENV, GUILD_CLOUD_STORAGE_PATH: storage, ...more };
+    assert.equal(await main([], { ...w.options, env, fetchImpl: api.fetchImpl, now: () => at }), 0, w.text());
+    assert.equal(w.lines.filter((l) => l.includes('Tier pieces')).length, 1);
+    return w.lines.at(-1);
+  };
+  assert.match(await line({ GUILD_CLOUD_BLIZZARD_CLIENT_ID: '' }), /^Tier pieces of The Venomous Abyss: not all known\. Blizzard API keys are not set in the server \.env\. Without them/);
+  api.down = 403;
+  assert.match(await line(), /^Tier pieces of The Venomous Abyss: not all known\. Blizzard API .* failed \(403\)\. Without them/);
+  api.down = null;
+  assert.match(await line(), /: Blizzard has none for any class\. Without them, tokens and catalyst versions are left out, unless a pasted Raidbots sim happens to name the piece\.$/);
+  api.season(2055);
+  assert.match(await line(), /^Tier pieces of The Venomous Abyss: all known/);
+  const asked = api.calls.length;
+  assert.match(await line(), /all known/);
+  assert.equal(api.calls.length, asked, 'kept where the server finds it');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(storage, 'loot', 'tier-sets.json'), 'utf8')).raids['2055-2067']);
+
+  // From a week before it opens: the next raid.
+  at = opens - 7 * 86400000 - 1;
+  assert.match(await line(), /The Venomous Abyss/);
+  at += 1;
+  api.season(2116, ['DEATHKNIGHT', 'DEMONHUNTER', 'DRUID', 'EVOKER', 'HUNTER', 'MAGE', 'MONK', 'PALADIN', 'PRIEST', 'ROGUE', 'SHAMAN', 'WARLOCK']);
+  assert.match(await line(), /^Tier pieces of The Worldcore: Blizzard has none for Warrior\. Without them/);
+
+  RAID_ZONES.push({ name: 'Some Later Raid', from: at });
+  assert.match(await line(), /^Tier pieces of Some Later Raid: its set numbers are not in tier-sets\.mjs yet/);
+  RAID_ZONES.pop();
 });

@@ -23,6 +23,7 @@ import { readJsonSafe, writeFileAtomic } from './safe-json.mjs';
 import { SimcError, SPECS, itemRows, specOf } from './simc-items.mjs';
 import { mayReplace, toSimRecord } from './simc-record.mjs';
 import { cleanRunDirs, runSimc, runStages, threadsFor } from './simc-runner.mjs';
+import { createTierSets, pastRaids } from './tier-sets.mjs';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -72,22 +73,26 @@ const queueOk = (q) =>
 /**
  * What itemRows needs, from data only: each boss's item level from the newest
  * pasted Raidbots sims that carry it, else from the Loot settings; tier pieces
- * from their catalyst rows. Bosses without a level are left out with a warning.
+ * from Blizzard (`known`, tier-sets.mjs), else from the sims' catalyst rows.
+ * Bosses without a level are left out with a warning.
  */
-export const simContent = ({ table, sims, settings, content }) => {
+export const simContent = ({ table, sims, settings, content, known = {} }) => {
   const raidIds = new Set((table?.raids ?? []).map((r) => r.id));
+  const past = pastRaids(table?.raids ?? []);
   const pasted = Object.values(sims ?? {})
     .flatMap((charSims) => Object.values(charSims))
     .filter((r) => r?.source === 'raidbots' && !r.old)
     .sort((a, b) => b.simmedAt - a.simmedAt);
   const bossIlvl = {};
-  const tierSets = {};
+  const tierSets = Object.fromEntries(Object.entries(known).map(([cls, pieces]) => [cls, { ...pieces }]));
   for (const record of pasted) {
     const items = Object.entries(record.items ?? {}).filter(([, item]) => raidIds.has(item.instanceId));
     const cls = Object.hasOwn(SPECS, record.specId) ? SPECS[record.specId].cls.toUpperCase() : null;
     for (const [itemId, item] of items) {
       const slot = TIER_KEY[item.slot];
-      if (!item.catalyst || !cls || !slot) continue;
+      if (!item.catalyst || !cls || !slot || past.has(item.instanceId)) continue;
+      // Listed under the drop itself, the row doesn't say which piece it became.
+      if (String(item.catalyst.source) === itemId) continue;
       tierSets[cls] ??= {};
       tierSets[cls][slot] ??= Number(itemId);
     }
@@ -145,11 +150,11 @@ export const raidBlock = (config, at) => {
   return until === null ? null : { kind: 'raid', why: 'Sims wait until raid is over', until };
 };
 
-/** What decides whether the weekly run sims someone again. */
-const gearPrint = (sim) =>
+/** What decides whether the weekly run sims someone again: what they wear and what there is to try (itemRows). */
+const printOf = (sim, rows) =>
   crypto
     .createHash('sha1')
-    .update(JSON.stringify([sim.talents, sim.gear.map((g) => [g.slot, g.itemId, g.ilvl, g.bonusIds, g.enchantId, g.gemIds])]))
+    .update(JSON.stringify([sim.talents, sim.gear.map((g) => [g.slot, g.itemId, g.ilvl, g.bonusIds, g.enchantId, g.gemIds]), rows]))
     .digest('hex');
 
 /**
@@ -175,6 +180,7 @@ export const createSimQueue = ({
   tmpRoot = os.tmpdir(),
 } = {}) => {
   const { context } = loot;
+  const tierSets = createTierSets({ dir: context.dir, journal: () => context.lootJournal()?.journal, now, log });
   const exe = String(env.GUILD_CLOUD_SIMC_PATH ?? '').trim();
   const minutes = Number.parseFloat(env.GUILD_CLOUD_SIMC_TIMEOUT_MINUTES);
   const limitMs = timeoutMs ?? (minutes > 0 ? minutes : TIMEOUT_MINUTES) * MINUTE;
@@ -305,26 +311,26 @@ export const createSimQueue = ({
     const key = `${job.content}.${sim.specId}.st`;
     const sims = await loot.sims.simsOf();
     const existing = own(own(sims, job.cid), key);
-    const print = gearPrint(character);
     const printKey = `${job.cid}|${key}`;
     // As it is now: a person may have joined it since it started.
     const latest = async () => (await read()).jobs.find((j) => j.id === job.id) ?? job;
     const ruleOf = (j) => ({ reason: j.reason, replace: j.replace, askedAt: j.askedAt ?? j.at });
     const asked = await latest();
-    if (asked.reason === 'weekly' && existing) {
-      const same = existing.source === 'simc' && (await read()).gear[printKey] === print;
-      if (same || !mayReplace(existing, ruleOf(asked), character)) return null;
-    }
     // One pasted while this waited: don't run for minutes for nothing.
-    if (asked.reason === 'person' && !mayReplace(existing, ruleOf(asked), character)) return KEPT;
+    if (!mayReplace(existing, ruleOf(asked), character)) return asked.reason === 'weekly' ? null : KEPT;
 
     const table = await context.table();
     if (table.pending > 0) throw new Later('table', 'The loot table is still loading. Try again in a few minutes.');
     const settings = await context.settings();
-    const data = simContent({ table, sims, settings, content: job.content });
+    const { sets: known } = await tierSets.of(table.raids, { signal });
+    stoppedCheck(signal);
+    const data = simContent({ table, sims, settings, content: job.content, known });
     if (data.error) throw new JobError(data.error);
     const { items, warnings } = itemRows({ character, table: data.table, content: data.content });
     if (!items.length) throw new JobError('Nothing in the loot table fits this character.');
+    const print = printOf(character, items);
+    const same = existing?.source === 'simc' && (await read()).gear[printKey] === print;
+    if (same && (await latest()).reason === 'weekly') return null;
 
     const deadline = now() + limitMs;
     const result = await runStages({
