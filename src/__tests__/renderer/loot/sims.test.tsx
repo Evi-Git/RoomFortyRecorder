@@ -1614,6 +1614,20 @@ describe('a late answer after another character was picked', () => {
     expect(posted()).toEqual([
       `post /simc {"cids":["${CID}"],"content":"raid-myth","replace":true}`,
     ]);
+    expect(simButton(view).disabled).toBe(false);
+  });
+
+  test('what replaces nothing is still started, for that character', async () => {
+    sims = {};
+    const view = await open('mine');
+    const release = hold((path) => path === '/sims');
+    await click(simButton(view));
+    await switchToAlt(view);
+    await release();
+    expect(posted()).toEqual([
+      `post /simc {"cids":["${CID}"],"content":"raid-myth"}`,
+    ]);
+    expect(simButton(view).disabled).toBe(false);
   });
 });
 
@@ -1633,6 +1647,19 @@ describe('Not simmed lines', () => {
       expect(deletes()).toEqual(['delete /simc/jfailed02']);
     },
   );
+
+  test('dismissing the Mythic failure leaves a kept Heroic sim', async () => {
+    simc = { ...officer, failed: [two[0]] };
+    started = { queued: [], kept: [CID], skipped: [] };
+    const view = await open('mine');
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    await click(simButton(view));
+    await click(view.getByLabelText('Dismiss Minechar'));
+    expect(deletes()).toEqual(['delete /simc/jfailed01']);
+    expect(view.container.textContent).toContain(
+      'Kept the pasted sim. (Heroic)',
+    );
+  });
 
   test.each(['mine', 'team'])(
     '%s: a kept Heroic sim does not hide a Mythic failure',

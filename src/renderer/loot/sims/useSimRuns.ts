@@ -149,16 +149,17 @@ export const useSimRuns = (
     const mine = asks.current;
     setBusy(true);
     const r = await getSims();
-    // Asked about someone who is no longer shown.
-    if (mine !== asks.current) return;
-    setBusy(false);
+    // About someone who is no longer shown: no question and no error, but what
+    // replaces nothing is still started.
+    const gone = mine !== asks.current;
+    if (!gone) setBusy(false);
     if (!r.ok) {
-      setError(r.error);
+      if (!gone) setError(r.error);
       return;
     }
     const pasted = pastedSims(r.data.sims ?? {}, chars, what);
-    if (pasted.length) setAsk({ cids, chars, pasted, at: Date.now(), what });
-    else await send([{ cids, replace: false }], what, mine);
+    if (!pasted.length) await send([{ cids, replace: false }], what, mine);
+    else if (!gone) setAsk({ cids, chars, pasted, at: Date.now(), what });
   };
 
   /** Delete in order, then ask again. */
