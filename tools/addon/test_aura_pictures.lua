@@ -693,6 +693,50 @@ test("aura pictures: a glow hangs on its raider's frame, inside the healers' glo
   end)
 end)
 
+test("aura pictures: one left out for every boss is left out for the boss that has it too (#416 A4)", function()
+  local all = many("raid", "glow", 5, 0)
+  local fifth = all[5]
+  local same = rule("uz2", "raid", "glow", fifth.look)
+  game({ always = all, ["3001"] = { same } }, function(G)
+    G.addFrames(3)
+    G.on()
+    local Pictures = G.RF.Auras.Pictures
+    assertFalse(Pictures.IsLeftOut(all[4], "always"))
+    assertTrue(Pictures.IsLeftOut(fifth, "always"))
+    assertTrue(Pictures.IsLeftOut(same, 3001))
+  end)
+end)
+
+test("aura pictures: the healers' two places are kept for a healer, and while my role isn't known (#416 A1, A2)", function()
+  for role, want in pairs({ DAMAGER = "pic1 pic2 pic3 pic4", TANK = "pic1 pic2 pic3 pic4",
+    HEALER = "glow pic1 pic2 row", unknown = "pic1 pic2" }) do
+    game({ always = many("raid", "glow", 4, 0) }, function(G)
+      G.addFrames(3)
+      G.spec = role ~= "unknown" and role or nil
+      local roles = _G.UnitGroupRolesAssigned
+      if role == "unknown" then _G.UnitGroupRolesAssigned = function() return "NONE" end end
+      for _, key in ipairs({ "auras.glow", "auras.overview" }) do G.set(key, true) end
+      G.on()
+      assertEqual(showing(on(G, "raid3", true)), want, role)
+      if role == "unknown" then
+        G.spec = "HEALER"
+        G.fire("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+        assertEqual(showing(on(G, "raid3", true)), "glow pic1 pic2 row", "known later")
+      end
+      if role == "DAMAGER" then
+        -- A healer now, with no room left: said once, but not by switching Auras off.
+        local before = #G.chat
+        G.spec = "HEALER"
+        G.set("modules.Auras.enabled", false)
+        assertEqual(#G.chat, before)
+        G.set("modules.Auras.enabled", true)
+        assertEqual(#G.chat, before + 1)
+      end
+      _G.UnitGroupRolesAssigned = roles
+    end)
+  end
+end)
+
 test("aura pictures: 40 people, every display and hundreds of rules stay within 30 containers and 150 buttons", function()
   local docs = { always = join(many("me", "icon", 10, 0), many("raid", "glow", 3, 0)) }
   for boss = 1, 8 do
@@ -926,6 +970,11 @@ test("aura pictures: the Auras page names them, with Hide for the picture and Mu
     local function has(row)
       return (row.play:IsShown() and "play " or "") .. (row.mute:IsShown() and "mute " or "") .. (row.hide:IsShown() and "hide" or "")
     end
+    local spells = _G.C_Spell
+    _G.C_Spell = { GetSpellName = function(id) return "Real " .. id end }
+    G.RF.Auras.Rules.Listed()[1].rule.name = "Spell " .. G.RF.Auras.Rules.Listed()[1].rule.spellId
+    assertTrue(string.find(paint().rows[1].name:GetText(), "^Real %d+$") ~= nil, "by its name (#416 A3)")
+    _G.C_Spell = spells
     assertEqual(has(rows[1]) .. ", " .. has(rows[2]) .. ", " .. has(rows[4]), "hide, play mute hide, play mute ")
     assertEqual(rows[1].info:GetText(), "Every boss: on you, ring")
     assertTrue(string.find(rows[2].info:GetText(), "^Every boss: lands on anyone, .+ %+ glow on raid frames$") ~= nil, rows[2].info:GetText())

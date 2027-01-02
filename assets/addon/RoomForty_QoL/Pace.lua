@@ -128,9 +128,9 @@ end
 -- Past its last point a curve stays as it is there.
 local function aimColors(health)
   colors:ClearPoints()
-  if health > COLOR_POINTS then colors:AddPoint((health - COLOR_POINTS) / 100, green) end
+  if health >= COLOR_POINTS then colors:AddPoint((health - COLOR_POINTS) / 100, green) end
   colors:AddPoint(health / 100, white)
-  if health < 100 - COLOR_POINTS then colors:AddPoint((health + COLOR_POINTS) / 100, red) end
+  if health <= 100 - COLOR_POINTS then colors:AddPoint((health + COLOR_POINTS) / 100, red) end
 end
 
 local function paint(d, unit, health)
@@ -331,7 +331,7 @@ local function redraw()
       shown = draw(d, BOSS, health, FULL, pull.text)
     end
   end
-  if testing and not shown then shown = drawTest(d) end
+  if testing and not pull then shown = drawTest(d) end -- a real one is never mixed with it
   if pull or testing then
     d:SetShown(shown)
   else
