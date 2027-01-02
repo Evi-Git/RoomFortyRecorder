@@ -68,21 +68,21 @@ export const useBoardList = (
   React.useEffect(() => {
     ask();
     const stop = subscribeLive(({ event, data }) => {
-      if (event === 'signedOut') {
+      const state =
+        event === 'liveStatus' && (data as { state?: string } | null)?.state;
+      // Signed out by the server, or on this PC.
+      if (event === 'signedOut' || state === 'off') {
         // Not ours to see any more, and an answer on its way is old.
         newest.current += 1;
         failed.current = true;
         setList({ ...LOADING, status: 'failed', error: SIGNED_OUT });
         return;
       }
-      const open =
-        event === 'liveStatus' &&
-        (data as { state?: string } | null)?.state === 'open';
       if (
         event === 'boards' ||
         event === 'resync' ||
         event === 'permissions' ||
-        (open && failed.current)
+        (state === 'open' && failed.current)
       )
         ask();
     });
