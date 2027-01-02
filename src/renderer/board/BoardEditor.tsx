@@ -116,12 +116,17 @@ const BoardEditor = ({
     setShort(copies.ids.length < selected.length ? pageId : '');
   };
 
+  /** Picked with a key: what was in hand is put away. */
+  const pickByKey = (ids: string[]) => {
+    setTool(null);
+    select(ids);
+  };
   /** The next thing on the map (or the one before), bottom to top. */
   const pickNext = (by: number) => {
     const ids = [...here];
     if (!ids.length) return;
     const at = selected.length ? ids.indexOf(selected[0]) : by > 0 ? -1 : 0;
-    select([ids[(at + by + ids.length) % ids.length]]);
+    pickByKey([ids[(at + by + ids.length) % ids.length]]);
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -138,7 +143,7 @@ const BoardEditor = ({
       if (key === 'z') act(e.shiftKey ? doc.redo : doc.undo);
       else if (key === 'y') act(doc.redo);
       else if (key === 'd') act(duplicate);
-      else if (key === 'a') act(() => select([...here]));
+      else if (key === 'a') act(() => pickByKey([...here]));
       return;
     }
     if (e.key === 'Escape') {

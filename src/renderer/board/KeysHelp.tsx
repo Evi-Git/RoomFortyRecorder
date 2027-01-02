@@ -21,7 +21,8 @@ export const KEYS: [keys: string, does: string][] = [
   ['Escape', 'Let go'],
   ['Shift+click', 'Pick one more, or keep holding'],
   ['Alt while dragging', "Don't snap"],
-  ['Wheel, Space+drag', 'Zoom and move the map'],
+  ['Wheel', 'Zoom'],
+  ['Middle button+drag', 'Move the map (or Space+drag after a click on it)'],
 ];
 
 const KeysHelp = () => (

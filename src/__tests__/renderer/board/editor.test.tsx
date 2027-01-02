@@ -198,6 +198,14 @@ test('without a mouse: step through the things, and put one in the middle', () =
   const marker = Object.values(data.items).find((i) => i.kind === 'marker');
   expect(marker).toMatchObject({ x: 0.5, y: 0.5, page: 'pone12345' });
   expect(picked()).toBe('Picked: Skull marker');
+  // Picking with a key puts away what was in hand: its properties show.
+  for (const press of [() => key('n'), () => key('a', ctrl)]) {
+    fireEvent.click(screen.getByText('Shapes & icons'));
+    key('Escape');
+    fireEvent.click(screen.getByRole('button', { name: 'Skull marker' }));
+    press();
+    expect(screen.getByLabelText('Selected things')).toBeTruthy();
+  }
 });
 
 test('the keys are listed', () => {

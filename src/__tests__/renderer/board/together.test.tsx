@@ -440,3 +440,9 @@ test('closing the tab saves a label being typed', async () => {
   await settle();
   expect(mockServer.data.items.iadd12345).toMatchObject({ label: 'Big one' });
 });
+
+test('a boss without a guide: nothing is saved yet, so no line about it', async () => {
+  await open(START);
+  await other([{ op: 'del', path: ['pages', 'pone12345'] } as CollabOp]);
+  expect(screen.queryByTestId('board-sync')).toBeNull();
+});
