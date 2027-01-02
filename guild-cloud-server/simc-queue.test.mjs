@@ -1211,12 +1211,139 @@ test('the owner hears of their sim only while raiders may sim', async () => {
   await until(() => heard().includes(`${RAIDER.discordId} haaaaaa1`) && heard().includes(`${OTHER.discordId} hdddddd1`), 'both owners');
   assert.ok(!heard().includes(`${RAIDER.discordId} hdddddd1`));
   assert.ok(!heard().includes(`${OTHER.discordId} haaaaaa1`));
+  assert.equal(heard().filter((h) => h.startsWith(OFFICER.discordId)).length, 1, 'one for the officer, however many owners');
 
   await w.write('loot', 'settings', [set(['sims', 'raiders'], false)]);
   w.sent.length = 0;
   await w.post(['haaaaaa1'], { targets: '2t' });
   await until(() => heard().length, 'the officer');
   assert.deepEqual(heard(), [`${OFFICER.discordId} haaaaaa1`]);
+});
+
+/** The weekly run on its Tuesday, with the only main waiting. */
+const raidWeekly = async () => {
+  const w = await raidWorld();
+  await w.write('loot', 'settings', [set(['sims', 'weekly'], true)]);
+  await w.run();
+  w.clock.at = Date.parse('2026-12-15T17:00:00Z');
+  Object.assign(w.armory, { at: w.clock.at, lastLogin: w.clock.at });
+  w.desk.busy = 'x';
+  await w.queue.tick();
+  return w;
+};
+
+test('a raider who joins the weekly sim is counted, and cancelling gives it back', async () => {
+  const w = await raidWeekly();
+  const [job] = (await w.see()).queue;
+  assert.deepEqual([job.cid, job.reason, job.mine], ['haaaaaa1', 'weekly', false]);
+  assert.equal((await w.see()).left.waiting, 3, "the weekly run's isn't theirs");
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [job.id])).body, { deleted: false });
+
+  assert.deepEqual((await w.ask(['haaaaaa1'], { replace: true })).body.queued, [job.id]);
+  assert.equal((await w.see()).queue[0].mine, true);
+  assert.deepEqual((await w.see()).left, { waiting: 2, today: 5 });
+
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [job.id])).body, { deleted: true });
+  const [back] = (await w.saved()).jobs;
+  assert.deepEqual([back.id, back.reason, back.by, back.replace], [job.id, 'weekly', '', undefined]);
+  // An officer's cancel takes it out.
+  await w.ask(['haaaaaa1']);
+  assert.deepEqual((await w.call(w.queue, 'DELETE', [job.id])).body, { deleted: true });
+  assert.deepEqual((await w.saved()).jobs, []);
+});
+
+test('with 3 waiting, a raider cannot join the weekly sim as a fourth', async () => {
+  const w = await raidWeekly();
+  for (const targets of ['2t', 'aoe']) assert.equal((await w.ask(['haaaaaa1'], { targets })).status, 200);
+  assert.equal((await w.ask(['hbbbbbb1'])).status, 200);
+  assert.equal((await w.ask(['haaaaaa1'])).status, 429);
+  assert.equal((await w.saved()).jobs[0].reason, 'weekly');
+});
+
+test('a running weekly sim a raider joined goes on when they cancel', async () => {
+  const w = await raidWeekly();
+  w.fake.mode({ hold: true });
+  w.desk.busy = null;
+  await w.queue.tick();
+  await w.started();
+  const { id } = (await w.see()).running;
+  assert.equal((await w.ask(['haaaaaa1'])).status, 200);
+  assert.equal((await w.see()).running.mine, true);
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [id])).body, { deleted: true });
+  assert.equal((await w.see()).running.mine, false);
+  w.fake.mode({});
+  await w.queue.idle();
+  assert.equal((await w.stored()).byName, 'Weekly run');
+});
+
+test("what runs is shown to its owner only, and counts as one before the others", async () => {
+  const w = await raidWorld();
+  w.fake.mode({ hang: true });
+  await w.post(['hdddddd1']);
+  await w.queue.tick();
+  await w.started();
+  await w.ask(['haaaaaa1']);
+  const state = await w.see();
+  assert.equal(state.running, null);
+  assert.deepEqual(state.queue.map((j) => [j.cid, j.ahead]), [['haaaaaa1', 1]]);
+  assert.doesNotMatch(JSON.stringify(state), /hdddddd1/);
+  assert.equal((await w.see(OTHER)).running.cid, 'hdddddd1');
+  await w.call(w.queue, 'DELETE', []);
+  await w.call(w.queue, 'DELETE', [(await w.get()).running.id]);
+  await w.queue.idle();
+});
+
+test("a raider's own running sim doesn't fill a waiting place", async () => {
+  const w = await raidWorld();
+  w.fake.mode({ hang: true });
+  await w.ask(['haaaaaa1']);
+  await w.queue.tick();
+  await w.started();
+  assert.deepEqual((await w.see()).left, { waiting: 3, today: 5 });
+  await w.as(RAIDER, 'DELETE', [(await w.see()).running.id]);
+  await w.queue.idle();
+});
+
+test('a person is before the weekly run in the line, as in what runs next', async () => {
+  const w = await raidWeekly();
+  await w.ask(['hbbbbbb1']);
+  const ahead = Object.fromEntries((await w.see()).queue.map((j) => [j.cid, j.ahead]));
+  assert.deepEqual(ahead, { haaaaaa1: 1, hbbbbbb1: 0 });
+  assert.deepEqual((await w.get()).queue.map((j) => [j.cid, j.ahead]), [['haaaaaa1', 1], ['hbbbbbb1', 0]], 'officers too');
+});
+
+test("an officer joining a raider's sim leaves it theirs", async () => {
+  const w = await raidWorld();
+  w.desk.busy = 'x';
+  const [id] = (await w.ask(['haaaaaa1'])).body.queued;
+  assert.deepEqual((await w.post(['haaaaaa1'])).body.queued, [id]);
+  assert.equal((await w.see()).queue[0].mine, true);
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [id])).body, { deleted: true });
+});
+
+test('asking again skips the wait for a retry for officers only', async () => {
+  const w = await raidWorld();
+  w.armory.sim = null;
+  await w.ask(['haaaaaa1']);
+  await w.run();
+  const tried = w.armory.refreshed.length;
+  w.clock.at += 1000;
+  await w.ask(['haaaaaa1']);
+  await w.run();
+  assert.equal(w.armory.refreshed.length, tried);
+  await w.post(['haaaaaa1']);
+  await w.run();
+  assert.ok(w.armory.refreshed.length > tried);
+});
+
+test('starts made while the clock was ahead are not counted', async () => {
+  const w = await raidWorld();
+  w.desk.busy = 'x';
+  const { at } = w.clock;
+  w.clock.at += 400 * 24 * HOUR;
+  await w.ask(['haaaaaa1']);
+  w.clock.at = at;
+  assert.equal((await w.see()).left.today, 6);
 });
 
 test('a restart keeps Heroic and multi-target jobs', async () => {

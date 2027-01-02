@@ -559,14 +559,16 @@ export const createLoot = ({
   const notify = async (event, data, ownerDiscordIds = []) => {
     if (!hub?.connections) return 0;
     const connected = [...new Set(hub.connections().map((c) => String(c.discordId)))];
-    const to = new Set(ownerDiscordIds.map(String).filter((id) => connected.includes(id)));
+    // A Map gives each owner their own data; everyone still gets one event.
+    const mine = ownerDiscordIds instanceof Map ? ownerDiscordIds : null;
+    const to = new Set([...(mine?.keys() ?? ownerDiscordIds)].map(String).filter((id) => connected.includes(id)));
     const others = connected.filter((id) => !to.has(id));
     const allowed = await Promise.all(others.map((id) => canUser(id, 'lootEdit').catch(() => false)));
     others.forEach((id, i) => {
       if (allowed[i] === true) to.add(id);
     });
     let sent = 0;
-    for (const id of to) sent += hub.sendTo(id, event, data) || 0;
+    for (const id of to) sent += hub.sendTo(id, event, mine?.get(id) ?? data) || 0;
     try {
       onNotify?.(event, [...to]);
     } catch (error) {

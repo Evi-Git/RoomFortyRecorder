@@ -54,6 +54,7 @@ const ENEMIES = { st: 1, '2t': 2, aoe: 5 };
 const MAX_WAITING = 3;
 const MAX_DAILY = 6;
 const DAY = 24 * HOUR;
+const WEEKLY_NAME = 'Weekly run';
 const NOT_YOURS = 'You can only sim your own characters';
 const OFFICERS_ONLY = 'Only officers can sim for now';
 const NO_ACCESS = "Only officers can see or change other people's loot";
@@ -257,12 +258,12 @@ export const createSimQueue = ({
     try {
       const on = (await context.settings()).simRaiders;
       const team = on ? await context.team() : null;
-      const byOwner = new Map(); // one event per owner
+      const owners = new Map();
       for (const cid of cids) {
         const id = own(own(team?.players, own(own(team?.chars, cid), 'player')), 'discordId');
-        byOwner.set(id || '', { cid, to: id ? [id] : [] });
+        if (id) owners.set(String(id), { cid });
       }
-      await Promise.all([...byOwner.values()].map(({ cid, to }) => context.notify('lootSimQueue', { cid }, to)));
+      await context.notify('lootSimQueue', { cid: cids[0] }, owners);
     } catch {
       // The app asks again on its own.
     }
@@ -443,7 +444,9 @@ export const createSimQueue = ({
 
   // ---- The queue ---------------------------------------------------------------------
 
-  const lastDay = (times) => (Array.isArray(times) ? times.filter((at) => now() - at < DAY) : []);
+  // A start from the future is from a clock that was wrong: it doesn't count.
+  const lastDay = (times) =>
+    Array.isArray(times) ? times.filter((at) => now() - at < DAY && at - now() < 5 * MINUTE) : [];
   const waitingOf = (jobs, member) =>
     jobs.filter((j) => j.id !== running?.id && j.reason === 'person' && j.by === member).length;
 
@@ -464,16 +467,18 @@ export const createSimQueue = ({
           (j) => j.cid === job.cid && j.content === job.content && j.specId === job.specId && j.targets === job.targets,
         );
         if (at >= 0) {
-          // A person asking for a weekly job makes it theirs.
+          // A person asking for a weekly job makes it theirs, until they
+          // cancel it. Joining one that a person asked for doesn't.
           if (job.reason === 'person') {
-            // A raider doesn't take over a sim someone else asked for.
-            const theirs = raider !== null && jobs[at].reason === 'person';
+            const weekly = jobs[at].reason === 'weekly';
             jobs[at] = {
-              ...jobs[at], reason: 'person', ...(theirs ? {} : { by: job.by, byName: job.byName }),
+              ...jobs[at], reason: 'person',
+              ...(weekly ? { by: job.by, byName: job.byName, weekly: true } : {}),
               ...(job.replace ? { replace: true, askedAt: now() } : {}),
-              // Asking again tries right away.
-              notBefore: undefined, tries: undefined,
+              // Asking again tries right away; a raider's waits its turn.
+              ...(raider === null ? { notBefore: undefined, tries: undefined } : {}),
             };
+            if (weekly) added += 1;
           }
           ids.push(jobs[at].id);
         } else if (jobs.length < MAX_JOBS) {
@@ -536,7 +541,7 @@ export const createSimQueue = ({
     }
     if (!on || !due || data.weekly === week) return;
     const team = await context.team();
-    const { jobs } = jobsFor(team, mains(team), { reason: 'weekly', by: '', byName: 'Weekly run' });
+    const { jobs } = jobsFor(team, mains(team), { reason: 'weekly', by: '', byName: WEEKLY_NAME });
     await enqueue(jobs);
     await change(() => ({ weekly: week }));
   };
@@ -595,7 +600,7 @@ export const createSimQueue = ({
       available: true,
       ...(mine ? { own: true } : {}),
       running: job && shown(job) ? { ...view(job), ...running.progress } : null,
-      queue: waiting.filter(shown).map((j) => (mine ? { ...view(j), ahead: order.indexOf(j) } : view(j))),
+      queue: waiting.filter(shown).map((j) => ({ ...view(j), ahead: order.indexOf(j) })),
       blocked: await blocked(),
       failed: data.failed.filter(shown).map((f) => ({ ...f, targets: targetsOf(f.targets) })),
       ...(mine
@@ -657,15 +662,22 @@ export const createSimQueue = ({
     const mine = raider === null ? null : await ownCids(raider);
     let job;
     let failure;
+    let back = false;
     await change((d) => {
       job = d.jobs.find((j) => j.id === id && (!mine || (mine.has(j.cid) && j.reason === 'person' && j.by === raider)));
       failure = d.failed.find((f) => f.id === id && (!mine || mine.has(f.cid)));
       let { failed } = d;
       if (job) failed = withoutFailure(failed, job);
       if (failure) failed = failed.filter((f) => f.id !== id);
-      return { jobs: job ? d.jobs.filter((j) => j !== job) : d.jobs, failed };
+      // The weekly run's sim stays when a raider takes back their wish for it.
+      back = mine !== null && job?.weekly === true;
+      const weekly = () => ({
+        ...job, reason: 'weekly', by: '', byName: WEEKLY_NAME, weekly: undefined, replace: undefined, askedAt: undefined,
+      });
+      const jobs = back ? d.jobs.map((j) => (j === job ? weekly() : j)) : d.jobs.filter((j) => j !== job);
+      return { jobs, failed };
     });
-    if (job) {
+    if (job && !back) {
       kept.delete(id);
       if (running?.id === id) running.controller.abort();
     }

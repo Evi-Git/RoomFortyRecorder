@@ -206,7 +206,7 @@ SimC off or an older server, only one line in Loot settings shows.
 
 | Route | Access | |
 | --- | --- | --- |
-| `GET /loot/simc` | lootView | lootEdit: `{ v: 2, available, running, queue, blocked, failed }`. `running`: `{ id, cid, content, specId, reason, targets, stage, stages, rows }` or null; `blocked`: `{ kind: raid \| pull \| busy \| calendar \| restart, why, until \| null }` or null; `failed`: `[{ id, cid, content, targets, at, message }]`, newest last. Without lootEdit: see below. |
+| `GET /loot/simc` | lootView | lootEdit: `{ v: 2, available, running, queue, blocked, failed }`. `running`: `{ id, cid, content, specId, reason, targets, stage, stages, rows }` or null; `blocked`: `{ kind: raid \| pull \| busy \| calendar \| restart, why, until \| null }` or null; `queue` entries: the same without stages, plus `ahead` (how many run or wait before it); `failed`: `[{ id, cid, content, targets, at, message }]`, newest last. Without lootEdit: see below. |
 | `POST /loot/simc` | lootView | `{ cids \| 'raid', content: 'raid-myth' \| 'raid-heroic', targets?: 'st' \| '2t' \| 'aoe', replace? }` → `{ queued: [jobId], kept: [cid], skipped: [{ cid, message }] }`. No `targets` is `st`. `'raid'` is the roster's mains, lootEdit only. `kept`: a pasted sim stays. |
 | `DELETE /loot/simc/:job` | lootView | Out of the queue, stopped if running; or dismisses the `failed` entry with that `id`. → `{ deleted }` |
 | `DELETE /loot/simc` | lootEdit | Every waiting job; the running one goes on. → `{ deleted: count }` |
@@ -222,17 +222,18 @@ their own roster card, looked up on every request.
 - `sims.raiders` off: `GET` answers `{ v: 2, available: false, own: true }`,
   `POST` and `DELETE` 403.
 - `GET`: `{ v: 2, available: true, own: true, running, queue, blocked, failed,
-  left }`, with their own characters' jobs and failures only. Each `queue` entry
-  has `ahead`: how many run or wait before it. `running` and each `queue` entry
-  have `mine`: they asked for it, so they can cancel it. `left`:
+  left }`, with their own characters' jobs and failures only. `running` and each
+  `queue` entry have `mine`: they asked for it, so they can cancel it. `left`:
   `{ waiting, today }`.
 - `POST`: their own characters only (else 403), `replace` included.
 - `DELETE /loot/simc/:job`: a job they asked for on their own character, or a
   failure of one of their characters. Anything else answers `{ deleted: false }`.
-  Joining a sim an officer asked for doesn't make it theirs.
+  Joining a sim someone else asked for doesn't make it theirs, in either
+  direction. Joining the weekly run's does; cancelling gives it back to the run.
 - **Limits:** 3 sims waiting (the running one not counted) and 6 started in 24
-  hours, else 429. A request over a limit adds nothing. A sim that joins a
-  waiting one isn't counted. Officers have no limit.
+  hours, else 429. A request over a limit adds nothing. A sim that joins
+  one a person asked for isn't counted; one that joins the weekly run's is.
+  Officers have no limit.
 - Losing the character, `lootView` or the switch takes the right away at once;
   sims already waiting may finish.
 

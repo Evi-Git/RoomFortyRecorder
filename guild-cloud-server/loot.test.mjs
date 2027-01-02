@@ -298,6 +298,9 @@ test('notify: the owner and lootEdit holders who are connected, ids only', async
   assert.deepEqual(sent.map(([id]) => id).sort(), [ids.evi, ids.officer].sort());
   assert.ok(sent.every(([, event, data]) => event === 'lootSims' && JSON.stringify(data) === '{"cid":"hevi0001"}'));
   sent.length = 0;
+  await loot.notify('lootSims', { cid: 'x' }, new Map([[ids.evi, { cid: 'hevi0001' }], ['20000000000', { cid: 'y' }]]));
+  assert.deepEqual(sent.map(([id, , { cid }]) => `${id} ${cid}`).sort(), [`${ids.evi} hevi0001`, `${ids.officer} x`].sort());
+  sent.length = 0;
   await loot.notify('lootSims', { cid: 'x' }, ['20000000000']); // owner not connected
   assert.deepEqual(sent.map(([id]) => id), [ids.officer]);
   await loot.close();
