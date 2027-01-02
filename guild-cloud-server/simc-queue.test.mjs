@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCollab } from './collab.mjs';
 import { registerCalendarTypes } from './calendar.mjs';
+import { createJournal } from './journal.mjs';
 import { registerRosterTypes } from './roster.mjs';
 import { createLoot, registerLootTypes } from './loot.mjs';
 import { mayReplace } from './simc-record.mjs';
 import { createSimQueue, raidBlock, simContent } from './simc-queue.mjs';
-import { alive, character, drop, fakeSimc, gearOf } from './simc-test-data.mjs';
+import { alive, character, drop, fakeGameData, fakeSimc, GAME_DATA_ENV, gearOf, pieceAnswer } from './simc-test-data.mjs';
 import { until } from './test-helpers.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rf-simc-queue-'));
@@ -35,8 +36,9 @@ const journal = {
 
 const gear = () => [gearOf('MAIN_HAND', 100, { inv: 'WEAPON' }), gearOf('NECK', 101)];
 
-const world = async ({ sims = {}, levels = { ilvl: 700 }, env = {}, config = null } = {}) => {
+const world = async ({ sims = {}, levels = { ilvl: 700 }, env = {}, config = null, journalIn = null } = {}) => {
   const storage = tmp();
+  const lootJournal = journalIn ? { ...journal, journal: journalIn(storage) } : journal;
   if (Object.keys(sims).length) {
     fs.mkdirSync(path.join(storage, 'loot'));
     fs.writeFileSync(path.join(storage, 'loot', 'sims.json'), JSON.stringify({ v: 1, sims }));
@@ -72,7 +74,7 @@ const world = async ({ sims = {}, levels = { ilvl: 700 }, env = {}, config = nul
   if (config) await write('calendar', 'config', config);
   const events = [];
   const hub = { connections: () => [{ discordId: OFFICER.discordId }], sendTo: (id, event, data) => events.push([event, data]) };
-  const loot = createLoot({ storage, collab, hub, canUser: async () => true, pullDesk: () => ({ lootJournal: journal }), now: () => clock.at, log: () => {} });
+  const loot = createLoot({ storage, collab, hub, canUser: async () => true, pullDesk: () => ({ lootJournal }), now: () => clock.at, log: () => {} });
 
   const fake = fakeSimc();
   const armory = { sim: character(66, gear()), at: NOON, refreshed: [] };
@@ -786,4 +788,147 @@ test('a damaged queue file comes back from its backup', async () => {
   fs.writeFileSync(path.join(dir, 'simc-queue.json'), '{"v":1,"jo');
   w.desk.busy = 'x';
   assert.deepEqual((await w.get()).queue.map((j) => j.cid), ['haaaaaa1']);
+});
+
+// ---- Tier pieces from Blizzard (tier-sets.mjs) ---------------------------------------
+
+/** Blizzard with one raid: its boss drops a helm token for paladins (300) and a plate chest (301). */
+const blizzard = () => {
+  const api = fakeGameData();
+  api.answers.set('/data/wow/journal-instance/1320', { id: 1320, name: 'Test Vault', encounters: [{ id: 500, name: 'Warden' }] });
+  api.answers.set('/data/wow/journal-encounter/500', {
+    id: 500, name: 'Warden', instance: { id: 1320, name: 'Test Vault' }, items: [300, 301].map((id) => ({ id, item: { id, name: `Item ${id}` } })),
+  });
+  const token = pieceAnswer(300, '', [2], 0, 15);
+  token.preview_item.spells = [{ spell: { id: 1 }, description: 'Use: Create a soulbound set helm item appropriate for your class.' }];
+  api.item(token);
+  const chest = pieceAnswer(301, 'CHEST', null, 4);
+  chest.preview_item.stats = [{ type: { type: 'STRENGTH' } }];
+  api.item(chest);
+  return { api, journalIn: (storage) => createJournal({ storage, env: GAME_DATA_ENV, fetchImpl: (url) => api.fetchImpl(url) }) };
+};
+
+test("a token and a catalyst version are simmed with only Blizzard's data", async () => {
+  const { api, journalIn } = blizzard();
+  api.season(2055);
+  const w = await world({ journalIn });
+  await w.post(['haaaaaa1']);
+  await w.run();
+  const [{ input }] = w.fake.calls();
+  // The paladin's is set 2062.
+  assert.match(input, /"1320\/500\/raid-myth\/206201\/700\/0\/head\/\/\/\/"=head=,id=206201,ilevel=700$/m);
+  assert.match(input, /"1320\/500\/raid-myth\/301\/700\/0\/chest\/\/\/\/301"=chest=,id=206203,redirected_base_stats=301,ilevel=700$/m);
+  const record = await w.stored();
+  assert.equal(record.items['206201'].pct, 2);
+  assert.deepEqual([record.items['301'].pct, record.items['301'].catalyst.source], [2, '301']);
+  assert.doesNotMatch(record.warnings.join(), /not simmed|not known/i);
+  // Officers see it on the token's row.
+  const seen = {};
+  const answer = (r, status, body) => Object.assign(r, { status, body });
+  await w.loot.handle({ method: 'GET' }, seen, ['overview'], { json: answer, fail: answer, can: async () => true });
+  const row = seen.body.bosses[0].items.find((item) => item.id === 300);
+  assert.deepEqual(row.entries.map((e) => [e.cid, e.gains['raid-myth']]), [['haaaaaa1', { gain: 20, pct: 2, ilvl: 700 }]]);
+
+  // The next sim asks Blizzard for nothing.
+  const asked = api.calls.length;
+  await w.post(['hbbbbbb1']);
+  await w.run();
+  assert.ok(await w.stored('hbbbbbb1'));
+  assert.equal(api.calls.length, asked);
+});
+
+test('a look-up that fails, or finds nothing, leaves the rest of the sim as it was', async () => {
+  for (const status of [403, 404]) {
+    const { api, journalIn } = blizzard();
+    const { fetchImpl } = api;
+    api.fetchImpl = async (url) => (String(url).includes('/item-set/') ? { ok: false, status, json: async () => ({}) } : fetchImpl(url));
+    const w = await world({ journalIn });
+    await w.post(['haaaaaa1']);
+    await w.run();
+    const record = await w.stored();
+    assert.deepEqual(Object.keys(record.items), ['301']);
+    assert.match(record.warnings.join(), /tier piece this token gives is not known: Item 300/);
+    assert.deepEqual((await w.get()).failed, []);
+  }
+});
+
+test('a pull during the look-up stops the sim at once, and it runs after', { timeout: 30000 }, async () => {
+  const { api, journalIn } = blizzard();
+  api.season(2055);
+  const w = await world({ journalIn });
+  await w.loot.table();
+  let release;
+  api.hold = new Promise((resolve) => (release = resolve));
+  const asked = api.calls.length;
+  await w.post(['haaaaaa1']);
+  await w.queue.tick();
+  for (let i = 0; api.calls.length === asked; i += 1) {
+    assert.ok(i < 500, 'the look-up did not start');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await w.pull('start');
+  await w.queue.idle();
+  assert.equal((await w.get()).running, null);
+  assert.equal(w.fake.calls().length, 0);
+  release();
+  await w.pull('end');
+  await w.run();
+  assert.ok((await w.stored()).items['206201']);
+});
+
+test("tier pieces: Blizzard's first, then pasted sims of this season's raid", () => {
+  const boss = (journalId) => ({ journalId, name: `Boss ${journalId}` });
+  const table = { raids: [{ id: 1327, name: 'New', bosses: [boss(600)] }, { id: 1320, name: 'Old', bosses: [boss(500)] }] };
+  const row = (slot, more = {}) => ({ instanceId: 1327, journalEncounterId: 600, ilvl: 710, slot, catalyst: { source: '5' }, ...more });
+  const sims = {
+    haaaaaa1: {
+      a: pasted({
+        items: {
+          8001: row('head'),
+          8002: row('shoulder'),
+          // Last season's raid, still in the list.
+          7003: row('chest', { instanceId: 1320, journalEncounterId: 500 }),
+          // The drop's own id is not a piece.
+          6004: row('hands', { catalyst: { source: '6004' } }),
+        },
+      }),
+    },
+    hbbbbbb1: { a: pasted({ old: true, items: { 7005: row('legs') } }) },
+  };
+  const known = { PALADIN: { HEAD: 9001 }, MAGE: { HEAD: 9101 } };
+  const tierSets = (more) => simContent({ table, sims, settings: {}, content: 'raid-myth', ...more }).content.tierSets;
+  assert.deepEqual(tierSets({ known }), { PALADIN: { HEAD: 9001, SHOULDER: 8002 }, MAGE: { HEAD: 9101 } });
+  assert.deepEqual(known, { PALADIN: { HEAD: 9001 }, MAGE: { HEAD: 9101 } }, 'left as it was');
+  assert.deepEqual(tierSets(), { PALADIN: { HEAD: 8001, SHOULDER: 8002 } });
+});
+
+test('the weekly run sims the same gear again when there is something new to sim: tier pieces, a raid', async () => {
+  const { api, journalIn } = blizzard();
+  api.answers.set('/data/wow/journal-instance/1327', { id: 1327, name: 'New Vault', encounters: [{ id: 600, name: 'Keeper' }] });
+  api.answers.set('/data/wow/journal-encounter/600', { id: 600, name: 'Keeper', items: [{ id: 1, item: { id: 300, name: 'Item 300' } }] });
+  const w = await world({ journalIn });
+  const week = async () => {
+    w.clock.at += 7 * 24 * HOUR;
+    w.armory.at = w.clock.at;
+    await w.run();
+    await w.run();
+    const record = await w.stored();
+    return [w.fake.calls().length, Object.keys(record?.items ?? {})];
+  };
+  w.clock.at = Date.parse('2026-12-08T17:00:00Z');
+  await w.write('loot', 'settings', [set(['sims', 'weekly'], true), set(['simLevels', '1327'], { ilvl: 730 })]);
+  await w.run();
+  const [first, without] = await week();
+  assert.deepEqual(without, ['301']);
+  assert.equal((await week())[0], first, 'nothing new, no new run');
+
+  api.season(2055);
+  const [second, withToken] = await week();
+  assert.ok(second > first);
+  assert.deepEqual(withToken, ['301', '206201']);
+  assert.equal((await week())[0], second);
+
+  api.season(2116);
+  await w.write('loot', 'settings', [set(['seasons', 'smid3'], { label: 'Season 3', startAt: w.clock.at + 1, raids: [1327] })]);
+  assert.deepEqual((await week())[1], ['212301']);
 });

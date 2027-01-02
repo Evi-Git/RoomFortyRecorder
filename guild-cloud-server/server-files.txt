@@ -60,6 +60,7 @@ boss-debuffs-extract.mjs
 loot.mjs
 loot-sims.mjs
 simc-items.mjs
+tier-sets.mjs
 simc-input.mjs
 simc-record.mjs
 simc-runner.mjs

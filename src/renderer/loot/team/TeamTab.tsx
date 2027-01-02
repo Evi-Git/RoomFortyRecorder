@@ -373,6 +373,14 @@ const TeamTab = () => {
                                     {g.pct.toFixed(2)}%
                                   </span>
                                 )}
+                                {g?.otherBoss && g.ilvl !== null && (
+                                  <span
+                                    title="Another boss drops the same tier piece. The sim is of that one, at this item level."
+                                    className="text-[11px] text-foreground num"
+                                  >
+                                    at {g.ilvl}
+                                  </span>
+                                )}
                                 {entry.got && (
                                   <span title="Obtained" className="text-brand">
                                     <Check size={12} />

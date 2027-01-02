@@ -14,6 +14,7 @@ import {
   WISHLIST_TYPE,
   simKey,
 } from './loot.mjs';
+import { createTierSets } from './tier-sets.mjs';
 
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (v, k) => (isPlain(v) && Object.hasOwn(v, k) ? v[k] : undefined);
@@ -50,8 +51,28 @@ const tableItemIds = (table) => {
   return ids.size ? ids : null;
 };
 
+/**
+ * What a sim says of a drop. A token is simmed as the piece it gives (`pieces`: the
+ * class's, by slot); one for any slot counts as its best piece. Two bosses can give
+ * the same piece at different item levels, and a sim has one of them: `otherBoss`.
+ */
+export const simItemOf = (sim, item, bossId, cls, pieces = {}) => {
+  const mine = !item.classes?.length || item.classes.includes(cls);
+  const given = !item.tokenSlot || !mine ? [] : item.tokenSlot === 'ANY' ? Object.values(pieces) : [pieces[item.tokenSlot]];
+  const drop = own(sim?.items, String(item.id));
+  if (isPlain(drop)) return drop;
+  return given
+    .map((id) => own(sim?.items, String(id)))
+    // Only simmed as a catalyst version: no number for the piece itself.
+    .filter((x) => isPlain(x) && !(x.catalyst && x.gain === 0 && x.pct === 0))
+    .map((x) => (x.journalEncounterId && x.journalEncounterId !== bossId ? { ...x, otherBoss: true } : x))
+    .reduce((best, x) => (!best || x.gain > best.gain ? x : best), null);
+};
+
 export const createLootOverview = (context) => {
   const now = context.now ?? Date.now;
+  // Only reads what the sims have found: without a journal it asks for nothing.
+  const tierSets = context.dir ? createTierSets({ dir: context.dir, journal: () => null, now }) : null;
 
   const build = async () => {
     const [team, season, tableData] = await Promise.all([
@@ -78,6 +99,7 @@ export const createLootOverview = (context) => {
     ]);
 
     const wishByPid = new Map(wishDocs);
+    const tier = (await tierSets?.of(tableData?.raids))?.sets ?? {};
     const inTable = tableItemIds(tableData);
 
     // Index ledger counts per character for the current season.
@@ -201,12 +223,13 @@ export const createLootOverview = (context) => {
                 wishSpec !== null && wishSpec !== ch.spec
                   ? pickRaidSim(charSims, content, wishSpec)
                   : raidSims[content];
-              const simItem = sim ? own(sim.items, itemKey) : undefined;
-              if (isPlain(simItem)) {
+              const simItem = simItemOf(sim, it, boss.journalId, ch.class, tier[ch.class]);
+              if (simItem) {
                 gains[content] = {
                   gain: simItem.gain,
                   pct: simItem.pct,
                   ilvl: simItem.ilvl ?? null,
+                  ...(simItem.otherBoss ? { otherBoss: true } : {}),
                 };
                 if (simItem.gain > 0) hasPositiveGain = true;
               } else {

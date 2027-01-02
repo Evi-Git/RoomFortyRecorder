@@ -22,7 +22,7 @@ export const RAID_ZONES = [
 export const raidZoneAt = (at) => RAID_ZONES.filter((z) => z.from <= at).at(-1).name;
 
 // "Worldcore" and "The Worldcore" are the same raid.
-const norm = (value) => String(value || '').toLowerCase().replace(/^\s*the\s+/, '').replace(/[^a-z0-9]/g, '');
+export const norm = (value) => String(value || '').toLowerCase().replace(/^\s*the\s+/, '').replace(/[^a-z0-9]/g, '');
 
 /**
  * The season's bosses: the zone's encounters in raid order, then any other

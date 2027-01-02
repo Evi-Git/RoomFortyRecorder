@@ -233,12 +233,17 @@ send `lootSimQueue` `{ cid }` to `lootEdit` holders.
 - **A failure** saves nothing and is listed in `failed` in one sentence.
 - **Weekly run** (`loot/settings` `sims.weekly`, off by default): Tuesday 17:00
   UTC, or as soon after as the server runs; the first is the Tuesday after it is
-  switched on. Mains without a sim or with changed gear.
+  switched on. Mains without a sim, with changed gear, or with something new to
+  try (drops, item levels, tier pieces). When pasted sims alternate between two
+  levels, that is new each time, for everyone; only a level typed for the boss
+  stops it.
 - **Item levels** (Mythic), from `loot/settings` `simLevels.<journalInstanceId>`
   `{ ilvl?, bosses?: { <journalEncounterId>: ilvl } }` and pasted sims: the level
   typed for the boss, else the one in the newest pasted Raidbots sims of that
-  raid, else the raid's own `ilvl`. Tier pieces:
-  from the catalyst rows of pasted Raidbots sims.
+  raid, else the raid's own `ilvl`.
+- **Tier pieces:** from Blizzard's item sets (`tier-sets.mjs`), else from the
+  catalyst rows of pasted Raidbots sims of this season's raid, where such a row
+  names the piece.
 
 - `simc-items.mjs` `itemRows({ character, table, content })`: which drops the
   spec can use and what to wear to try each. `content` is `{ difficulty, ilvl,
@@ -297,7 +302,9 @@ only; bonus and personal rows are listed but counted apart.
 `GET /loot/overview` (`lootEdit`): built server-side from `wishlist/<pid>` via
 `collab.peek`, `sims.simsOf`, `ledger.rowsOf`, and the current season's loot
 table so officers don't subscribe to up to 60 wishlists. Refetched on
-`lootWishlists` / `lootSims` / `lootLedger`.
+`lootWishlists` / `lootSims` / `lootLedger`. A token shows the sim of the piece it
+gives the character's class, the best one for a token of any slot, once our own
+sims know the pieces (`tier-sets.mjs`).
 
 ```json
 {
