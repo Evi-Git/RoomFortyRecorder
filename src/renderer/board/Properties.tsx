@@ -1,11 +1,5 @@
 // [RoomFortyRecorder] Strategy board: the panel for the things picked on the map.
-import React, {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button/Button';
 import Switch from '../components/Switch/Switch';
 import { cn } from '../components/utils';
@@ -67,7 +61,7 @@ export const DraftField = ({
   const save = useLatest(onSave);
   const id = useId();
   // Picking something else can take the field away before it loses focus.
-  useEffect(
+  useLayoutEffect(
     () => () => {
       if (pending.current !== null) save.current(pending.current);
     },

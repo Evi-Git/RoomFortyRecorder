@@ -26,7 +26,7 @@ const useDraft = (stored: string, save: (value: string) => void) => {
   React.useEffect(() => {
     last.current = commit;
   });
-  React.useEffect(() => () => last.current(), []);
+  React.useLayoutEffect(() => () => last.current(), []);
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') commit();
     else if (e.key === 'Escape') set(null);
@@ -44,9 +44,12 @@ const Fields = ({ data, pageId, send }: Props) => {
   const title = useDraft(page.title, (value) =>
     send(setPage(pageId, 'title', value)),
   );
-  const phase = useDraft(page.phase, (value) =>
-    send(setPhase(data, pageId, value)),
-  );
+  const [full, setFull] = React.useState(false);
+  const phase = useDraft(page.phase, (value) => {
+    const ops = setPhase(data, pageId, value);
+    setFull(!ops.length);
+    send(ops);
+  });
   const pages = Object.values(data.pages);
   const phases = [...new Set(pages.map((p) => p.phase).filter(Boolean))];
   const inPhase = pages.filter((p) => p.phase === page.phase).length;
@@ -110,6 +113,12 @@ const Fields = ({ data, pageId, send }: Props) => {
           </Button>
         )}
       </div>
+      {full && (
+        <p role="alert" className="m-0 w-full text-[13px] text-warning">
+          This page can&apos;t join that phase: its shared things would come
+          along, and a page holds at most {BOARD_LIMITS.perPage}.
+        </p>
+      )}
     </div>
   );
 };

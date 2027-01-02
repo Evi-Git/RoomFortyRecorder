@@ -10,10 +10,13 @@ import {
   chipText,
   parseText,
 } from './model';
-import { mergeText } from './merge';
+import type { RemoteChange } from '../plans/usePlanDoc';
+import { cursorIn, isLostIn, mergeText } from './merge';
 import { setPage } from './ops';
 
 const SAVE_MS = 800;
+/** Two saves this close may have crossed. */
+const CROSSED_MS = 5000;
 const MAX_SUGGESTIONS = 8;
 // Invisible. JOIN says "the chip or '@' ends here"; MARK, repeated n times,
 // says which of several with one name is meant.
@@ -243,11 +246,14 @@ const Field = ({
   data,
   people,
   latest,
+  heard,
 }: {
   pageId: string;
   data: BoardData;
   people: BoardPeople;
   latest: React.RefObject<Latest>;
+  /** The newest change by someone else. */
+  heard?: RemoteChange;
 }) => {
   const id = React.useId();
   const stored = data.pages[pageId]?.text ?? '';
@@ -260,6 +266,14 @@ const Field = ({
   );
   const area = React.useRef<HTMLTextAreaElement>(null);
   const cursor = React.useRef<number | null>(null);
+  // Where the cursor was last, and in which text: one that changes under it
+  // would send it to the end.
+  const seen = React.useRef({ value: '', at: 0 });
+  const lastSave = React.useRef<{
+    before: string;
+    text: string;
+    at: number;
+  } | null>(null);
 
   const held = draft && (draft.dirty || draft.saved === stored) ? draft : null;
   const value = held ? held.shown : toShown(stored, people, data.groups);
@@ -285,20 +299,16 @@ const Field = ({
     const mine = storedOf(d, now);
     const next = nextOf(d, now, page.text);
     if (next.length > BOARD_LIMITS.pageText) return;
-    if (next !== page.text) now.send(setPage(pageId, 'text', next));
+    if (next !== page.text) {
+      now.send(setPage(pageId, 'text', next));
+      lastSave.current = { before: page.text, text: next, at: Date.now() };
+    }
     if (next === mine) {
       draftRef.current = { ...d, saved: next, dirty: false };
       setDraft(draftRef.current);
       return;
     }
-    // Both are in it now: show that, the cursor still before the same words.
-    const el = area.current;
-    if (el && document.activeElement === el) {
-      const at = el.selectionStart;
-      const rest = d.shown.slice(at);
-      const shown = toShown(next, now.people, now.data.groups);
-      cursor.current = shown.endsWith(rest) ? shown.length - rest.length : at;
-    }
+    // Both are in it now: show that.
     draftRef.current = null;
     setDraft(null);
   };
@@ -307,15 +317,50 @@ const Field = ({
   React.useEffect(() => {
     flushRef.current = flush;
   });
-  React.useEffect(() => () => flushRef.current(), []);
+  // Early: the page's document stops taking changes right after this.
+  React.useLayoutEffect(() => () => flushRef.current(), []);
+
+  // Their save crossed mine and took its place: put mine in again.
+  React.useEffect(() => {
+    const mine = lastSave.current;
+    const now = latest.current;
+    const theirs = heard?.ops.find(
+      (op) => op.op === 'set' && op.path.join('/') === `pages/${pageId}/text`,
+    );
+    if (!mine || !now || theirs?.op !== 'set') return;
+    const text = now.data.pages[pageId]?.text;
+    if (text !== theirs.value || text === mine.text) return;
+    lastSave.current = null;
+    if (Date.now() - mine.at > CROSSED_MS) return;
+    if (!isLostIn(mine.before, mine.text, text)) return;
+    const d = draftRef.current;
+    if (d?.dirty) {
+      // With what I am typing, when that is saved.
+      draftRef.current = { ...d, saved: mine.before };
+      setDraft(draftRef.current);
+      return;
+    }
+    const both = mergeText(mine.before, mine.text, text);
+    if (both.length <= BOARD_LIMITS.pageText)
+      now.send(setPage(pageId, 'text', both));
+  }, [heard, latest, pageId]);
 
   React.useLayoutEffect(() => {
-    if (cursor.current === null) return;
-    area.current?.setSelectionRange(cursor.current, cursor.current);
-    cursor.current = null;
-  }, [draft]);
+    const el = area.current;
+    const was = seen.current;
+    if (!el) return;
+    if (cursor.current !== null) {
+      el.setSelectionRange(cursor.current, cursor.current);
+      cursor.current = null;
+    } else if (was.value !== value && document.activeElement === el) {
+      const at = cursorIn(was.value, value, was.at);
+      el.setSelectionRange(at, at);
+    }
+    seen.current = { value, at: el.selectionStart };
+  }, [draft, value]);
 
   const write = (shown: string) => {
+    seen.current = { value: shown, at: area.current?.selectionStart ?? 0 };
     const d = draftRef.current;
     const base =
       d && (d.dirty || d.saved === stored)
@@ -386,6 +431,7 @@ const Field = ({
         }}
         onSelect={(e) => {
           const at = e.currentTarget.selectionStart;
+          seen.current = { value, at };
           if (typing && at !== typing.cursor) look(value, at);
         }}
         onKeyDown={onKeyDown}
@@ -435,7 +481,10 @@ const PageText = ({
   pageId,
   people,
   send,
-}: Pick<Editing, 'data' | 'pageId' | 'people' | 'send'>) => {
+  heard,
+}: Pick<Editing, 'data' | 'pageId' | 'people' | 'send'> & {
+  heard?: RemoteChange;
+}) => {
   // Read when a field saves, also as it goes away.
   const latest = React.useRef<Latest>({ data, people, send });
   React.useLayoutEffect(() => {
@@ -449,6 +498,7 @@ const PageText = ({
       data={data}
       people={people}
       latest={latest}
+      heard={heard}
     />
   );
 };

@@ -156,16 +156,30 @@ const WHOLE_ITEMS: Record<string, readonly (readonly string[])[]> = {
   ],
 };
 
+/** A strategy guide's new thing for a page or of a group that's gone. */
+const isLost = (doc: unknown, op: CollabOp, type: string) => {
+  if (type !== 'boards' || op.op !== 'set') return false;
+  if (op.path.length !== 2 || op.path[0] !== 'items') return false;
+  const { page, kind, gid } = op.value as unknown as Record<string, string>;
+  const gone = (section: string, id: string) =>
+    valueAt(doc, [section, id]) === undefined;
+  return (
+    (page !== undefined && gone('pages', page)) ||
+    (kind === 'group' && gone('groups', gid))
+  );
+};
+
 /** Would `op` leave a half-made item (part of something that's gone)? */
 const isHalfMade = (doc: unknown, op: CollabOp, type: string) =>
-  op.op !== 'del' &&
-  Object.hasOwn(WHOLE_ITEMS, type) &&
-  WHOLE_ITEMS[type].some(
-    (pattern) =>
-      op.path.length > pattern.length &&
-      pattern.every((key, i) => key === '*' || key === op.path[i]) &&
-      valueAt(doc, op.path.slice(0, pattern.length)) === undefined,
-  );
+  isLost(doc, op, type) ||
+  (op.op !== 'del' &&
+    Object.hasOwn(WHOLE_ITEMS, type) &&
+    WHOLE_ITEMS[type].some(
+      (pattern) =>
+        op.path.length > pattern.length &&
+        pattern.every((key, i) => key === '*' || key === op.path[i]) &&
+        valueAt(doc, op.path.slice(0, pattern.length)) === undefined,
+    ));
 
 const applyWhole = <T>(root: T, ops: readonly CollabOp[], type: string): T =>
   ops.reduce(

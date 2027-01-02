@@ -38,7 +38,6 @@ import {
   restart,
   ServerBatch,
   SyncState,
-  valueAt,
   viewOf,
 } from './sync';
 
@@ -104,14 +103,17 @@ export type SharedDoc<T> = {
 };
 
 /**
- * What undo sets when someone else changed the same value after me: `wrote` is
- * what I had put there, `now` what is there. Without one it is `op.value`.
+ * One op of an undo (or redo) where someone else may have changed the same
+ * after me: what to do instead, or null for nothing. `wrote` is what my change
+ * had put there (undefined: it took it away), `doc` what is there now, `ops`
+ * the whole undo. Without one the op is done as it is.
  */
 export type MergeUndo = (
-  op: CollabOp & { op: 'set' },
+  op: CollabOp,
   wrote: unknown,
-  now: unknown,
-) => unknown;
+  doc: unknown,
+  ops: CollabOp[],
+) => CollabOp | null;
 
 /** The ops of an undo or redo; `other` is the change they take back. */
 const mergedOps = (
@@ -121,15 +123,11 @@ const mergedOps = (
   merge?: MergeUndo,
 ) => {
   if (!merge) return ops;
-  return ops.map((op) => {
-    if (op.op !== 'set') return op;
+  return ops.flatMap((op) => {
     const path = op.path.join('/');
     const mine = other.find((o) => o.path.join('/') === path);
-    if (mine?.op !== 'set') return op;
-    const now = valueAt(doc, op.path);
-    return JSON.stringify(now) === JSON.stringify(mine.value)
-      ? op
-      : { ...op, value: merge(op, mine.value, now) as typeof op.value };
+    const wrote = mine?.op === 'set' ? mine.value : undefined;
+    return merge(op, wrote, doc, ops) ?? [];
   });
 };
 
