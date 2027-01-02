@@ -8,6 +8,21 @@ To release the addon on its own:
 
 A bad release can't be pulled back: release a higher version with the fix or the previous code.
 
+## [0.2.15] - 2027-01-02
+Comes with Toolkit 1.9.203. **Restart WoW once:** there are new files.
+### Added
+- **Pace (`/tk` > Fight counters), off until you switch it on:** the boss's health against the same second of our last kill, or our best pull. Only for fights with one boss. `/tk pace test` shows it on any enemy, `/tk pace` lists the pulls it uses.
+- **Auras for healers (`/tk` > Auras), off until you switch them on:** a glow on the raid frame of everyone with a debuff you can dispel, and a list with the debuffs of the raid. When the game hides names in a fight, everyone keeps their glow.
+- **Guild pictures:** with Auras on, the debuffs officers picked show an icon, a bar, big text, a ring or a glow on raid frames. Hide is yours only and stays. Each kind has its place in **Move on screen**.
+- Two new fonts: **Outfit**, the new default, and **Urbanist**. A font you picked yourself stays.
+### Changed
+- **The windows look better:** buttons fit their text, switches are round, nothing shines through, and text in the timeline, loot and boss windows is one size bigger.
+- With "Highlight the last 3 seconds" off, nothing turns red or amber, in any style.
+### Fixed
+- **Loot:** a leader who is saved to a boss is warned, and raiders on this version wait for the leader before they pass. What was held back in the raid waits for the raid and never goes to a party. Only one officer rolls when the leader's name doesn't load.
+- **In a fight:** less work in the background, and no tooltips from Blizzard's hidden timeline.
+- The Adventure Guide keeps the raid and boss you had open.
+
 ## [0.2.14] - 2026-12-31
 Comes with Toolkit 1.9.202. **Restart WoW once:** there are new files.
 ### Added

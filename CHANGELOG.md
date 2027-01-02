@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.203] - 2027-01-02
+**Guild server update needed:** after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. Pace and debuff pictures need it. The server then reads the pulls of the last 30 days once more in the background, so Pace can take a while to show up.
+
+**Addon users:** restart WoW once after this update (addon `v0.2.15`). A `/reload` is not enough, because there are new files.
+### Added
+- **Pace (off until you switch it on in `/tk` > Fight counters):** a bar in the fight that shows if we are ahead of our last kill, or of our best pull. Only for fights with one boss. `/tk pace test` shows it.
+- **Auras for healers (off until you switch them on in `/tk` > Auras):** raid frames glow when someone has a debuff you can dispel, in the color of its type, and a list shows the debuffs of the whole raid.
+- **Pictures for debuffs:** in Cooldown plans, where officers pick aura sounds, a debuff can now also show an icon, a bar, big text or a ring, or a glow on raid frames. The page says which other debuffs the picture can show for. Everyone with Auras on sees them and can hide any of them in `/tk` > Auras.
+- **Our own sims know tier pieces:** tokens and the catalyst count with the real tier piece of each class.
+- **Test versions:** the owner can switch on "Offer me test versions" on the Updates page and try a version before the guild gets it. Nobody else sees them.
+### Changed
+- **The addon's windows look better:** buttons fit their text, switches are round, nothing shines through lists and windows, and the text in the timeline, loot and boss windows is one size bigger. **Outfit** is the new font, with **Urbanist** as another choice in `/tk` > Fonts and look. A font you picked yourself stays.
+### Fixed
+- **Loot:** if the loot leader is already saved to a boss, the leader is warned, and the raid no longer passes on that boss's drops at once. An answer or award made in the raid is never sent to a party afterwards.
+- **In a fight** the addon does less work in the background. With "Highlight the last 3 seconds" off, nothing turns red or amber any more.
+- A combat log that can't be read is tried again after 12 hours, not after every upload.
+
 ## [1.9.202] - 2026-12-31
 **Guild server update needed:** after publishing, press **Update server** on the Updates page, or run `update-server.cmd` on the server PC. Aura sounds and the marks on old sims need it.
 

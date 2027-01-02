@@ -2,7 +2,7 @@
 ## Title: Toolkit - Auras
 ## Notes: Debuffs on you and your co-tank, defensives on you, and who needs help for healers, in Blizzard's aura frames. The guild's debuff sounds and pictures.
 ## Author: Room Forty
-## Version: 0.2.14
+## Version: 0.2.15
 ## Dependencies: RoomForty
 ## OptionalDeps: RoomForty_Data, RoomForty_Reminders
 
