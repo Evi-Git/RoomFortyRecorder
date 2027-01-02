@@ -57,12 +57,15 @@ const Box = ({
 const PictureFields = ({
   id,
   rule,
+  name,
   found,
   canEdit,
   send,
 }: {
   id: string;
   rule: AuraRule;
+  /** The debuff's name, also when the rule was added before it was known. */
+  name: string;
   /** The debuffs of this boss; null for every boss. */
   found: Found | null;
   canEdit: boolean;
@@ -95,7 +98,7 @@ const PictureFields = ({
 
   const seen = found?.status === 'ready' ? found.seen : null;
   let others: string;
-  if (!found || seen) others = mixUpText(rule, seen);
+  if (!found || seen) others = mixUpText({ ...rule, name }, seen);
   else if (found.status === 'loading') others = 'Comparing with our pulls…';
   else
     others =
@@ -116,7 +119,7 @@ const PictureFields = ({
           <Box
             label="Text"
             stored={rule.show.text ?? ''}
-            placeholder={rule.name}
+            placeholder={name}
             maxLength={PICTURE_LIMITS.text}
             disabled={!canEdit}
             onCommit={setText}
@@ -170,8 +173,8 @@ const PictureFields = ({
       )}
       {seen && ['no', 'partly'].includes(mixUps(rule, seen).own) && (
         <p role="status" className="m-0 text-xs text-warning num">
-          {rule.name} lasted longer than {look.maxDur} s in our pulls, so its
-          picture may never show.
+          {name} lasted longer than {look.maxDur} s in our pulls, so its picture
+          may never show.
         </p>
       )}
       <p

@@ -109,7 +109,11 @@ export const setUnit = (
   ];
 };
 
-/** `null`: no sound, only for a rule with a picture. */
+/** The picture can be there without the sound: the server takes no other on its own. */
+export const canStandAlone = (rule: AuraRule) =>
+  !!rule.show && !!rule.look && !isMisfit(rule);
+
+/** `null`: no sound, only for a rule with a picture that can stand alone. */
 export const setSound = (
   id: string,
   rule: AuraRule,
@@ -118,7 +122,7 @@ export const setSound = (
   if (sound !== null && rule.sound !== undefined)
     return setRuleField(id, 'sound', sound);
   if (sound !== null) return replaceRule(id, rule, { ...rule, sound });
-  return rule.sound !== undefined && rule.show
+  return rule.sound !== undefined && canStandAlone(rule)
     ? replaceRule(id, rule, filled({ ...rule, sound: undefined }))
     : [];
 };

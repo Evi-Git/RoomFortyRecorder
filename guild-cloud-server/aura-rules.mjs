@@ -234,7 +234,10 @@ export const auraBundle = (docs) => {
     const sent = [];
     for (const id of Object.keys(rules).sort()) {
       const rule = rules[id];
-      if (isPlain(rule) && rule.off !== true) sent.push(bundleRule(id, rule));
+      if (!isPlain(rule) || rule.off === true) continue;
+      const built = bundleRule(id, rule);
+      // A damaged picture goes, and without a sound nothing is left of the rule.
+      if (built.sound !== undefined || built.show) sent.push(built);
     }
     if (sent.length) out[docId] = sent;
   }

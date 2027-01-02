@@ -281,6 +281,8 @@ test('pictures: one that an older server let go wrong is not sent, and can be pu
   fs.mkdirSync(path.join(storage, 'docs', 'auras'), { recursive: true });
   fs.writeFileSync(path.join(storage, 'docs', 'auras', '3009.json'), JSON.stringify({ version: 1, data: { rules: { uabc1234: wrong } } }));
   assert.deepEqual(auraBundle([['3009', { rules: { uabc1234: wrong } }]]), { 3009: [{ id: 'uabc1234', ...RULE, unit: 'raid' }] });
+  // Without a sound nothing is left of it.
+  assert.deepEqual(auraBundle([['3009', { rules: {}, pictures: { uabc1234: { ...ICON, look: 'damaged' }, udef1234: ICON } }]]), { 3009: [{ id: 'udef1234', ...ICON }] });
   const at = (field) => ['rules', 'uabc1234', field];
   // An older Toolkit can still change the sound; the picture is changed by a newer one.
   for (const op of [set(at('sound'), 'Clear'), set(at('show'), { as: 'glow' })]) {
