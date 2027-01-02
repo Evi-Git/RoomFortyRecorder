@@ -135,7 +135,8 @@ const thingBack = (back: unknown, wrote: unknown, now: unknown) => {
   if (!isPlain(back) || !isPlain(wrote) || !isPlain(now)) return back;
   const theirs = Object.entries(now).filter(
     ([field, v]) =>
-      field in back &&
+      // Where it belongs is what is being undone.
+      !['page', 'phase'].includes(field) &&
       sameAs(back[field], wrote[field]) &&
       !sameAs(v, wrote[field]),
   );
