@@ -39,6 +39,7 @@ import { createBossTimelines } from './boss-timeline.mjs';
 import { createBossDebuffs } from './boss-debuffs.mjs';
 import { createAddonSync } from './addon-sync.mjs';
 import { registerAuraType, createAuraRules } from './aura-rules.mjs';
+import { createBoards } from './boards.mjs';
 import { createPersonal } from './personal.mjs';
 import { createTimerLengths } from './timer-lengths.mjs';
 import { createPace } from './pace.mjs';
@@ -589,6 +590,8 @@ registerLootTypes(collab);
 registerAuraType(collab);
 const auraRules = createAuraRules({ collab });
 const plans = createPlans({ storage: STORAGE, collab });
+// Strategy guides (boards.mjs): the `boards` document type, their list and map pictures.
+const boards = createBoards({ storage: STORAGE, collab, hub, members, seasonBosses: () => pullDesk.raidBosses() });
 // Someone's app opened or closed its stream: owners' member lists show it.
 hub.onPresence(() => hub.sendToOwners('members', {}));
 const personOf = (req) => ({
@@ -2100,6 +2103,10 @@ const handleApi = async (req, res, url, parts) => {
 
   if (parts[3] === 'auras') {
     return auraRules.handle(req, res, parts.slice(4), { json, fail });
+  }
+
+  if (parts[3] === 'boards') {
+    return boards.handle(req, res, parts.slice(4), { json, fail, person: personOf(req), can: (key) => permissions.can(req, key) });
   }
 
   if (parts[3] === 'timers') {

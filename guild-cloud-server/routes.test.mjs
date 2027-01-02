@@ -247,6 +247,11 @@ const APP_CALLS = [
   ['PUT', `${G}/members/100000000000000003/characters`],
   // The aura sounds page (docs/AuraRules.md)
   ['GET', `${G}/auras`],
+  // The strategy board (docs/StrategyBoard.md)
+  ['GET', `${G}/boards`],
+  ['GET', `${G}/boards/people`],
+  ['POST', `${G}/boards/pic`],
+  ['GET', `${G}/boards/pic/${'a'.repeat(64)}.png`],
   ['GET', `${G}/plans?encounterId=3182&difficultyId=16`],
   ['GET', `${G}/plans/timeline?encounterId=3182&difficultyId=16&pullId=p1`],
   ['GET', `${G}/plans/debuffs?encounterId=3182&difficultyId=16`],

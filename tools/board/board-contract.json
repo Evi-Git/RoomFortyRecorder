@@ -1,0 +1,74 @@
+{
+  "about": "What a strategy board document may hold, for the server (guild-cloud-server/boards.test.mjs) and the app (src/__tests__/renderer/board/contract.test.ts). Made-up data.",
+  "limits": {
+    "pages": 40, "perPage": 150, "groups": 40, "inGroup": 60,
+    "title": 80, "phase": 40, "pageText": 4000, "itemText": 200, "label": 40, "groupName": 30,
+    "picBytes": 3145728, "picSide": 4096, "maxTime": 1800
+  },
+  "colors": ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "white", "gray", "black"],
+  "docIds": {
+    "valid": ["3182-16", "9-14", "3182-17", "3182-15"],
+    "invalid": ["3182", "3182-13", "0-16", "03182-16", "3182-16-2027-01-05", "always", "123456789-16"]
+  },
+  "kinds": {
+    "raider": { "required": ["cid"], "optional": ["label", "size", "color"] },
+    "icon": { "required": ["icon"], "optional": ["label", "size"] },
+    "marker": { "required": ["mark"], "optional": ["size"] },
+    "boss": { "required": [], "optional": ["label", "size", "rot"] },
+    "add": { "required": [], "optional": ["label", "size", "rot"] },
+    "group": { "required": ["gid"], "optional": ["size"] },
+    "text": { "required": ["text"], "optional": ["size", "color", "rot"] },
+    "clock": { "required": ["t"], "optional": ["label", "size", "color"] },
+    "arrow": { "required": ["x2", "y2"], "optional": ["color", "thick", "dash"] },
+    "line": { "required": ["x2", "y2"], "optional": ["color", "thick", "dash"] },
+    "circle": { "required": ["w"], "optional": ["color", "fill", "label"] },
+    "donut": { "required": ["w", "inner"], "optional": ["color", "fill", "label"] },
+    "cone": { "required": ["w", "angle"], "optional": ["color", "fill", "label", "rot"] },
+    "rect": { "required": ["w", "h"], "optional": ["color", "fill", "label", "rot"] },
+    "cross": { "required": ["w"], "optional": ["color", "rot"] }
+  },
+  "items": {
+    "valid": [
+      { "page": "pabc1234", "kind": "raider", "x": 0.5, "y": 0.25, "z": 1, "cid": "habc1234" },
+      { "page": "pabc1234", "kind": "raider", "x": 0, "y": 1, "z": -2.5, "cid": "habc1234", "label": "Soaks first", "size": 0.06, "color": "blue" },
+      { "phase": "Phase 2", "kind": "boss", "x": 0.5, "y": 0.5, "z": 1, "label": "Boss", "size": 0.1, "rot": 90 },
+      { "phase": "", "kind": "marker", "x": 0.1, "y": 0.1, "z": 1, "mark": 8 },
+      { "page": "pabc1234", "kind": "add", "x": 0.5, "y": 0.5, "z": 1 },
+      { "page": "pabc1234", "kind": "icon", "x": 0.5, "y": 0.5, "z": 1, "icon": "class:WARRIOR" },
+      { "page": "pabc1234", "kind": "icon", "x": 0.5, "y": 0.5, "z": 1, "icon": "spec:65" },
+      { "page": "pabc1234", "kind": "icon", "x": 0.5, "y": 0.5, "z": 1, "icon": "role:tank" },
+      { "page": "pabc1234", "kind": "group", "x": 0.5, "y": 0.5, "z": 1, "gid": "gabc1234" },
+      { "page": "pabc1234", "kind": "text", "x": 0.5, "y": 0.5, "z": 1, "text": "Stack here\nthen spread", "color": "white", "rot": 0 },
+      { "page": "pabc1234", "kind": "clock", "x": 0.5, "y": 0.5, "z": 1, "t": 95 },
+      { "page": "pabc1234", "kind": "arrow", "x": 0.1, "y": 0.1, "z": 1, "x2": 0.9, "y2": 0.9, "color": "red", "thick": 2, "dash": true },
+      { "page": "pabc1234", "kind": "line", "x": 0.1, "y": 0.1, "z": 1, "x2": 0.9, "y2": 0.9 },
+      { "page": "pabc1234", "kind": "circle", "x": 0.5, "y": 0.5, "z": 1, "w": 0.2, "fill": false },
+      { "page": "pabc1234", "kind": "donut", "x": 0.5, "y": 0.5, "z": 1, "w": 1, "inner": 0.5 },
+      { "page": "pabc1234", "kind": "cone", "x": 0.5, "y": 0.5, "z": 1, "w": 0.3, "angle": 60, "rot": 359.5 },
+      { "page": "pabc1234", "kind": "rect", "x": 0.5, "y": 0.5, "z": 1, "w": 0.3, "h": 0.2, "rot": 45, "label": "Broken" },
+      { "page": "pabc1234", "kind": "cross", "x": 0.5, "y": 0.5, "z": 1, "w": 0.05 }
+    ],
+    "invalid": [
+      { "why": "no page or phase", "item": { "kind": "boss", "x": 0.5, "y": 0.5, "z": 1 } },
+      { "why": "page and phase", "item": { "page": "pabc1234", "phase": "", "kind": "boss", "x": 0.5, "y": 0.5, "z": 1 } },
+      { "why": "unknown kind", "item": { "page": "pabc1234", "kind": "video", "x": 0.5, "y": 0.5, "z": 1 } },
+      { "why": "a kind from Object.prototype", "item": { "page": "pabc1234", "kind": "toString", "x": 0.5, "y": 0.5, "z": 1 } },
+      { "why": "outside the map", "item": { "page": "pabc1234", "kind": "boss", "x": 1.01, "y": 0.5, "z": 1 } },
+      { "why": "x is text", "item": { "page": "pabc1234", "kind": "boss", "x": "0.5", "y": 0.5, "z": 1 } },
+      { "why": "no order", "item": { "page": "pabc1234", "kind": "boss", "x": 0.5, "y": 0.5 } },
+      { "why": "a typed name for a raider", "item": { "page": "pabc1234", "kind": "raider", "x": 0.5, "y": 0.5, "z": 1, "name": "Someone" } },
+      { "why": "a raider that is no character id", "item": { "page": "pabc1234", "kind": "raider", "x": 0.5, "y": 0.5, "z": 1, "cid": "Someone" } },
+      { "why": "a field of another kind", "item": { "page": "pabc1234", "kind": "marker", "x": 0.5, "y": 0.5, "z": 1, "mark": 1, "cid": "habc1234" } },
+      { "why": "marker 9", "item": { "page": "pabc1234", "kind": "marker", "x": 0.5, "y": 0.5, "z": 1, "mark": 9 } },
+      { "why": "an unknown class", "item": { "page": "pabc1234", "kind": "icon", "x": 0.5, "y": 0.5, "z": 1, "icon": "class:BARD" } },
+      { "why": "an unknown spec", "item": { "page": "pabc1234", "kind": "icon", "x": 0.5, "y": 0.5, "z": 1, "icon": "spec:1" } },
+      { "why": "an icon that is a link", "item": { "page": "pabc1234", "kind": "icon", "x": 0.5, "y": 0.5, "z": 1, "icon": "https://example.com/a.png" } },
+      { "why": "empty text", "item": { "page": "pabc1234", "kind": "text", "x": 0.5, "y": 0.5, "z": 1, "text": " " } },
+      { "why": "a color that is no name", "item": { "page": "pabc1234", "kind": "text", "x": 0.5, "y": 0.5, "z": 1, "text": "a", "color": "#ff0000" } },
+      { "why": "an arrow without an end", "item": { "page": "pabc1234", "kind": "arrow", "x": 0.5, "y": 0.5, "z": 1 } },
+      { "why": "a circle of nothing", "item": { "page": "pabc1234", "kind": "circle", "x": 0.5, "y": 0.5, "z": 1, "w": 0 } },
+      { "why": "a full turn is 0", "item": { "page": "pabc1234", "kind": "rect", "x": 0.5, "y": 0.5, "z": 1, "w": 0.1, "h": 0.1, "rot": 360 } },
+      { "why": "half a second", "item": { "page": "pabc1234", "kind": "clock", "x": 0.5, "y": 0.5, "z": 1, "t": 1.5 } }
+    ]
+  }
+}

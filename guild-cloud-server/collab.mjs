@@ -345,6 +345,21 @@ export const createCollab = ({
 
   const ctxFor = (reqCan) => (reqCan ? { ...ctx, can: reqCan } : ctx);
 
+  // How often a doc was taken from its followers (`dropFollowers`).
+  const dropped = new Map();
+  /**
+   * `then(entry)` in the same tick as a check that still holds: looking up
+   * someone's rights takes time, and the doc may be hidden meanwhile.
+   */
+  const whileVisible = async ({ def, person, type, id, reqCan, refusal, ready = () => null, then }) => {
+    const key = `${type}/${id}`;
+    for (;;) {
+      const at = dropped.get(key);
+      if (!(await mayView(def, person, type, id, reqCan))) throw new HttpError(403, refusal);
+      const entry = await ready();
+      if (dropped.get(key) === at) return then(entry);
+    }
+  };
   const mayView = async (def, person, type, id, reqCan) =>
     (await def.view(person, { ...ctxFor(reqCan), type, id })) === true;
 
@@ -417,6 +432,7 @@ export const createCollab = ({
         entry.exists = true;
         typeCounts.set(entry.type, (typeCounts.get(entry.type) ?? 0) + 1);
       }
+      const before = entry.data;
       entry.data = data;
       entry.version += 1;
       entry.updatedAt = at;
@@ -440,6 +456,12 @@ export const createCollab = ({
         target: `${entry.type}/${entry.id}`,
         detail: { count: 1, ops: ops.length, firstVersion: entry.version, lastVersion: entry.version },
       });
+      // Before anyone hears of the batch: the type may take the doc from them.
+      try {
+        def.onChange?.({ id: entry.id, version: entry.version, before, after: data });
+      } catch (error) {
+        log('[guild-cloud] A change listener failed', error?.message || error);
+      }
       hub?.publish(topicOf(entry.type, entry.id), 'doc', {
         type: entry.type,
         id: entry.id,
@@ -503,8 +525,8 @@ export const createCollab = ({
       try {
         const def = checkIds(type, id);
         if (on) {
-          if (!(await mayView(def, person, type, id, reqCan))) throw new HttpError(403, 'Not allowed');
-          if (!hub.subscribe(body.connectionId, topicOf(type, id))) throw new HttpError(429, 'Too many subscriptions');
+          const following = () => hub.subscribe(body.connectionId, topicOf(type, id));
+          if (!(await whileVisible({ def, person, type, id, reqCan, refusal: 'Not allowed', then: following }))) throw new HttpError(429, 'Too many subscriptions');
         } else {
           hub.unsubscribe(body.connectionId, topicOf(type, id));
         }
@@ -530,24 +552,27 @@ export const createCollab = ({
     if (!id || (rest.length === 3 && c !== 'ops') || rest.length > 3) throw new HttpError(404, 'Unknown document route');
     const def = checkIds(type, id);
 
+    const look = { def, person, type, id, reqCan, refusal: 'You cannot open this document', ready: () => open(type, id, { create: false }) };
+
     if (rest.length === 2 && req.method === 'GET') {
-      if (!(await mayView(def, person, type, id, reqCan))) throw new HttpError(403, 'You cannot open this document');
-      const entry = await open(type, id, { create: false });
-      return json(res, 200, view(entry));
+      return whileVisible({ ...look, then: (entry) => json(res, 200, view(entry)) });
     }
 
     if (c === 'ops' && req.method === 'GET') {
-      if (!(await mayView(def, person, type, id, reqCan))) throw new HttpError(403, 'You cannot open this document');
       const raw = new URL(req.url, 'http://x').searchParams.get('since');
       const since = Number(raw);
       if (raw === null || raw === '' || !Number.isSafeInteger(since) || since < 0) throw new HttpError(400, 'since must be a whole number');
-      const entry = await open(type, id, { create: false });
-      if (since > entry.version || (since < entry.version && (entry.ring.length === 0 || since + 1 < entry.ring[0].batch.version))) {
-        return json(res, 200, { version: entry.version, reset: true });
-      }
-      return json(res, 200, {
-        version: entry.version,
-        batches: entry.ring.filter((r) => r.batch.version > since).map((r) => r.batch),
+      return whileVisible({
+        ...look,
+        then: (entry) => {
+          if (since > entry.version || (since < entry.version && (entry.ring.length === 0 || since + 1 < entry.ring[0].batch.version))) {
+            return json(res, 200, { version: entry.version, reset: true });
+          }
+          return json(res, 200, {
+            version: entry.version,
+            batches: entry.ring.filter((r) => r.batch.version > since).map((r) => r.batch),
+          });
+        },
       });
     }
 
@@ -615,7 +640,7 @@ export const createCollab = ({
    * Ids of a type's docs: the files on disk plus docs only held in memory so
    * far (not saved yet). At most `maxDocsPerType`. Order is not defined.
    */
-  const listIds = async (type) => {
+  const listIds = async (type, { strict = false } = {}) => {
     if (!types.has(type)) return [];
     const ids = new Set();
     try {
@@ -624,8 +649,9 @@ export const createCollab = ({
         const id = name.slice(0, -5);
         if (LIMITS.docId.test(id) && !RESERVED.test(id)) ids.add(id);
       }
-    } catch {
-      // no folder yet: nothing saved
+    } catch (error) {
+      // No folder yet: nothing saved. `strict`: anything else throws.
+      if (strict && error.code !== 'ENOENT') throw error;
     }
     for (const entry of loaded.values()) if (entry.type === type && entry.exists) ids.add(entry.id);
     return [...ids].slice(0, maxDocsPerType);
@@ -683,6 +709,23 @@ export const createCollab = ({
     return () => commitListeners.delete(fn);
   };
 
+  /**
+   * Drop a loaded doc's recent batches: whoever is behind gets the whole doc
+   * instead (`reset`), without what was in between.
+   */
+  const forgetHistory = (type, id) => {
+    const entry = loaded.get(`${type}/${id}`);
+    if (!entry) return;
+    entry.ring = [];
+    entry.ringBytes = 0;
+  };
+
+  /** Take a doc's live changes from everyone, at once: they may ask again. */
+  const dropFollowers = (type, id) => {
+    dropped.set(`${type}/${id}`, (dropped.get(`${type}/${id}`) ?? 0) + 1);
+    hub?.connections().forEach((c) => hub.unsubscribe(c.connectionId, topicOf(type, id)));
+  };
+
   const sweep = async () => {
     const at = now();
     for (const entry of [...loaded.values()]) {
@@ -728,6 +771,8 @@ export const createCollab = ({
     listIds,
     peek,
     onCommit,
+    forgetHistory,
+    dropFollowers,
     sweep,
     loadedCount: () => loaded.size,
   };
