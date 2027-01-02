@@ -103,33 +103,14 @@ export type SharedDoc<T> = {
 };
 
 /**
- * One op of an undo (or redo) where someone else may have changed the same
- * after me: what to do instead, or null for nothing. `wrote` is what my change
- * had put there (undefined: it took it away), `doc` what is there now, `ops`
- * the whole undo. Without one the op is done as it is.
+ * The ops of an undo (or redo) where someone else may have changed the same
+ * after me. `other` is the change `ops` take back, `doc` what is there now.
  */
 export type MergeUndo = (
-  op: CollabOp,
-  wrote: unknown,
-  doc: unknown,
-  ops: CollabOp[],
-) => CollabOp | null;
-
-/** The ops of an undo or redo; `other` is the change they take back. */
-const mergedOps = (
   ops: CollabOp[],
   other: CollabOp[],
   doc: unknown,
-  merge?: MergeUndo,
-) => {
-  if (!merge) return ops;
-  return ops.flatMap((op) => {
-    const path = op.path.join('/');
-    const mine = other.find((o) => o.path.join('/') === path);
-    const wrote = mine?.op === 'set' ? mine.value : undefined;
-    return merge(op, wrote, doc, ops) ?? [];
-  });
-};
+) => CollabOp[];
 
 type HistoryEntry = { undo: CollabOp[]; redo: CollabOp[] };
 
@@ -636,7 +617,9 @@ export const useSharedDoc = <T>(
     const state = ref.current.sync;
     if (!entry || !state) return;
     setHistory({ undo: h.undo.slice(0, -1), redo: [...h.redo, entry] });
-    const ops = mergedOps(entry.undo, entry.redo, viewOf(state, type), merge);
+    const ops = merge
+      ? merge(entry.undo, entry.redo, viewOf(state, type))
+      : entry.undo;
     enqueue(splitOps(ops), 0);
   }, [enqueue, merge, setHistory, type]);
 
@@ -646,7 +629,9 @@ export const useSharedDoc = <T>(
     const state = ref.current.sync;
     if (!entry || !state) return;
     setHistory({ undo: [...h.undo, entry], redo: h.redo.slice(0, -1) });
-    const ops = mergedOps(entry.redo, entry.undo, viewOf(state, type), merge);
+    const ops = merge
+      ? merge(entry.redo, entry.undo, viewOf(state, type))
+      : entry.redo;
     enqueue(splitOps(ops), 0);
   }, [enqueue, merge, setHistory, type]);
 

@@ -1,9 +1,4 @@
-import {
-  cursorIn,
-  isLostIn,
-  mergeText,
-  mergeUndo,
-} from '../../../renderer/board/merge';
+import { cursorIn, mergeText, mergeUndo } from '../../../renderer/board/merge';
 import { BoardData, EMPTY_BOARD } from '../../../renderer/board/model';
 import type { CollabOp } from '../../../renderer/plans/model';
 
@@ -82,12 +77,6 @@ describe('two writers at one spot', () => {
     }
   });
 
-  it('sees when a save was written over', () => {
-    expect(isLostIn('A', 'A mine', 'A\ntheirs')).toBe(true);
-    expect(isLostIn('A', 'A mine', 'A mine and more')).toBe(false);
-    expect(isLostIn('A mine', 'A', 'A\ntheirs')).toBe(false);
-  });
-
   it('keeps the cursor before the same words', () => {
     expect(cursorIn('abc', 'abc def', 2)).toBe(2);
     expect(cursorIn('abc', 'new abc', 2)).toBe(6);
@@ -111,10 +100,10 @@ describe('undo after someone else changed the same', () => {
     ({ op: 'set', path, value }) as CollabOp;
   const back = (path: string[], value: unknown, wrote: unknown) =>
     (
-      mergeUndo(set(path, value), wrote, START, []) as {
+      mergeUndo([set(path, value)], [set(path, wrote)], START)[0] as {
         value: unknown;
-      } | null
-    )?.value;
+      }
+    ).value;
   it('takes back only my part', () => {
     // I added c; then d was added and a left.
     expect(
@@ -130,17 +119,24 @@ describe('undo after someone else changed the same', () => {
     expect(back([...page, 'title'], 'A', 'B')).toBe('A');
   });
 
-  it('a page I added stays when someone else wrote on it', () => {
-    const del = { op: 'del', path: ['pages', 'pone12345'] } as CollabOp;
+  it('a page I added stays, with its things, when someone else used it', () => {
+    const del = (...path: string[]) => ({ op: 'del', path }) as CollabOp;
+    const page = ['pages', 'pone12345'];
     const mine = START.pages.pone12345;
-    expect(mergeUndo(del, mine, START, [del])).toBe(del);
-    expect(mergeUndo(del, { ...mine, text: '' }, START, [del])).toBeNull();
     const thing = { page: 'pone12345', kind: 'boss', x: 0, y: 0, z: 1 };
-    const used = { ...START, items: { itheirs12: thing } };
-    expect(mergeUndo(del, mine, used, [del])).toBeNull();
-    const all = [{ op: 'del', path: ['items', 'itheirs12'] } as CollabOp, del];
-    expect(mergeUndo(del, mine, used, all)).toBe(del);
+    const doc = {
+      ...START,
+      items: { imine1234: thing, ishared12: { ...thing, page: undefined } },
+    } as unknown as BoardData;
+    const gone = [del('items', 'imine1234'), del(...page)];
+    const asked = (was: unknown, now = doc) =>
+      mergeUndo(gone, [set(page, was)], now);
+    expect(asked(mine)).toEqual(gone);
+    expect(asked({ ...mine, text: '' })).toEqual([]);
+    expect(asked({ ...mine, pic: 'a.png' })).toEqual([]);
+    const items = { ...doc.items, itheirs12: thing } as BoardData['items'];
+    expect(asked(mine, { ...doc, items })).toEqual([]);
     // Adding it again would write over theirs.
-    expect(mergeUndo(set(del.path, mine), undefined, START, [])).toBeNull();
+    expect(mergeUndo([set(page, mine)], [del(...page)], START)).toEqual([]);
   });
 });

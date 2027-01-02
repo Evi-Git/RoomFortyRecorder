@@ -248,11 +248,16 @@ test('names that failed come with the connection', async () => {
   expect(mocked.listPeople).toHaveBeenCalledTimes(asked);
 });
 
-test('signed out: the list goes, and comes back with the connection', async () => {
+test.each([
+  ['signedOut', undefined],
+  ['liveStatus', { state: 'off' }],
+])('signed out (%s): the list goes, and comes back', async (event, data) => {
   mocked.listBoards.mockResolvedValue(boards('1-16'));
   const { result } = renderHook(() => useBoardList());
   await settle();
-  await emit('signedOut');
+  // An answer still on its way is for who was signed in.
+  await emit('boards');
+  await emit(event, data);
   expect(result.current).toMatchObject({ status: 'failed', guides: [] });
   await emit('liveStatus', { state: 'open' });
   expect(result.current.status).toBe('ready');
@@ -276,4 +281,23 @@ test('names are not asked for from an older server, and say what failed', async 
   rerender({ on: true, as: '' });
   await settle();
   expect(result.current.loaded).toBe(true);
+});
+
+test('asking for the names again shows loading, and an old server is left alone', async () => {
+  jest.useFakeTimers();
+  mocked.listPeople.mockClear();
+  const off = renderHook(() => useBoardPeople(false));
+  await act(async () => {
+    jest.advanceTimersByTime(180000);
+  });
+  expect(mocked.listPeople).not.toHaveBeenCalled();
+  off.unmount();
+  jest.useRealTimers();
+  mocked.listPeople.mockResolvedValueOnce(no());
+  const { result } = renderHook(() => useBoardPeople());
+  await settle();
+  expect(result.current.failed).toBe(true);
+  mocked.listPeople.mockReturnValueOnce(new Promise(() => {}));
+  await act(async () => result.current.reload());
+  expect(result.current.failed).toBe(false);
 });

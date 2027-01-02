@@ -10,13 +10,10 @@ import {
   chipText,
   parseText,
 } from './model';
-import type { RemoteChange } from '../plans/usePlanDoc';
-import { cursorIn, isLostIn, mergeText } from './merge';
+import { cursorIn, mergeText } from './merge';
 import { setPage } from './ops';
 
 const SAVE_MS = 800;
-/** Two saves this close may have crossed. */
-const CROSSED_MS = 5000;
 const MAX_SUGGESTIONS = 8;
 // Invisible. JOIN says "the chip or '@' ends here"; MARK, repeated n times,
 // says which of several with one name is meant.
@@ -246,14 +243,11 @@ const Field = ({
   data,
   people,
   latest,
-  heard,
 }: {
   pageId: string;
   data: BoardData;
   people: BoardPeople;
   latest: React.RefObject<Latest>;
-  /** The newest change by someone else. */
-  heard?: RemoteChange;
 }) => {
   const id = React.useId();
   const stored = data.pages[pageId]?.text ?? '';
@@ -269,11 +263,6 @@ const Field = ({
   // Where the cursor was last, and in which text: one that changes under it
   // would send it to the end.
   const seen = React.useRef({ value: '', at: 0 });
-  const lastSave = React.useRef<{
-    before: string;
-    text: string;
-    at: number;
-  } | null>(null);
 
   const held = draft && (draft.dirty || draft.saved === stored) ? draft : null;
   const value = held ? held.shown : toShown(stored, people, data.groups);
@@ -299,10 +288,7 @@ const Field = ({
     const mine = storedOf(d, now);
     const next = nextOf(d, now, page.text);
     if (next.length > BOARD_LIMITS.pageText) return;
-    if (next !== page.text) {
-      now.send(setPage(pageId, 'text', next));
-      lastSave.current = { before: page.text, text: next, at: Date.now() };
-    }
+    if (next !== page.text) now.send(setPage(pageId, 'text', next));
     if (next === mine) {
       draftRef.current = { ...d, saved: next, dirty: false };
       setDraft(draftRef.current);
@@ -319,31 +305,6 @@ const Field = ({
   });
   // Early: the page's document stops taking changes right after this.
   React.useLayoutEffect(() => () => flushRef.current(), []);
-
-  // Their save crossed mine and took its place: put mine in again.
-  React.useEffect(() => {
-    const mine = lastSave.current;
-    const now = latest.current;
-    const theirs = heard?.ops.find(
-      (op) => op.op === 'set' && op.path.join('/') === `pages/${pageId}/text`,
-    );
-    if (!mine || !now || theirs?.op !== 'set') return;
-    const text = now.data.pages[pageId]?.text;
-    if (text !== theirs.value || text === mine.text) return;
-    lastSave.current = null;
-    if (Date.now() - mine.at > CROSSED_MS) return;
-    if (!isLostIn(mine.before, mine.text, text)) return;
-    const d = draftRef.current;
-    if (d?.dirty) {
-      // With what I am typing, when that is saved.
-      draftRef.current = { ...d, saved: mine.before };
-      setDraft(draftRef.current);
-      return;
-    }
-    const both = mergeText(mine.before, mine.text, text);
-    if (both.length <= BOARD_LIMITS.pageText)
-      now.send(setPage(pageId, 'text', both));
-  }, [heard, latest, pageId]);
 
   React.useLayoutEffect(() => {
     const el = area.current;
@@ -481,10 +442,7 @@ const PageText = ({
   pageId,
   people,
   send,
-  heard,
-}: Pick<Editing, 'data' | 'pageId' | 'people' | 'send'> & {
-  heard?: RemoteChange;
-}) => {
+}: Pick<Editing, 'data' | 'pageId' | 'people' | 'send'>) => {
   // Read when a field saves, also as it goes away.
   const latest = React.useRef<Latest>({ data, people, send });
   React.useLayoutEffect(() => {
@@ -498,7 +456,6 @@ const PageText = ({
       data={data}
       people={people}
       latest={latest}
-      heard={heard}
     />
   );
 };

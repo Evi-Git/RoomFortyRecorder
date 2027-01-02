@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Pages } from '../../../main/types';
 import BoardPage from '../../../renderer/board/BoardPage';
 import { BoardData, EMPTY_BOARD } from '../../../renderer/board/model';
@@ -16,7 +16,10 @@ const mockState = {
   data: {} as unknown,
   doc: {} as Record<string, unknown>,
   asked: [] as (string | null)[],
-  pulled: [] as unknown[],
+  pulled: [] as unknown[] | null,
+  /** What the names were asked with. */
+  names: [] as unknown[],
+  live: new Set<(e: unknown) => void>(),
 };
 
 jest.mock('../../../renderer/images', () => ({
@@ -29,13 +32,20 @@ jest.mock('../../../renderer/usePermissions', () => ({
   allows: () => mockState.canEdit,
 }));
 jest.mock('../../../renderer/liveEvents', () => ({
-  subscribeLive: () => () => {},
+  subscribeLive: (fn: (e: unknown) => void) => {
+    mockState.live.add(fn);
+    return () => mockState.live.delete(fn);
+  },
 }));
 jest.mock('../../../renderer/plans/api', () => ({
   // Answers at once: a promise would need an act() in every test.
   listBosses: () => ({
     then: (done: (r: unknown) => void) =>
-      done({ ok: true, data: { bosses: mockState.pulled } }),
+      done(
+        mockState.pulled
+          ? { ok: true, data: { bosses: mockState.pulled } }
+          : { ok: false, error: 'No' },
+      ),
   }),
 }));
 jest.mock('../../../renderer/plans/usePlanDoc', () => ({
@@ -60,7 +70,8 @@ jest.mock('../../../renderer/board/useBoards', () => ({
     reload: jest.fn(),
     ...mockState.list,
   }),
-  useBoardPeople: () => ({
+  useBoardPeople: (...args: unknown[]) => ({
+    asked: (mockState.names = args),
     people: {
       hmine1234: { name: 'Fixtureone', class: 'MAGE', mine: true },
       hother123: { name: 'Fixturetwo', class: 'ROGUE' },
@@ -349,4 +360,47 @@ test('an officer hears of a guide the server cannot read', () => {
   expect(screen.getByRole('alert').textContent).toContain(
     'First Boss (Mythic)',
   );
+});
+
+test('names: not from an older server, again on "view as", and why not', () => {
+  mockState.list = { status: 'old', guides: [], bosses: [] };
+  const { rerender } = render(<BoardPage />);
+  expect(mockState.names).toEqual([false, '']);
+  mockState.list = { guides: [entry('9001-16')], bosses: BOSSES };
+  mockState.permissions = { viewAs: 'raider' };
+  mockState.people = { loaded: false, failed: true, error: 'The disk is full' };
+  rerender(<BoardPage />);
+  expect(mockState.names).toEqual([true, 'raider']);
+  expect(screen.getByText(/The disk is full/)).toBeTruthy();
+});
+
+test.each([
+  [
+    'new permissions',
+    () => mockState.live.forEach((fn) => fn({ event: 'permissions' })),
+  ],
+  [
+    '"view as" ending',
+    () => Object.assign(mockState, { permissions: { viewAs: '' } }),
+  ],
+])('pulled bosses that were refused come with %s', (_what, change) => {
+  mockState.canEdit = true;
+  mockState.permissions = { viewAs: 'raider' };
+  mockState.list = { guides: [], bosses: [] };
+  mockState.pulled = null;
+  const { rerender } = render(<BoardPage />);
+  expect(screen.queryByLabelText('Boss')).toBeNull();
+  mockState.pulled = [{ encounterId: 777, encounterName: 'Pulled Boss' }];
+  act(change);
+  rerender(<BoardPage />);
+  expect(options()).toEqual(['Pulled Boss']);
+});
+
+test('a raider hears nothing of a damaged guide', () => {
+  mockState.list = {
+    guides: [{ ...entry('9001-16'), broken: true }],
+    bosses: BOSSES,
+  };
+  render(<BoardPage />);
+  expect(screen.queryByRole('alert')).toBeNull();
 });

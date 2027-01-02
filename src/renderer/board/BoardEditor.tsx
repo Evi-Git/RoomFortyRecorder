@@ -85,11 +85,11 @@ const BoardEditor = ({
   const send = (ops: CollabOp[]) => {
     if (ops.length) doc.send(ops, { docId: guideId, skipGone: true });
   };
-  // The last copy or paste didn't fit whole.
-  const [short, setShort] = React.useState(false);
+  // The page the last copy or paste didn't fit on whole.
+  const [short, setShort] = React.useState('');
   const select = (ids: readonly string[]) => {
     setPicked({ page: pageId, ids });
-    setShort(false);
+    setShort('');
   };
   const editing: Editing = {
     data,
@@ -113,7 +113,7 @@ const BoardEditor = ({
     const copies = duplicateItems(data, selected);
     send(copies.ops);
     if (copies.ids.length) select(copies.ids);
-    setShort(copies.ids.length < selected.length);
+    setShort(copies.ids.length < selected.length ? pageId : '');
   };
 
   /** The next thing on the map (or the one before), bottom to top. */
@@ -189,7 +189,7 @@ const BoardEditor = ({
       const { ids, ops } = addItems(data, { page: pageId }, fits);
       send(ops);
       if (ids.length) select(ids);
-      setShort(ids.length < fits.length);
+      setShort(ids.length < fits.length ? pageId : '');
     }
   };
 
@@ -279,7 +279,8 @@ const BoardEditor = ({
             upload={upload}
           />
         </div>
-        {(short || (tool && roomOn(data, { page: pageId }) <= 0)) && (
+        {(short === pageId ||
+          (tool && roomOn(data, { page: pageId }) <= 0)) && (
           <p role="alert" className="m-0 text-[13px] text-warning">
             This page is full: it holds at most {BOARD_LIMITS.perPage} things.
           </p>
@@ -316,13 +317,7 @@ const BoardEditor = ({
             onMapDown={canvas.onMapDown}
           />
         </div>
-        <PageText
-          data={data}
-          pageId={pageId}
-          people={people}
-          send={send}
-          heard={doc.remote?.[0]}
-        />
+        <PageText data={data} pageId={pageId} people={people} send={send} />
       </section>
       <div className={`${column} w-60`}>
         {asks && <Properties {...editing} phase={page.phase} />}

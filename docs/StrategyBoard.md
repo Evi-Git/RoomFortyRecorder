@@ -123,8 +123,8 @@ be read. They can't be rebuilt: include the folder in backups of the storage fol
 - **Writing** needs *Edit everyone's plan rows*: the *Edit* button. Start with an empty page
   or copy another guide. A change is sent when the mouse button is released or the field is
   left, a page's text also a moment after you stop typing. Two officers' changes to one
-  text are put together; for anything else the last one wins. Undo takes back only your
-  own changes. The keyboard button lists the keys.
+  text are put together, unless both are saved in the same instant; for that and for
+  anything else the last one wins. Undo takes back only your own changes. The keyboard button lists the keys.
 - **On every page of its phase** (in a thing's properties) makes it shared: moving it on
   one page moves it on all of them.
 - **Raiders can see this** is off for a new guide. Until then only officers see it.
