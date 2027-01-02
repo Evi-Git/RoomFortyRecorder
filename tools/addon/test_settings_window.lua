@@ -13,7 +13,7 @@ local NOT_ON_A_PAGE = {
   -- a button in another window, a command, or nothing to choose
   "loot.hideVotes", "timers.useGuesses", "note.personalOnly", "modules.QoL.muted", "audio.ttsVoiceId", "core.theme",
   "core.fontShadow", "core.iconZoom",
-  "auras.mutedSounds", -- the Mute buttons of the guild sound list
+  "auras.mutedSounds", "auras.hiddenPictures", -- the Mute and Hide buttons of the guild's rule list
 }
 
 t.mocked(function(env)
@@ -65,7 +65,7 @@ t.mocked(function(env)
       seen[item.key], left[item.key] = true, nil
       assertTrue(P.DEFAULTS[item.key] ~= nil or item.kind == "button", "no default: " .. item.key)
     end
-    assertEqual(#P.SCHEMA, 159)
+    assertEqual(#P.SCHEMA, 165)
     local names = {}
     for key in pairs(left) do names[#names + 1] = key end
     table.sort(names)

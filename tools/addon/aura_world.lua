@@ -10,7 +10,8 @@ for word in string.gmatch("HELPFUL HARMFUL PLAYER RAID CANCELABLE INCLUDE_NAME_P
   .. "CROWD_CONTROL RAID_IN_COMBAT RAID_PLAYER_DISPELLABLE BIG_DEFENSIVE IMPORTANT DISPELLABLE", "%S+") do
   FILTER_WORDS[word] = true
 end
-local BOOLEANS = { isFromPlayerOrPlayerPet = true, isBossOrRoleAura = true }
+local BOOLEANS = { isFromPlayerOrPlayerPet = true, isBossOrRoleAura = true, isBossAura = true }
+local DISPEL_TYPES = { Magic = true, Curse = true, Disease = true, Poison = true, Bleed = true }
 
 local hidden = newproxy(true)
 for _, op in ipairs({ "__eq", "__lt", "__le", "__add", "__sub", "__mul", "__div", "__unm", "__concat", "__index", "__tostring" }) do
@@ -36,6 +37,8 @@ local function part(G, kind, button, parent)
   function api.SetTexture(self, tex) self.texture = tex end
   function api.SetVertexColor(self, r, g, b) self.color = { r, g, b } end
   function api.SetDrawSwipe(self, on) self.swipe = on end
+  function api.SetSwipeTexture(self, tex) self.swipeTexture = tex end
+  function api.SetSwipeColor(self, r, g, b) self.swipeColor = { r, g, b } end
   function api.SetFrameLevel(self, level) self.level = level end
   function api.SetFrameStrata(self, strata) self.strata = strata end
   function api.CreateAnimationGroup(self)
@@ -130,6 +133,11 @@ local function checkCandidates(c)
   for key, value in pairs(c or {}) do
     if key == "excludeSpellIDs" then
       assert(type(value) == "table", key .. " must be a table")
+    elseif key == "maxDuration" then
+      assert(type(value) == "number" and value >= 0, "maxDuration must be a non-negative number")
+    elseif key == "includeDispelTypes" then
+      assert(type(value) == "table" and next(value), key .. " must be a map")
+      for name, on in pairs(value) do assert(DISPEL_TYPES[name] and on == true, "bad dispel type") end
     else
       assert(BOOLEANS[key] and type(value) == "boolean", "bad candidate filter " .. key)
     end
@@ -148,7 +156,7 @@ end
 
 local function newContainer(G, parent)
   local c = { parent = parent, groups = {}, order = {}, slots = {}, enabled = true, unit = "none", updates = 0, layouts = 0,
-    editMode = true, touched = 0 }
+    editMode = true, touched = 0, called = {} }
   local function group(key) return assert(c.groups[key], "no aura group " .. key) end
   local function slot(key) return assert(c.slots[key], "no aura slot " .. key) end
   function c:AddAuraSlot(key, filter, options)
@@ -168,7 +176,13 @@ local function newContainer(G, parent)
   function c:HasAuraSlot(key) return self.slots[key] ~= nil end
   function c:SetAuraSlotEnabled(key, on) assert(type(on) == "boolean"); slot(key).enabled = on; self.updates = self.updates + 1 end
   function c:SetAuraSlotFilterString(key, filter) checkFilter(filter); slot(key).filter = filter end
-  function c:SetAuraSlotCandidateFilters(key, f) checkCandidates(f); slot(key).candidates = f end
+  function c:SetAuraSlotCandidateFilters(key, f)
+    checkCandidates(f)
+    local how = G.refuse and G.refuse(self, key) -- "error", or "silent": nobody is told
+    if how == "error" then error("refused") end
+    if not how then slot(key).candidates = f end
+    self.updates = self.updates + 1
+  end
   function c:SetEditModePreviewEnabled(on) self.editMode = on end
   function c:SetEnabled(on) assert(type(on) == "boolean"); self.enabled = on end
   function c:SetUnit(unit) assert(type(unit) == "string"); self.unit = unit end
@@ -212,6 +226,7 @@ local function newContainer(G, parent)
     if type(fn) == "function" then
       c[name] = function(self, ...)
         self.touched = self.touched + 1
+        self.called[name] = (self.called[name] or 0) + 1
         return fn(self, ...)
       end
     end
@@ -347,4 +362,52 @@ local function firstButton(c)
   return c.groups[c.order[1]].buttons[1]
 end
 
-return { game = game, firstButton = firstButton, hidden = hidden, raidFrame = raidFrame }
+-- Just enough JSON for the fixture: no unicode escapes are used in its sample.
+local function parse(text)
+  local pos = 1
+  local function skip() pos = string.find(text, "[^ \t\r\n]", pos) end
+  local function value()
+    skip()
+    local c = string.sub(text, pos, pos)
+    if c == "{" or c == "[" then
+      local out = {}
+      pos = pos + 1
+      skip()
+      if string.sub(text, pos, pos) == (c == "{" and "}" or "]") then pos = pos + 1; return out end
+      repeat
+        local key = #out + 1
+        if c == "{" then
+          key = value()
+          skip()
+          pos = pos + 1 -- the colon
+        end
+        out[key] = value()
+        skip()
+        local sep = string.sub(text, pos, pos)
+        pos = pos + 1
+      until sep ~= ","
+      return out
+    elseif c == '"' then
+      local i = pos + 1
+      while string.sub(text, i, i) ~= '"' do i = i + (string.sub(text, i, i) == "\\" and 2 or 1) end
+      local s = string.sub(text, pos + 1, i - 1)
+      pos = i + 1
+      return (string.gsub(s, "\\(.)", "%1"))
+    end
+    local word = string.match(text, "^[%w%.%+%-]+", pos)
+    pos = pos + #word
+    if word == "true" or word == "false" then return word == "true" end
+    return assert(tonumber(word), "bad JSON at " .. pos)
+  end
+  return value()
+end
+
+--- The rules that the server and the addon are both tested with.
+local function readContract()
+  local f = assert(io.open("tools/addon/aura-rules-contract.json"))
+  local contract = parse(f:read("*a"))
+  f:close()
+  return contract
+end
+
+return { game = game, firstButton = firstButton, hidden = hidden, readContract = readContract, raidFrame = raidFrame }

@@ -244,6 +244,14 @@ test('a sim waits only so long, or until it is stopped; the look-up goes on', { 
   release();
   assert.equal(missingPieces((await tiers.of(ABYSS)).sets), '');
   assert.equal(w.api.calls.length, 13 + 65, 'one look-up for all of them');
+
+  // A pull began before it was asked: Blizzard isn't.
+  const idle = world();
+  idle.api.season(2055);
+  const pull = new AbortController();
+  pull.abort();
+  assert.deepEqual((await idle.make().of(ABYSS, { signal: pull.signal })).sets, {});
+  assert.equal(idle.api.calls.length, 0);
 });
 
 test('a damaged or strange file is asked for anew, and a folder that cannot be written asks once', async () => {

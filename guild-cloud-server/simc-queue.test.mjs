@@ -900,6 +900,8 @@ test("tier pieces: Blizzard's first, then pasted sims of this season's raid", ()
   assert.deepEqual(tierSets({ known }), { PALADIN: { HEAD: 9001, SHOULDER: 8002 }, MAGE: { HEAD: 9101 } });
   assert.deepEqual(known, { PALADIN: { HEAD: 9001 }, MAGE: { HEAD: 9101 } }, 'left as it was');
   assert.deepEqual(tierSets(), { PALADIN: { HEAD: 8001, SHOULDER: 8002 } });
+  const both = { ...table, raids: [...table.raids, { id: 1327, name: 'The Worldcore', bosses: [] }] };
+  assert.deepEqual(simContent({ table: both, sims, settings: {}, content: 'raid-myth' }).content.pastRaids, [1317, 1320, 1324]);
 });
 
 test('the weekly run sims the same gear again when there is something new to sim: tier pieces, a raid', async () => {
