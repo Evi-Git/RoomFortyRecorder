@@ -11,7 +11,7 @@ export type Answer<T> =
 
 const ipc = window.electron.ipcRenderer;
 
-const call = async <T>(
+export const call = async <T>(
   request: Record<string, unknown>,
 ): Promise<Answer<T>> => {
   try {

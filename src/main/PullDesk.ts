@@ -4,6 +4,7 @@ import zlib from 'zlib';
 import { app } from 'electron';
 import { promisify } from 'util';
 import axios from 'axios';
+import { boardPictureBytes, boardPictureUrl } from './boardPicture';
 import ConfigService from 'config/ConfigService';
 import CloudClient from 'storage/CloudClient';
 import { METER_RULES_VERSION } from 'parsing/MeterRules';
@@ -268,6 +269,10 @@ export type PullDeskRequest =
   | { action: 'planBosses' }
   | { action: 'planDebuffs'; encounterId: number; difficultyId: number }
   | { action: 'auraList' }
+  | { action: 'boardsList' }
+  | { action: 'boardPeople' }
+  | { action: 'boardPic'; name: string }
+  | { action: 'boardPicUpload'; data: string }
   | { action: 'planItems'; ids: number[] }
   | { action: 'planRoster'; encounterId: number; difficultyId: number }
   | { action: 'rosterReport' }
@@ -1834,6 +1839,38 @@ export default class PullDesk {
       // documents (docGet/docOps with type 'auras').
       case 'auraList':
         return client.pullDeskRequest('get', '', undefined, { area: 'auras' });
+      // The strategy board (boards.mjs); the guides themselves are shared
+      // documents (docGet/docOps with type 'boards').
+      case 'boardsList':
+        return client.pullDeskRequest('get', '', undefined, { area: 'boards' });
+      case 'boardPeople':
+        return client.pullDeskRequest('get', '/people', undefined, {
+          area: 'boards',
+        });
+      case 'boardPic':
+        return boardPictureUrl(request.name, (name) =>
+          client.pullDeskRequest<ArrayBuffer>(
+            'get',
+            `/pic/${name}`,
+            undefined,
+            {
+              area: 'boards',
+              responseType: 'arraybuffer',
+              timeout: 60000,
+            },
+          ),
+        );
+      case 'boardPicUpload':
+        return client.pullDeskRequest(
+          'post',
+          '/pic',
+          boardPictureBytes(request.data),
+          {
+            area: 'boards',
+            contentType: 'application/octet-stream',
+            timeout: 60000,
+          },
+        );
       case 'planItems':
         return client.pullDeskRequest(
           'post',

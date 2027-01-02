@@ -18,6 +18,7 @@ import {
   HardHat,
   Home,
   LayoutDashboard,
+  Map as MapIcon,
   Plus,
   Radio,
   ScrollText,
@@ -61,6 +62,8 @@ const tabIcon = (tab: Tab) => {
       return <Home size={ICON} />;
     case Pages.Plans:
       return <CalendarClock size={ICON} />;
+    case Pages.Board:
+      return <MapIcon size={ICON} />;
     case Pages.Roster:
       return <Users size={ICON} />;
     case Pages.Calendar:

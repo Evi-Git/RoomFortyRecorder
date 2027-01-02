@@ -202,6 +202,8 @@ export const tabLabel = (tab: Tab): string => {
       return 'Home';
     case Pages.Plans:
       return 'Cooldown plans';
+    case Pages.Board:
+      return 'Strategy';
     case Pages.Roster:
       return 'Roster';
     case Pages.Calendar:

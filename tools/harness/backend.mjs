@@ -187,7 +187,7 @@ export const startBackend = async ({
   };
   const child = spawn(
     process.execPath,
-    ['--import', path.join(here, 'aws-stub.mjs'), path.join(repo, 'guild-cloud-server/server.mjs')],
+    ['--import', pathToFileURL(path.join(here, 'aws-stub.mjs')).href, path.join(repo, 'guild-cloud-server/server.mjs')],
     { env, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   const serverLog = [];

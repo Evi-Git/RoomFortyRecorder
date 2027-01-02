@@ -27,6 +27,7 @@ jest.mock('../../renderer/plans/PlansPage', () => () => null);
 jest.mock('../../renderer/roster/RosterPage', () => () => null);
 jest.mock('../../renderer/calendar/CalendarPage', () => () => null);
 jest.mock('../../renderer/loot/LootPage', () => () => null);
+jest.mock('../../renderer/board/BoardPage', () => () => null);
 jest.mock('../../renderer/AdminPage', () => () => null);
 jest.mock('../../renderer/LivePage', () => () => null);
 jest.mock('../../renderer/InstantReplay', () => () => null);

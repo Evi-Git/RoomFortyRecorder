@@ -233,6 +233,14 @@ export const PREF = {
     'Spell timeline spells hidden, JSON number[].',
   ),
 
+  // Strategy board (board/*)
+  boardGuide: def(
+    'rf-board-guide',
+    'local',
+    'Strategy board: last guide opened, "encounterId-difficultyId".',
+  ),
+  boardMine: def('rf-board-mine', 'local', 'Strategy board: "My jobs" is on.'),
+
   // Shell
   page: def(
     'rf-page',

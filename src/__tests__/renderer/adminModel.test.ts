@@ -714,6 +714,13 @@ describe('describeAudit', () => {
     expect(edit('auras/always')).toBe(
       'Evi made 3 aura sound edits for every fight',
     );
+    // Strategy guides, one per boss and difficulty.
+    expect(edit('boards/3182-16', 2)).toBe(
+      "Evi made 2 strategy guide edits on Belo'ren, Child of Al'ar (Mythic)",
+    );
+    expect(edit('boards/3009-15', 1)).toBe(
+      'Evi made 1 strategy guide edit on boss 3009 (Heroic)',
+    );
     // Wave 4: the calendar's documents.
     expect(edit('calendar/config', 2)).toBe('Evi made 2 calendar edits');
     expect(edit('calendar/away', 1)).toBe('Evi made 1 time away edit');

@@ -124,6 +124,7 @@ const docWords = (type: string, id: string) => {
   if (type === 'setup') return `the setup${weekWords(id)}`;
   if (type === 'signups') return `raid answers${weekWords(id)}`;
   if (type === 'auras') return 'aura sounds';
+  if (type === 'boards') return 'a strategy guide';
   if (type === 'roster') return 'the raid team';
   if (type === 'calendar')
     return id === 'away' ? 'time away' : 'the raid calendar';
@@ -721,6 +722,17 @@ export const useSharedDoc = <T>(
         trySubscribe();
         catchUp();
         wakePump();
+        return;
+      }
+      if (event === 'boards' && type === 'boards') {
+        // A guide was made, shown or hidden. Hiding one takes everyone off its
+        // live changes (docs/StrategyBoard.md): follow it again. One we were
+        // refused may be open to us now.
+        trySubscribe().then(() => {
+          if (stopped) return;
+          if (ref.current.loadFailed) loadIfFailed();
+          else catchUp();
+        });
         return;
       }
       if (event !== 'doc') return;

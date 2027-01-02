@@ -4019,6 +4019,14 @@ scenes.push(
 );
 
 // --- wave 3: report ---
+import {
+  BOARD_BOSS_NAME,
+  BOARD_ENCOUNTER,
+  BOARD_GUIDE,
+  boardGuideOps,
+  boardPicture,
+  boardRosterOps,
+} from './fixtures/board.mjs';
 import { rosterReportFixture } from './fixtures/roster-report.mjs';
 
 const reportInit = (opts = {}) => ({ answers: { 'pullDesk:rosterReport': rosterReportFixture(opts) } });
@@ -5840,3 +5848,134 @@ scenes.push({
     await t.settle(500);
   },
 });
+
+// --- the strategy board --------------------------------------------------------
+// A made-up team and guide (fixtures/board.mjs), written through the doc API
+// as an officer would; the boss list and the harness user's card are theirs too.
+const BOARD_ME = '100000000000000001';
+
+async function docOps(t, type, id, ops) {
+  for (let i = 0; i < ops.length; i += 200) {
+    const doc = await t.ipc({ action: 'docGet', type, id });
+    const r = await t.ipc({
+      action: 'docOps',
+      type,
+      id,
+      opId: `seed-${Date.now()}-${i}`,
+      baseVersion: doc?.data?.version ?? 0,
+      ops: ops.slice(i, i + 200),
+    });
+    if (!r?.ok)
+      throw new Error(`harness: seeding ${type}/${id} failed: ${r?.error}`);
+  }
+}
+
+/** Seed the team and the guide, and open the page on it. `mine`: My jobs on. */
+async function openBoard(
+  t,
+  {
+    mine = false,
+    guide = BOARD_GUIDE,
+    seed = true,
+    wait = '[data-thing]',
+  } = {},
+) {
+  if (seed) {
+    const team =
+      (await t.ipc({ action: 'docGet', type: 'roster', id: 'team' }))?.data
+        ?.data ?? {};
+    const old = ['chars', 'players'].flatMap((s) =>
+      Object.keys(team[s] ?? {}).map((id) => ({ op: 'del', path: [s, id] })),
+    );
+    if (old.length) await docOps(t, 'roster', 'team', old);
+    await docOps(t, 'roster', 'team', boardRosterOps(BOARD_ME));
+    const pic = await t.ipc({ action: 'boardPicUpload', data: boardPicture() });
+    if (!pic?.ok)
+      throw new Error(`harness: the map picture was refused: ${pic?.error}`);
+    const was =
+      (await t.ipc({ action: 'docGet', type: 'boards', id: BOARD_GUIDE }))?.data
+        ?.data ?? {};
+    const gone = ['items', 'pages', 'groups'].flatMap((s) =>
+      Object.keys(was[s] ?? {}).map((id) => ({ op: 'del', path: [s, id] })),
+    );
+    if (gone.length) await docOps(t, 'boards', BOARD_GUIDE, gone);
+    await docOps(t, 'boards', BOARD_GUIDE, boardGuideOps(pic.data.pic));
+  }
+  await t.page.evaluate(
+    ([id, on]) => {
+      localStorage.setItem('rf-board-guide', id);
+      localStorage.setItem('rf-board-mine', on ? '1' : '0');
+      sessionStorage.setItem('rf-page', 'Board');
+    },
+    [guide, mine],
+  );
+  await t.page.reload();
+  await t.page
+    .getByRole('main', { name: 'Strategy' })
+    .waitFor({ timeout: 20000 });
+  if (wait) await t.page.locator(wait).first().waitFor({ timeout: 20000 });
+  await t.settle(800);
+}
+
+/** Without Warcraft Logs the season has no bosses: name ours. */
+const BOARD_INIT = {
+  answers: {
+    'pullDesk:planBosses': {
+      ok: true,
+      data: {
+        bosses: [
+          {
+            encounterId: BOARD_ENCOUNTER,
+            encounterName: BOARD_BOSS_NAME,
+            difficultyId: 16,
+            pulls: 3,
+            kills: 0,
+            lastPullAt: 1,
+            hasTimeline: false,
+          },
+        ],
+      },
+    },
+  },
+};
+
+scenes.push(
+  {
+    name: 'board-read',
+    shows:
+      'Strategy: reading the first page of a guide, with a map picture, 20 raiders and a text with chips',
+    init: BOARD_INIT,
+    steps: (t) => openBoard(t),
+  },
+  {
+    name: 'board-read-small',
+    shows: 'Strategy: the same page at 1280x720',
+    init: BOARD_INIT,
+    viewport: { width: 1280, height: 720 },
+    steps: (t) => openBoard(t),
+  },
+  {
+    name: 'board-read-ring',
+    shows:
+      'Strategy: a page on the plain grid with every other kind of thing, reached with the arrow keys',
+    init: BOARD_INIT,
+    steps: async (t) => {
+      await openBoard(t);
+      await t.page.keyboard.press('ArrowRight');
+      await t.page.keyboard.press('ArrowRight');
+      await t.page.getByRole('heading', { name: /Ring and guards/ }).waitFor();
+      await t.settle(400);
+    },
+  },
+  {
+    name: 'board-my-jobs',
+    shows:
+      'Strategy: My jobs, only my pages, my group lit up and the others dimmed',
+    init: BOARD_INIT,
+    steps: async (t) => {
+      await openBoard(t, { mine: true });
+      await t.page.getByRole('button', { name: /Two soaks/ }).click();
+      await t.settle(400);
+    },
+  },
+);

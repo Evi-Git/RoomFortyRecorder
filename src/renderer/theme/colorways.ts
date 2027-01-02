@@ -283,6 +283,27 @@ export const CHART_PALETTE: Record<
   },
 };
 
+/**
+ * The strategy board's ink, the same in every colorway: it is drawn on map
+ * pictures as well as on our own grid. Every mark has a `halo` around it, so
+ * it reads on a dark and on a light map.
+ */
+export const BOARD_INK = {
+  red: '#E5484D',
+  orange: '#F2762E',
+  yellow: '#F5C518',
+  green: '#3FB950',
+  teal: '#2DB8A8',
+  blue: '#3B8EEA',
+  purple: '#9B6DF0',
+  pink: '#EC6CB9',
+  white: '#F8FAFC',
+  gray: '#9AA4B2',
+  black: '#16181D',
+} as const;
+/** Around ink: dark, except around black. */
+export const BOARD_HALO = { dark: '#0B0D11', light: '#F8FAFC' } as const;
+
 type Semantic = {
   success: string;
   successBorder: string;

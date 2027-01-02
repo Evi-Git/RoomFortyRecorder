@@ -35,6 +35,13 @@ export type PageTargets = {
     week?: string;
     view?: 'timeline' | 'grid' | 'mine' | 'versions' | 'auras';
   };
+  /** A strategy guide: boss and difficulty, a page, "My jobs" on. */
+  [Pages.Board]: {
+    encounterId: number;
+    difficultyId: number;
+    pageId?: string;
+    mine?: boolean;
+  };
   /** The Roster page at a tab; Setups at a difficulty and raid week. */
   [Pages.Roster]: {
     tab: 'team' | 'setups' | 'report';
