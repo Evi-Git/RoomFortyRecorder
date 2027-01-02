@@ -1102,5 +1102,6 @@ export const createJournal = ({ storage, env, fetchImpl = fetch, wcl = null, bos
     return talentInFlight.get(specId);
   };
 
-  return { configured, encounter, spell, spells, raw, talents, icon, names, items, instance, encounterLoot, journalIdOf };
+  // `gameData`: `api` for tier-sets.mjs, null for what Blizzard doesn't have.
+  return { configured, encounter, spell, spells, raw, talents, icon, names, items, instance, encounterLoot, journalIdOf, gameData: api };
 };

@@ -728,8 +728,9 @@ used for the gear only while SimC's path is set.
    ```
 
    It says whether SimC starts, its version and game version, how many threads a
-   sim uses, and about how long a whole raid takes for one character. If it
-   gives no result, run `vc_redist.x64.exe` from the SimC folder once.
+   sim uses, about how long a whole raid takes for one character, and which tier
+   pieces are missing (below). If it gives no result, run `vc_redist.x64.exe`
+   from the SimC folder once.
 
 To see how close we are to Raidbots, give it a Droptimizer report (its link, or
 a saved `data.json`):
@@ -742,6 +743,27 @@ It sims the same gear and rows here and lists each gain next to Raidbots', and
 whether the two agree within their errors. Only numbers are read from the
 report. A whole report takes about as long as a character's sim, so don't run it
 during a raid: unlike the server, the check doesn't stop for one.
+
+### Tier pieces
+
+A tier token is simmed as the piece it gives, and a drop for a tier slot also as
+its catalyst version. The five pieces of each class come from Blizzard's item
+sets, with the same keys as the armory: about 80 small requests before the first
+sim of a new raid, then none. What Blizzard doesn't have yet is asked for again
+once a day (after an hour if Blizzard didn't answer). Until then the sims leave
+those tokens and catalyst versions out and say so, unless a pasted Raidbots sim
+of that raid happens to name the piece. The pieces are kept in
+`<storage>/loot/tier-sets.json`; to start over, delete it and restart the server.
+
+The check's last line says how it stands for the raid that is open, or for the
+next one from a week before it opens:
+
+```
+Tier pieces of The Worldcore: Blizzard has none for Mage (head), Rogue. Without them, …
+```
+
+It asks Blizzard for what is missing right away, which takes up to half a minute
+the first time. A raid's set numbers are in `tier-sets.mjs` ([NewRaid.md](NewRaid.md)).
 
 ### A new patch, updating, going back
 

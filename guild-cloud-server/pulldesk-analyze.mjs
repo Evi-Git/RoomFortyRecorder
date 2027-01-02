@@ -171,6 +171,7 @@ const readDamage = (entry) => {
     sourceName: args[2],
     destGuid: args[5],
     destName: args[6],
+    destFlags: Number(args[7]),
     spellId: hasSpell ? Number.parseInt(args[9], 10) : 1,
     spellName: hasSpell ? args[10] : 'Melee',
     infoGuid: args[advanced],
@@ -299,6 +300,135 @@ export const parseNote = (noteText, rosterNames) => {
   return result;
 };
 
+// ---- The boss's health, finely (pace.mjs) ----------------------------------------
+
+/** Seconds between two values of the line, and the most values it has (20 minutes). */
+export const PACE_STEP = 3;
+export const PACE_MAX_POINTS = 400;
+// A boss first hit later than this was not there from the start.
+const PACE_START_SECONDS = 10;
+// Another boss: this much of the boss's health, and at most this many of its
+// kind (the timelines' rule, boss-timeline-extract.mjs).
+const BOSS_SHARE = 0.3;
+const BOSS_COPIES = 3;
+// A rise of this much (20 points) above its lowest is a second health bar. After
+// a smaller heal the line goes on.
+const HEALED = 200;
+// The line ends where the boss was last this far above its lowest: a pull that
+// reaches the second bar sooner would read as almost a whole bar behind.
+const BEFORE_HEALED = 100;
+// The addon knows a cut line by its end, over 6 s before the pull's (Pace.lua).
+const CUT_SECONDS = 7;
+// More health than this lost in a stretch without a hit: part of the log is missing.
+const UNSEEN_SECONDS = 15;
+const UNSEEN_DROP = 50;
+// Friendly, or under a player's control.
+const NOT_AN_ENEMY = 0x10 | 0x100;
+
+/**
+ * Collects the hits on enemies and makes the report's `pace` of them:
+ *   { step, bosses, npc, left, hp, healed? }  one boss, hit from the start on
+ *   { step, bosses }                          several (2 or more), or none clear (0)
+ * `hp`: its health in tenths of a percent, comma-separated, one value every
+ * `step` seconds from the pull on; it ends shortly before the boss got a second
+ * health bar (`healed`), or where it lost some that the log doesn't show. `left`:
+ * its health when the pull ended.
+ */
+const paceReader = () => {
+  const units = new Map(); // guid -> { npc, max, samples: [t, health][] or null }
+  const hit = (t, { destGuid, destFlags, currentHp, maxHp }) => {
+    if (!(t >= 0) || destFlags & NOT_AN_ENEMY || !(maxHp > 0) || !Number.isFinite(currentHp)) return;
+    let unit = units.get(destGuid);
+    if (!unit) {
+      unit = { npc: npcIdFromGuid(destGuid), max: 0, samples: t <= PACE_START_SECONDS ? [] : null };
+      units.set(destGuid, unit);
+    }
+    unit.max = Math.max(unit.max, maxHp);
+    // A clock set back mid-pull: what was seen first counts.
+    if (unit.samples && !(unit.samples.at(-1)?.[0] > t)) unit.samples.push([t, Math.min(1000, (1000 * currentHp) / maxHp)]);
+  };
+
+  /** `duration`: null when the log has no end, so nobody knows how the pull went. */
+  const result = (duration, kill) => {
+    const none = { step: PACE_STEP, bosses: 0 };
+    const all = [...units.values()];
+    const boss = all.reduce((top, u) => (u.samples && !(top?.max >= u.max) ? u : top), null);
+    if (!boss || duration === null) return none;
+    const copies = new Map();
+    all.forEach((u) => copies.set(u.npc, (copies.get(u.npc) ?? 0) + 1));
+    const others = all.filter(
+      (u) => u !== boss && u.max >= boss.max * BOSS_SHARE && (u.npc === boss.npc || copies.get(u.npc) <= BOSS_COPIES),
+    );
+    // Something small was hit first, and the boss came later.
+    if (others.some((u) => boss.max < u.max * BOSS_SHARE)) return none;
+    if (others.length) return { ...none, bosses: others.length + 1 };
+
+    const last = boss.samples.at(-1);
+    const left = kill ? 0 : Math.round(last[1]);
+    const points = [[0, 1000]];
+    let low = points[0];
+    let healed = false;
+    let until = Math.round(duration);
+    for (const next of [...boss.samples, [Math.max(duration, last[0]), left]]) {
+      const before = points.at(-1);
+      healed = next[1] >= low[1] + HEALED;
+      if (healed || (next[0] - before[0] > UNSEEN_SECONDS && before[1] - next[1] > UNSEEN_DROP)) {
+        // Only what came before the lowest: the new bar may fill over some seconds.
+        const end = healed ? points.slice(0, points.indexOf(low)).findLast((p) => p[1] >= low[1] + BEFORE_HEALED) : before;
+        until = Math.min(end[0], until - CUT_SECONDS);
+        break;
+      }
+      if (next[1] <= low[1]) low = next;
+      points.push(next);
+    }
+    const count = Math.min(PACE_MAX_POINTS, Math.floor(until / PACE_STEP) + 1);
+    const hp = [];
+    for (let i = 0, at = 0; i < count; i += 1) {
+      const t = i * PACE_STEP;
+      while (points[at + 1]?.[0] <= t) at += 1;
+      const [[t0, from], [t1, to]] = [points[at], points[at + 1] ?? [Infinity, points[at][1]]];
+      hp.push(Math.round(from + ((to - from) * (t - t0)) / (t1 - t0)));
+    }
+    return { ...none, bosses: 1, npc: boss.npc, left, hp: hp.join(','), ...(healed ? { healed } : {}) };
+  };
+  return { hit, result };
+};
+
+// The pull's length in seconds, as the report gives it.
+const lengthOf = (start, end) => Math.round((end.fightMs > 0 ? end.fightMs / 1000 : (end.ms - start.ms) / 1000) * 10) / 10;
+
+const ON_AN_ENEMY = / {2}(?:SPELL|RANGE|SWING)_(?:PERIODIC_|BUILDING_)?DAMAGE(?:_LANDED)?,[^,]*,(?:"[^"]*"|[^,]*),[^,]*,[^,]*,(?:Creature|Vehicle)-/;
+
+/**
+ * Only the report's `pace`, for reports from before it existed: the same answer
+ * as analyzePull's without reading the rest of the log.
+ * @param {Iterable<string>} lines
+ */
+export const readPace = (lines) => {
+  const pace = paceReader();
+  let start = null;
+  for (const raw of lines) {
+    const marks = raw.includes(start ? 'ENCOUNTER_END' : 'ENCOUNTER_START');
+    if (!marks && !(start && ON_AN_ENEMY.test(raw))) continue;
+    let entry = null;
+    try {
+      entry = parseLine(raw);
+    } catch {
+      // One malformed line, as in analyzePull.
+    }
+    if (!entry || !Number.isFinite(entry.ms)) continue;
+    if (!start) {
+      if (entry.event === 'ENCOUNTER_START') start = { ms: entry.ms };
+    } else if (entry.event === 'ENCOUNTER_END') {
+      return pace.result(lengthOf(start, { ms: entry.ms, fightMs: Number(entry.args[6]) }), entry.args[5] === '1');
+    } else {
+      const hit = readDamage(entry);
+      if (hit && isNpcGuid(hit.destGuid) && hit.infoGuid === hit.destGuid) pace.hit((entry.ms - start.ms) / 1000, hit);
+    }
+  }
+  return pace.result(null);
+};
+
 // ---- The analysis ---------------------------------------------------------------
 
 const HIT_HISTORY = 8;
@@ -349,6 +479,7 @@ export const analyzePull = (logText, options = {}) => {
   const npcMaxHp = new Map(); // npcId -> max hp
   const npcHp = new Map(); // npcId -> { t, current, max }
   const hpSamples = []; // [t, npcId, pct]
+  const pace = paceReader();
   const avoidableHits = new Map(); // name -> { hits, damage, bySpell }
   // Gear and auras at the pull, per raider (consumables.mjs).
   const prep = new Map(); // guid -> rawPrep
@@ -488,6 +619,7 @@ export const analyzePull = (logText, options = {}) => {
         Number.isFinite(hit.maxHp) &&
         hit.maxHp > 0
       ) {
+        pace.hit(t, hit);
         const npcId = npcIdFromGuid(hit.destGuid);
         npcMaxHp.set(npcId, Math.max(npcMaxHp.get(npcId) || 0, hit.maxHp));
         npcHp.set(npcId, { t, current: hit.currentHp, max: hit.maxHp });
@@ -816,6 +948,7 @@ export const analyzePull = (logText, options = {}) => {
     duration: Math.round(duration * 10) / 10,
     bossPercent,
     bossHpCurve,
+    pace: pace.result(end ? lengthOf(start, end) : null, end?.success),
     roster,
     deaths: deaths.map((death) => ({
       ...death,

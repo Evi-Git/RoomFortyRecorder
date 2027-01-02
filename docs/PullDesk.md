@@ -276,6 +276,32 @@ only captured on retail raid difficulties, and the server only reports on
 the difficulties in `GUILD_CLOUD_PULLDESK_DIFFICULTIES` (Normal, Heroic and
 Mythic by default; `mythic-only` for just Mythic).
 
+## The boss's health line (for the addon's pace bar)
+
+Next to the coarse `bossHpCurve` on the report page (whole percents, at most one
+every 5 s, the enemy with the most health), every report has `pace`:
+`{ step: 3, bosses, npc, left, hp, healed? }`. `hp` is the boss's health in tenths of
+a percent every 3 s, `left` what it had at the end, `healed` says it got a second health
+bar (20 points or more above its lowest). `hp` then stops where the boss was last 10 points
+above that lowest, as a pull that gets to the new bar sooner would read as almost a whole
+bar behind. After a smaller heal it goes on. What the addon gets of it: [AddonSync.md](AddonSync.md#pace).
+
+- **One boss.** The boss is the enemy with the most health among those hit in the
+  first 10 s. `bosses` counts it and every other enemy with at least 30% of its health,
+  unless there are more than 3 of that kind. Only with exactly 1 there is an `hp`.
+  0: nobody clear (the boss came later, or the log has no end). Friends and
+  whatever a raider controls don't count.
+- **Holes.** If the boss lost more than 5 points in over 15 s without a hit in the
+  log, `hp` stops there instead of making it up.
+- **Older reports** get it from their logs, once. After an update the server reads the
+  kept logs (30 days) again: a minute after the start with the clean-up, one pull at a
+  time, first the last kill and the best wipe of each boss, and only while nothing else
+  is being analyzed or uploaded. Our own sims don't stop for it. It adds `pace` and
+  leaves the rest of the report as it is. A restart goes on where it stopped (`[pace]
+  Reading the boss's health in N older pulls`). Pulls whose log is gone stay without.
+- **Going back to an older server** is safe. It ignores `pace`; a report it makes
+  anew has none, and is read again after the next update (`prepVersion` on the pull).
+
 ## Boss timelines (for cooldown plans)
 
 `GET /api/guild/:guild/plans/timeline?encounterId=&difficultyId=[&pullId=]`
