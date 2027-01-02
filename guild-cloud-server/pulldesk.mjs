@@ -2734,6 +2734,9 @@ export const createPullDesk = (options) => {
     journalIdOf: (encounterId) => Number(index.bosses?.[String(encounterId)]?.journalId) || null,
     bossName: (encounterId) => bossName(encounterId),
   };
+  // The season's raid bosses in raid order, pulled or not, for the strategy board (boards.mjs).
+  const raidBosses = async () =>
+    seasonBosses((await season.zone().catch(() => null))?.encounters || null, []).map(({ encounterId, name }) => ({ encounterId, name }));
   // What a restart would interrupt (server-update.mjs): "Boss pull 12".
   const activeWork = () => {
     const label = (pull) => `${pull.encounterName || `Encounter ${pull.encounterId}`}${pull.pullNumber ? ` pull ${pull.pullNumber}` : ''}`;
@@ -2777,6 +2780,7 @@ export const createPullDesk = (options) => {
     prepOf,
     itemInfo,
     lootJournal,
+    raidBosses,
     activeWork,
     busy,
     readFullLog,
