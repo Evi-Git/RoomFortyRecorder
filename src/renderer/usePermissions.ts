@@ -67,8 +67,18 @@ export const refreshPermissions = () => {
 };
 
 /** The server says this person's permissions changed (or they were signed out). */
-const onLive = ({ event }: { event: string }) => {
-  if (event !== 'permissions' && event !== 'signedOut' && event !== 'resync')
+const onLive = ({ event, data }: { event: string; data?: unknown }) => {
+  // Asked before we were connected (a cold start): the answer comes now.
+  const connected =
+    !current &&
+    event === 'liveStatus' &&
+    (data as { state?: string } | null)?.state === 'open';
+  if (
+    event !== 'permissions' &&
+    event !== 'signedOut' &&
+    event !== 'resync' &&
+    !connected
+  )
     return;
   if (inFlight) askAgain = true;
   else refreshPermissions();

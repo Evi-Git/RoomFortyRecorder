@@ -52,7 +52,7 @@ const OLD =
   'The guild server needs an update for strategy guides. Ask the owner to run the server update.';
 
 /** Names of the bosses the guild has pulled, for ones outside the season's list. */
-const usePulledBosses = () => {
+const usePulledBosses = (viewAs: string) => {
   const [names, setNames] = React.useState<ReadonlyMap<number, string>>(
     new Map(),
   );
@@ -71,14 +71,19 @@ const usePulledBosses = () => {
     ask();
     const stop = subscribeLive(({ event, data }) => {
       const open = (data as { state?: string } | null)?.state === 'open';
-      if (failed && (event === 'resync' || (event === 'liveStatus' && open)))
+      if (
+        failed &&
+        (event === 'resync' ||
+          event === 'permissions' ||
+          (event === 'liveStatus' && open))
+      )
         ask();
     });
     return () => {
       live = false;
       stop();
     };
-  }, []);
+  }, [viewAs]);
   return names;
 };
 
@@ -95,10 +100,11 @@ const BoardPage = () => {
   // Until we know, as for a raider: nothing of a hidden guide is asked for.
   const canEdit = permissions !== null && allows(permissions, 'planEditAll');
   const { active } = React.useContext(TabContext);
-  const list = useBoardList(permissions?.viewAs ?? '');
-  const names = useBoardPeople();
+  const viewAs = permissions?.viewAs ?? '';
+  const list = useBoardList(viewAs);
+  const names = useBoardPeople(list.status === 'ready', viewAs);
   const { people } = names;
-  const pulled = usePulledBosses();
+  const pulled = usePulledBosses(viewAs);
 
   // ---- Which guide ------------------------------------------------------------------
   // Read once: another tab may save another one.
@@ -144,13 +150,23 @@ const BoardPage = () => {
   const difficulties = DIFFICULTIES.filter((d) =>
     at && canEdit && d !== 17 ? true : at && hasGuide(at.encounterId, d),
   );
+  const broken = guides
+    .filter((g) => g.broken)
+    .map(
+      (g) =>
+        `${bosses.get(g.encounterId)} (${DIFFICULTY_LABEL[g.difficultyId]})`,
+    );
   const pickBoss = (encounterId: number) => {
     const same = at && boardId(encounterId, at.difficultyId);
     const other = guides.find((g) => g.encounterId === encounterId)?.id;
+    const keeps =
+      hasGuide(encounterId, at?.difficultyId) ||
+      // An officer may start one, but LFR has no guides of its own.
+      (canEdit && at?.difficultyId !== 17);
     pick(
-      same && (canEdit || hasGuide(encounterId, at.difficultyId))
+      same && keeps
         ? same
-        : (other ?? null),
+        : (other ?? (canEdit ? boardId(encounterId, 16) : null)),
     );
   };
 
@@ -266,7 +282,7 @@ const BoardPage = () => {
     // Without them everyone would be "no longer on the roster".
     body = (
       <ErrorState
-        error=""
+        error={names.error}
         what="Couldn't load the raiders' names"
         onRetry={names.reload}
       />
@@ -443,16 +459,18 @@ const BoardPage = () => {
                   </option>
                 ))}
               </select>
-              <Segmented
-                label="Difficulty"
-                size="sm"
-                items={difficulties.map((d) => ({
-                  key: String(d),
-                  label: DIFFICULTY_LABEL[d],
-                }))}
-                value={String(at.difficultyId)}
-                onChange={(d) => pick(boardId(at.encounterId, Number(d)))}
-              />
+              {difficulties.length > 0 && (
+                <Segmented
+                  label="Difficulty"
+                  size="sm"
+                  items={difficulties.map((d) => ({
+                    key: String(d),
+                    label: DIFFICULTY_LABEL[d],
+                  }))}
+                  value={String(at.difficultyId)}
+                  onChange={(d) => pick(boardId(at.encounterId, Number(d)))}
+                />
+              )}
               {canEdit && ready && pages.length > 0 && (
                 <>
                   <label className="flex items-center gap-2 text-[13px] text-foreground">
@@ -501,6 +519,12 @@ const BoardPage = () => {
           >
             Dismiss
           </button>
+        </p>
+      )}
+      {canEdit && broken.length > 0 && (
+        <p role="alert" className="m-0 text-[13px] text-warning">
+          The guild server can&apos;t read the guide for {broken.join(', ')}.
+          Its file may be damaged; the owner can restore it from a backup.
         </p>
       )}
       {ready && names.loaded && filtered && myGroups && (

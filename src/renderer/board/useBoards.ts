@@ -25,6 +25,8 @@ export type BoardList = {
   error: string | null;
 };
 
+const SIGNED_OUT = 'Sign in with Discord in Cloud settings.';
+
 const LOADING: BoardList = {
   status: 'loading',
   guides: [],
@@ -66,6 +68,13 @@ export const useBoardList = (
   React.useEffect(() => {
     ask();
     const stop = subscribeLive(({ event, data }) => {
+      if (event === 'signedOut') {
+        // Not ours to see any more, and an answer on its way is old.
+        newest.current += 1;
+        failed.current = true;
+        setList({ ...LOADING, status: 'failed', error: SIGNED_OUT });
+        return;
+      }
       const open =
         event === 'liveStatus' &&
         (data as { state?: string } | null)?.state === 'open';
@@ -91,12 +100,14 @@ export const useBoardList = (
   return { ...list, reload };
 };
 
-export const useBoardPeople = () => {
+/** `on`: false until the server is known to have strategy guides. */
+export const useBoardPeople = (on = true, viewAs = '') => {
   const [state, setState] = React.useState<{
     people: BoardPeople;
     loaded: boolean;
     failed: boolean;
-  }>({ people: {}, loaded: false, failed: false });
+    error: string;
+  }>({ people: {}, loaded: false, failed: false, error: '' });
   const newest = React.useRef(0);
   const failed = React.useRef(false);
 
@@ -108,13 +119,14 @@ export const useBoardPeople = () => {
       failed.current = !r.ok;
       setState((was) =>
         r.ok
-          ? { people: r.data.people, loaded: true, failed: false }
-          : { ...was, failed: true },
+          ? { people: r.data.people, loaded: true, failed: false, error: '' }
+          : { ...was, failed: true, error: r.error },
       );
     });
   }, []);
 
   React.useEffect(() => {
+    if (!on) return undefined;
     ask();
     const stop = subscribeLive(({ event, data }) => {
       const open =
@@ -131,22 +143,26 @@ export const useBoardPeople = () => {
       stop();
       newest.current += 1;
     };
-  }, [ask]);
+  }, [ask, on, viewAs]);
 
   const { active } = React.useContext(TabContext);
   const wasActive = React.useRef(active);
   React.useEffect(() => {
     const back = active && !wasActive.current;
     wasActive.current = active;
-    if (!active) return undefined;
+    if (!active || !on) return undefined;
     if (back) ask();
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') ask();
     }, PEOPLE_MS);
     return () => clearInterval(timer);
-  }, [active, ask]);
+  }, [active, ask, on]);
 
-  return { ...state, reload: ask };
+  const reload = React.useCallback(() => {
+    setState((was) => ({ ...was, failed: false }));
+    ask();
+  }, [ask]);
+  return { ...state, reload };
 };
 
 // The pictures shown last, oldest first. A name is the picture's hash, so a

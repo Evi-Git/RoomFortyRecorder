@@ -152,6 +152,18 @@ describe('useSharedDoc', () => {
     expect(mocked.subscribeDocs).not.toHaveBeenCalled();
   });
 
+  it('opens a guide it was refused once it is shown', async () => {
+    mocked.getDoc.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      error: 'No',
+    } as never);
+    const guide = renderHook(() => useSharedDoc('boards', 'x', EMPTY));
+    await waitFor(() => expect(guide.result.current.status).toBe('failed'));
+    await act(async () => emit('boards'));
+    await waitFor(() => expect(guide.result.current.status).toBe('ready'));
+  });
+
   it('does not load or subscribe without a document id', () => {
     renderHook(() => useSharedDoc('roster', null, EMPTY));
     expect(mocked.getDoc).not.toHaveBeenCalled();

@@ -247,3 +247,33 @@ test('names that failed come with the connection', async () => {
   await emit('liveStatus', { state: 'open' });
   expect(mocked.listPeople).toHaveBeenCalledTimes(asked);
 });
+
+test('signed out: the list goes, and comes back with the connection', async () => {
+  mocked.listBoards.mockResolvedValue(boards('1-16'));
+  const { result } = renderHook(() => useBoardList());
+  await settle();
+  await emit('signedOut');
+  expect(result.current).toMatchObject({ status: 'failed', guides: [] });
+  await emit('liveStatus', { state: 'open' });
+  expect(result.current.status).toBe('ready');
+});
+
+test('names are not asked for from an older server, and say what failed', async () => {
+  mocked.listPeople.mockClear();
+  mocked.listPeople.mockResolvedValue(no());
+  const { result, rerender } = renderHook(
+    ({ on, as }) => useBoardPeople(on, as),
+    { initialProps: { on: false, as: 'raider' } },
+  );
+  await settle();
+  await emit('permissions');
+  expect(mocked.listPeople).not.toHaveBeenCalled();
+  rerender({ on: true, as: 'raider' });
+  await settle();
+  expect(result.current.failed).toBe(true);
+  expect(result.current.error).not.toBe('');
+  mocked.listPeople.mockResolvedValue(names('Fixture'));
+  rerender({ on: true, as: '' });
+  await settle();
+  expect(result.current.loaded).toBe(true);
+});
