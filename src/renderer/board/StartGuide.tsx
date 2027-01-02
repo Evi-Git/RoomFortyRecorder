@@ -14,10 +14,12 @@ import {
   EMPTY_BOARD,
   sortedPages,
 } from './model';
-import { addPage, copyGuide, newId } from './ops';
+import { addPage, copyGuide, newId, setShown } from './ops';
 
 type Props = {
   guideId: string;
+  /** What is left of it, when its last page was deleted. */
+  data: BoardData;
   guides: BoardListEntry[];
   nameOf: (encounterId: number) => string;
   send: (ops: CollabOp[]) => void;
@@ -26,7 +28,15 @@ type Props = {
   onStarted: (pageId: string) => void;
 };
 
-const Start = ({ guideId, guides, nameOf, send, undo, onStarted }: Props) => {
+const Start = ({
+  guideId,
+  data,
+  guides,
+  nameOf,
+  send,
+  undo,
+  onStarted,
+}: Props) => {
   const sources = guides
     .filter((g) => g.id !== guideId && !g.broken && (g.pages ?? 0) > 0)
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
@@ -45,7 +55,10 @@ const Start = ({ guideId, guides, nameOf, send, undo, onStarted }: Props) => {
 
   const empty = () => {
     const id = newId('p');
-    send(addPage(EMPTY_BOARD, id, null, { title: '', phase: 'Phase 1' }));
+    send([
+      ...(data.shown ? setShown(false) : []),
+      ...addPage(EMPTY_BOARD, id, null, { title: '', phase: 'Phase 1' }),
+    ]);
     onStarted(id);
   };
 
@@ -66,7 +79,7 @@ const Start = ({ guideId, guides, nameOf, send, undo, onStarted }: Props) => {
       setError('That guide has no pages any more.');
       return;
     }
-    send(copyGuide(from));
+    send(copyGuide(from, data));
     onStarted(first);
   };
 

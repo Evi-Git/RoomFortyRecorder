@@ -264,7 +264,12 @@ const Field = ({
   // would send it to the end.
   const seen = React.useRef({ value: '', at: 0 });
 
-  const held = draft && (draft.dirty || draft.saved === stored) ? draft : null;
+  // Once saved it stays as typed, until the text or a name changes.
+  const isHeld = (d: Draft | null): d is Draft =>
+    !!d &&
+    (d.dirty ||
+      (d.saved === stored && d.people === people && d.groups === data.groups));
+  const held = isHeld(draft) ? draft : null;
   const value = held ? held.shown : toShown(stored, people, data.groups);
   const tooLong =
     !!held?.dirty &&
@@ -323,10 +328,9 @@ const Field = ({
   const write = (shown: string) => {
     seen.current = { value: shown, at: area.current?.selectionStart ?? 0 };
     const d = draftRef.current;
-    const base =
-      d && (d.dirty || d.saved === stored)
-        ? d
-        : { before: stored, saved: stored, people, groups: data.groups };
+    const base = isHeld(d)
+      ? d
+      : { before: stored, saved: stored, people, groups: data.groups };
     put({ ...base, shown, dirty: true });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => flushRef.current(), SAVE_MS);
@@ -339,17 +343,19 @@ const Field = ({
 
   const pick = (option: Option) => {
     if (!typing) return;
-    const d = draftRef.current;
-    const label = labelOf(
-      option.id,
-      rosterOf(
-        { ...people, ...d?.people },
-        { ...data.groups, ...d?.groups },
-        stored,
-      ),
+    const d = isHeld(draftRef.current) ? draftRef.current : null;
+    const r = rosterOf(
+      { ...people, ...d?.people },
+      { ...data.groups, ...d?.groups },
+      d?.before ?? stored,
     );
-    const token = `@${label} `;
-    write(value.slice(0, typing.at) + token + value.slice(typing.cursor));
+    const name = `@${labelOf(option.id, r)}`;
+    const after = value.slice(typing.cursor);
+    // What follows could make it a longer name.
+    const m = matchAt(`${name} ${after}`, 0, r);
+    const apart = m?.id === option.id && m.end === name.length ? '' : JOIN;
+    const token = `${name}${apart} `;
+    write(value.slice(0, typing.at) + token + after);
     cursor.current = typing.at + token.length;
     setTyping(null);
   };

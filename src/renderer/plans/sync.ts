@@ -156,10 +156,21 @@ const WHOLE_ITEMS: Record<string, readonly (readonly string[])[]> = {
   ],
 };
 
-/** A strategy guide's new thing for a page or of a group that's gone. */
+/**
+ * In a strategy guide: a new thing for a page or of a group that's gone, or a
+ * new place for one that someone else has made shared (or not shared).
+ */
 const isLost = (doc: unknown, op: CollabOp, type: string) => {
   if (type !== 'boards' || op.op !== 'set') return false;
-  if (op.path.length !== 2 || op.path[0] !== 'items') return false;
+  if (op.path[0] !== 'items') return false;
+  if (op.path.length === 3) {
+    const item = valueAt(doc, op.path.slice(0, 2));
+    return (
+      ['page', 'phase'].includes(op.path[2]) &&
+      item !== undefined &&
+      !Object.hasOwn(item as object, op.path[2])
+    );
+  }
   const { page, kind, gid } = op.value as unknown as Record<string, string>;
   const gone = (section: string, id: string) =>
     valueAt(doc, [section, id]) === undefined;
@@ -199,6 +210,21 @@ export const viewOf = <T = PlanData>(state: SyncState<T>, type: string): T =>
     type,
   );
 
+/** `ops` without those for something that isn't in `root` any more. */
+export const withoutGone = (
+  root: unknown,
+  ops: readonly CollabOp[],
+  type: string,
+): CollabOp[] => {
+  let doc = root;
+  return ops.filter((op) => {
+    if (isHalfMade(doc, op, type)) return false;
+    if (op.op === 'del' && valueAt(doc, op.path) === undefined) return false;
+    doc = applyOp(doc, op);
+    return true;
+  });
+};
+
 /**
  * A `skipGone` batch about to be sent, without its edits to items someone else
  * has removed, so the server doesn't refuse the rest with them. Dropped when
@@ -212,17 +238,12 @@ export const dropGone = <T>(
   const i = state.pending.findIndex((p) => p.opId === opId);
   const batch = state.pending[i];
   if (!batch?.skipGone) return state;
-  let doc = applyWhole(
+  const doc = applyWhole(
     state.base,
     state.pending.slice(0, i).flatMap((p) => p.ops),
     type,
   );
-  const ops = batch.ops.filter((op) => {
-    if (isHalfMade(doc, op, type)) return false;
-    if (op.op === 'del' && valueAt(doc, op.path) === undefined) return false;
-    doc = applyOp(doc, op);
-    return true;
-  });
+  const ops = withoutGone(doc, batch.ops, type);
   if (ops.length === batch.ops.length) return state;
   const pending = [...state.pending];
   pending.splice(i, 1, ...(ops.length ? [{ ...batch, ops }] : []));

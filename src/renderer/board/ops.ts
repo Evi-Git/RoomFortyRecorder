@@ -145,7 +145,7 @@ export const setPhase = (
   if (was === undefined || was === phase) return [];
   const along = pagesIn(data, was) === 1 ? sharedIn(data, was) : [];
   const joins = pagesIn(data, phase) > 0;
-  if (joins && along.length > roomOn(data, { page: id })) return [];
+  if (along.length > roomOn(data, joins ? { page: id } : { phase })) return [];
   return [
     set(['pages', id, 'phase'], phase),
     ...along.map(([iid, item]) =>
@@ -156,13 +156,13 @@ export const setPhase = (
   ];
 };
 
-/** Rename a phase on all its pages and shared things. */
+/** Rename a phase on all its pages and shared things; none when they don't fit. */
 export const renamePhase = (
   data: BoardData,
   from: string,
   to: string,
 ): CollabOp[] =>
-  from === to
+  from === to || sharedIn(data, from).length > roomOn(data, { phase: to })
     ? []
     : [
         ...Object.entries(data.pages)
@@ -415,9 +415,14 @@ export const deleteGroup = (data: BoardData, id: string): CollabOp[] => [
 
 export const setShown = (on: boolean): CollabOp[] => [set(['shown'], on)];
 
-/** Everything of another guide, for one that is still empty. Raiders don't see it yet. */
-export const copyGuide = (from: BoardData): CollabOp[] => [
+/**
+ * Everything of another guide, for one without pages. What deleted pages left
+ * behind goes. Raiders don't see it yet.
+ */
+export const copyGuide = (from: BoardData, into: BoardData): CollabOp[] => [
   set(['shown'], false),
+  ...Object.keys(into.items).map((id) => del(['items', id])),
+  ...Object.keys(into.groups).map((id) => del(['groups', id])),
   ...Object.entries(from.groups).map(([id, g]) => set(['groups', id], g)),
   ...Object.entries(from.pages).map(([id, p]) => set(['pages', id], p)),
   // Not what a deleted page left behind: the server would refuse the batch.

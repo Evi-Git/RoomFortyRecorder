@@ -4,7 +4,7 @@
 import { valueAt } from '../plans/sync';
 import type { CollabOp } from '../plans/model';
 import type { MergeUndo } from '../plans/usePlanDoc';
-import { BOARD_LIMITS, BoardData, BoardPage } from './model';
+import { BOARD_LIMITS, BoardData } from './model';
 
 /** Words, each space or line break, and chips (`@{id}`). */
 const cut = (text: string): string[] =>
@@ -93,84 +93,123 @@ const isList = (v: unknown): v is string[] => Array.isArray(v);
 const sameAs = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** The pages `ops` would take away with what someone else put on them. */
-const pagesKept = (
+const pathOf = (op: CollabOp) => op.path.join('/');
+const isPlain = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The pages (or groups) `ops` would take away with what someone else did to them. */
+const keptIn = (
+  section: 'pages' | 'groups',
   ops: CollabOp[],
   wroteAt: (op: CollabOp) => unknown,
   doc: BoardData,
 ) => {
-  const goes = new Set(
-    ops.filter((o) => o.op === 'del').map((o) => o.path.join('/')),
-  );
+  const goes = new Set(ops.filter((o) => o.op === 'del').map(pathOf));
+  const fields =
+    section === 'pages'
+      ? ['title', 'phase', 'text', 'pic']
+      : ['name', 'color', 'who'];
   const isKept = (op: CollabOp) => {
-    const [section, id] = op.path;
-    if (op.op !== 'del' || section !== 'pages' || op.path.length !== 2)
+    const id = op.path[1];
+    if (op.op !== 'del' || op.path[0] !== section || op.path.length !== 2)
       return false;
-    const now = doc.pages[id];
-    const was = wroteAt(op) as BoardPage | undefined;
-    if (!now || !was) return false;
+    const now: unknown = doc[section][id];
+    const was = wroteAt(op);
+    if (!isPlain(now) || !isPlain(was)) return false;
     return (
-      (['title', 'phase', 'text', 'pic'] as const).some(
-        (field) => now[field] !== was[field],
-      ) ||
+      fields.some((field) => !sameAs(now[field], was[field])) ||
       Object.entries(doc.items).some(
-        ([iid, item]) => item.page === id && !goes.has(`items/${iid}`),
+        ([iid, item]) =>
+          (section === 'pages'
+            ? item.page === id
+            : item.kind === 'group' && item.gid === id) &&
+          !goes.has(`items/${iid}`),
       )
     );
   };
   return ops.filter(isKept).map((op) => op.path[1]);
 };
 
+/** A thing set back whole, with what someone else changed of it since. */
+const thingBack = (back: unknown, wrote: unknown, now: unknown) => {
+  if (!isPlain(back) || !isPlain(wrote) || !isPlain(now)) return back;
+  const theirs = Object.entries(now).filter(
+    ([field, v]) =>
+      field in back &&
+      sameAs(back[field], wrote[field]) &&
+      !sameAs(v, wrote[field]),
+  );
+  return { ...back, ...Object.fromEntries(theirs) };
+};
+
 /** One op of it; null for nothing. `wrote` is undefined for a thing I took away. */
 const undoOne = (op: CollabOp, wrote: unknown, doc: BoardData) => {
   if (op.op !== 'set') return op;
   const now = valueAt(doc, op.path);
-  const field = op.path[2];
+  const [section, , field] = op.path;
   // To bring back what I took away, unless it is there (again).
   if (wrote === undefined)
     return op.path.length === 2 && now !== undefined ? null : op;
-  if (op.path.length !== 3 || sameAs(now, wrote)) return op;
+  if (sameAs(now, wrote)) return op;
   const back: unknown = op.value;
+  const withValue = (value: unknown) => ({ ...op, value }) as CollabOp;
+  if (op.path.length === 2)
+    return section === 'items' ? withValue(thingBack(back, wrote, now)) : op;
   if (
     field === 'text' &&
     typeof back === 'string' &&
     typeof wrote === 'string' &&
     typeof now === 'string'
-  )
-    return { ...op, value: mergeText(wrote, back, now, false) };
+  ) {
+    const text = mergeText(wrote, back, now, false);
+    const onMap = section === 'items';
+    const max = onMap ? BOARD_LIMITS.itemText : BOARD_LIMITS.pageText;
+    // The server takes no longer one, nor an empty one on the map.
+    return text.length > max || (onMap && !text.trim())
+      ? null
+      : withValue(text);
+  }
   if (field === 'who' && isList(back) && isList(wrote) && isList(now))
-    return {
-      ...op,
-      value: [
+    return withValue(
+      [
         ...now.filter((cid) => back.includes(cid) || !wrote.includes(cid)),
         ...back.filter((cid) => !wrote.includes(cid) && !now.includes(cid)),
       ].slice(0, BOARD_LIMITS.inGroup),
-    };
+    );
   return op;
 };
 
 /**
  * Undo (or redo) where someone else changed the same after me: only my part
- * goes back, and a page they used stays with all that is on it.
+ * goes back, and a page or group they used stays with all that belongs to it.
  */
 export const mergeUndo: MergeUndo = (ops, other, board) => {
   const doc = board as BoardData;
   const wroteAt = (op: CollabOp) => {
-    const path = op.path.join('/');
-    const mine = other.find((o) => o.path.join('/') === path);
+    const mine = other.find((o) => pathOf(o) === pathOf(op));
     return mine?.op === 'set' ? mine.value : undefined;
   };
-  const kept = pagesKept(ops, wroteAt, doc);
-  const phases = kept.map((id) => doc.pages[id].phase);
+  const pages = keptIn('pages', ops, wroteAt, doc);
+  const groups = keptIn('groups', ops, wroteAt, doc);
+  const asked = ops
+    .filter((o) => o.op === 'del' && o.path[0] === 'pages')
+    .map((o) => o.path[1]);
+  // A phase's shared things stay while a page of it does.
+  const phases = Object.entries(doc.pages)
+    .filter(([id]) => pages.includes(id) || !asked.includes(id))
+    .map(([, page]) => page.phase)
+    .filter((phase) => asked.some((id) => doc.pages[id]?.phase === phase));
   const stays = (op: CollabOp) => {
     if (op.op !== 'del' || op.path.length !== 2) return false;
     const [section, id] = op.path;
-    if (section === 'pages') return kept.includes(id);
+    if (section === 'pages') return pages.includes(id);
+    if (section === 'groups') return groups.includes(id);
     const item = section === 'items' ? doc.items[id] : undefined;
     if (!item) return false;
     return (
-      (item.page !== undefined && kept.includes(item.page)) ||
-      (item.phase !== undefined && phases.includes(item.phase))
+      (item.page !== undefined && pages.includes(item.page)) ||
+      (item.phase !== undefined && phases.includes(item.phase)) ||
+      (item.kind === 'group' && groups.includes(item.gid))
     );
   };
   return ops.flatMap((op) =>

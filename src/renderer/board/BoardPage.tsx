@@ -294,10 +294,11 @@ const BoardPage = () => {
       <StartGuide
         key={guideId}
         guideId={guideId}
+        data={data}
         guides={guides}
         nameOf={(id) => bosses.get(id) ?? `Boss ${id}`}
-        // Not undoable: by then others may be writing in it.
-        send={(ops) => doc.send(ops, { undoable: false, docId: guideId })}
+        // Not undoable, nor what was before: others may be writing in it then.
+        send={(ops) => doc.send(ops, { replace: true, docId: guideId })}
         undo={doc.canUndo ? doc.undo : undefined}
         onStarted={(id) => {
           pickPage(id);

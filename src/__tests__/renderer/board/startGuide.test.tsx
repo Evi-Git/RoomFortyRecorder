@@ -35,9 +35,12 @@ const source = {
 
 const send = jest.fn();
 const onStarted = jest.fn();
+/** What the deleted pages left behind. */
+let left = EMPTY_BOARD;
 const view = (guideId = '1-16') => (
   <StartGuide
     guideId={guideId}
+    data={left}
     guides={guides}
     nameOf={(id) => `Fixtureboss ${id}`}
     send={send}
@@ -88,4 +91,14 @@ it('drops an answer for a guide that was left', async () => {
   rerender(view('2-16'));
   await act(async () => answer({ ok: true, data: { data: source } }));
   expect(send).not.toHaveBeenCalled();
+});
+
+test('a guide whose last page was deleted starts hidden again', async () => {
+  left = { ...EMPTY_BOARD, shown: true };
+  render(view());
+  await press('Start with an empty page');
+  left = EMPTY_BOARD;
+  const ops = send.mock.calls[0][0];
+  expect(ops[0]).toEqual({ op: 'set', path: ['shown'], value: false });
+  expect(ops).toHaveLength(2);
 });

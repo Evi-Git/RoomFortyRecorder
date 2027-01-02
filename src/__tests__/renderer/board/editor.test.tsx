@@ -269,3 +269,24 @@ test('a full page says so and keeps the tool', () => {
   expect(screen.getByRole('alert').textContent).toContain('full');
   START.items = was;
 });
+
+test('Escape drops a drag before it moved, and closes a menu, on its own', async () => {
+  open();
+  pick('iadd12345');
+  const label = () => screen.queryByLabelText('Selected things');
+  expect(label()).toBeTruthy();
+  const on = document.querySelector('[data-thing="iadd12345"]') as Element;
+  fireEvent(
+    on,
+    new MouseEvent('pointerdown', { bubbles: true, clientX: 1, clientY: 1 }),
+  );
+  key('Escape');
+  expect(label()).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Page menu: One' }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  key('Escape');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(label()).toBeTruthy();
+  key('Escape');
+  expect(label()).toBeNull();
+});

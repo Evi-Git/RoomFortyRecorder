@@ -132,7 +132,10 @@ const BoardEditor = ({
       return;
     }
     if (e.key === 'Escape') {
-      if (tool) act(() => setTool(null));
+      // An open menu closes first, and a drag is dropped on its own.
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+      if (canvas.letGo()) e.preventDefault();
+      else if (tool) act(() => setTool(null));
       else if (selected.length) act(() => select([]));
       return;
     }

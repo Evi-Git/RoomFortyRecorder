@@ -246,8 +246,35 @@ test('a copied guide is not shared yet and leaves lost things behind', () => {
     items: { ...GUIDE.items, ilost: { ...boss, page: 'pgone' } as BoardItem },
   };
   const empty: BoardData = { v: 1, pages: {}, items: {}, groups: {} };
-  const copy = allowed(ops.copyGuide(lost), empty);
-  expect(copy).toEqual({ ...GUIDE, shown: false });
+  expect(allowed(ops.copyGuide(lost, empty), empty)).toEqual({
+    ...GUIDE,
+    shown: false,
+  });
+  // Nor what its own last page left behind.
+  const left: BoardData = {
+    ...empty,
+    shown: true,
+    items: { iold: { ...boss, phase: 'P9' } as BoardItem },
+    groups: { gold: { name: 'Old', color: 'red', who: [] } },
+  };
+  expect(allowed(ops.copyGuide(lost, left), left)).toEqual({
+    ...GUIDE,
+    shown: false,
+  });
+});
+
+test('two phases whose shared things do not fit together stay two', () => {
+  const many = (phase: string) =>
+    Array.from({ length: 80 }, (_, i) => [
+      `i${phase}${i}`,
+      { ...boss, phase } as BoardItem,
+    ]);
+  const full = {
+    ...GUIDE,
+    items: Object.fromEntries([...many('P1'), ...many('P2')]),
+  };
+  expect(ops.renamePhase(full, 'P1', 'P2')).toEqual([]);
+  expect(ops.renamePhase(full, 'P1', 'New')).toHaveLength(82);
 });
 
 test('copies of every kind keep what makes them valid', () => {

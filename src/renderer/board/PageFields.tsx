@@ -106,7 +106,9 @@ const Fields = ({ data, pageId, send }: Props) => {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               phase.set(null);
-              send(renamePhase(data, page.phase, to));
+              const ops = renamePhase(data, page.phase, to);
+              setFull(!ops.length);
+              send(ops);
             }}
           >
             Rename {page.phase} on all {inPhase} pages
@@ -115,8 +117,8 @@ const Fields = ({ data, pageId, send }: Props) => {
       </div>
       {full && (
         <p role="alert" className="m-0 w-full text-[13px] text-warning">
-          This page can&apos;t join that phase: its shared things would come
-          along, and a page holds at most {BOARD_LIMITS.perPage}.
+          That phase has no room: the shared things would come along, and a page
+          holds at most {BOARD_LIMITS.perPage}.
         </p>
       )}
     </div>
