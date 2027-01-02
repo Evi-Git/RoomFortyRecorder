@@ -185,6 +185,7 @@ export const usePicture = (name: string | undefined) => {
     const kept = pictures.get(name);
     if (kept) {
       keep(name, kept);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- once per page, and it must be there before the paint
       setGot({ name, attempt, url: kept });
       return undefined;
     }
