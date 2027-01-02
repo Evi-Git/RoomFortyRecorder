@@ -2941,7 +2941,7 @@ scenes.push(
 // --- guild aura sounds ---------------------------------------------------------
 // The debuffs come from the seeded full logs; the rules are written through
 // the doc API, as an officer would.
-async function openAuras(t) {
+async function openAuras(t, { glow = false } = {}) {
   const bosses = (await t.ipc({ action: 'planBosses' }))?.data?.bosses ?? [];
   let boss = null;
   let debuffs = [];
@@ -2953,11 +2953,14 @@ async function openAuras(t) {
   const id = String(boss.encounterId);
   const doc = await t.ipc({ action: 'docGet', type: 'auras', id });
   const rule = (d, extra) => ({ spellId: d.id, name: d.name, on: 'gain', unit: 'me', sound: 'Target -Toolkit', ...extra });
+  // Only a picture: its own section, and gone again for the other scenes.
+  const { sound, ...glowing } = rule(debuffs[2] ?? debuffs[0], { unit: 'raid', who: ['healer'], show: { as: 'glow' }, look: { maxDur: 10, dispel: 'Magic' } });
   const r = await t.ipc({
     action: 'docOps', type: 'auras', id, opId: `seed-${Date.now()}`, baseVersion: doc?.data?.version ?? 0,
     ops: [
       { op: 'set', path: ['rules', 'uharness0001'], value: rule(debuffs[0], {}) },
       { op: 'set', path: ['rules', 'uharness0002'], value: rule(debuffs[1] ?? debuffs[0], { on: 'stack', unit: 'raid', who: ['healer', 'class:PALADIN'], diffs: [15, 16], sound: 'Ready Check' }) },
+      glow ? { op: 'set', path: ['pictures', 'uharness0003'], value: glowing } : { op: 'del', path: ['pictures', 'uharness0003'] },
     ],
   });
   if (!r?.ok) throw new Error(`harness: seeding the aura sounds failed: ${r?.error}`);
@@ -2980,6 +2983,18 @@ scenes.push(
       await t.page.getByRole('button', { name: 'Sound: Target -Toolkit' }).click();
       await t.page.getByRole('dialog', { name: 'Pick a sound' }).waitFor();
       await t.settle(600);
+    },
+  },
+  {
+    name: 'plans-auras-picture',
+    shows: 'Aura sounds: a sound with big text, and only a glow, each with the debuffs it also shows for',
+    steps: async (t) => {
+      await openAuras(t, { glow: true });
+      const card = t.page.getByRole('button', { name: 'Sound: Target -Toolkit' }).locator('xpath=ancestor::li');
+      await card.getByRole('combobox', { name: 'Picture' }).selectOption('text');
+      await t.page.getByTestId('mix-ups').nth(1).waitFor();
+      await card.scrollIntoViewIfNeeded();
+      await t.settle(800);
     },
   },
 );

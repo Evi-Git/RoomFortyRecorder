@@ -929,6 +929,32 @@ by default (`modules.Auras.enabled`). It shows debuffs on me, debuffs on my co-t
 auras; the addon reads none. Their buttons are locked while auras are secret, so a
 changed look is applied when the lock lifts.
 
+**For healers** (`Healers.lua`): two displays, each with its own switch, both off by
+default and shown only in a healer spec unless `auras.healWho` is `everyone`.
+
+- `auras.glow`: a glow on the raid frame of everyone with a debuff I can dispel (filter
+  `HARMFUL|RAID`), in Blizzard's color for its type. Raid frames are found by `RF.Glow`.
+- `auras.overview`: a row per raider, tanks first, then healers and damage dealers by
+  name, with their debuff as a bar (`auras.overviewWhich`, default boss and role ones).
+  The addon never knows which rows are empty: a dimmed plain row stands under each bar.
+
+How it works, and what to keep when changing it:
+
+- One container per raider, with an aura slot (one button) for each of the two. Auras
+  makes at most 30 containers, so there is room for 27 people next to the three
+  displays; in a bigger raid the last raid groups get none (said on the `/tk` page).
+- A container belongs to a person, not to `raidN`. When numbers move, also in a fight, it
+  gets the new unit and reads everything again.
+- A locked button can't be moved or renamed. It hangs on a plain frame of ours, and that
+  one is moved when raid frames are sorted. Nothing is parented to a raid frame or
+  written to it. A row whose button has another raider's name stays off until the fight
+  is over.
+- The game can hide names in a fight. Then everyone keeps their seat. When the group's
+  size changes meanwhile, `raidN` can be someone else: glows stay (they go by the number),
+  rows are off until names can be read, and who joins gets a glow only then.
+- In a fight nobody changes place: who leaves leaves a gap and gets it back on returning,
+  who comes goes to the end.
+
 **Guild sounds** (`Sounds.lua`, `auras.guildSounds`, on by default, only with the module
 on) come from `RoomForty_Data.auraRules`: one exact spell on me, my co-tank, anyone in
 the raid or a boss. The addon registers them with `C_UnitAuras.AddAuraSound` and the
@@ -946,6 +972,44 @@ should be one of: `Raid Warning`, `Ready Check`, or one of our sounds (`... -Too
 `... -Toolkit voice`). The Toolkit page offers only these. `Alarm Clock`, `PvP Queue
 Ready` and unknown names play the raider's warning sound instead (the page says so).
 A SharedMedia name plays for raiders who have that pack.
+
+### Pictures
+
+A rule in `RoomForty_Data.auraRules` can show a picture, beside its sound or instead of
+it. Addons up to 0.2.14 play the sounds and skip the rest. The values and a sample are in
+`tools/addon/aura-rules-contract.json` (`pictures`).
+
+```text
+{ id, spellId, name, on, unit,       // always there
+  sound?,                            // absent: only a picture
+  show?: { as, text? },              // with `look`, or neither
+  look?: { maxDur?, dispel?, boss? },   // at least one
+  who?, diffs?, every? }
+```
+
+| Field | Value | For the game's `candidateFilters` |
+| --- | --- | --- |
+| `show.as` | `icon`, `bar`, `text` (big) or `ring` when `unit` is `me` or `cotank`; `glow` (raid frames) when it is `raid`; no picture on `boss` | |
+| `show.text` | optional, 1 to 24 characters: what a `text` says instead of `name`. Can be left over with another `as` | |
+| `look.maxDur` | 1 to 600 seconds, can have a decimal | `maxDuration`: the aura's whole length, this number included. An aura without an end never passes |
+| `look.dispel` | `Magic`, `Curse`, `Disease`, `Poison` or `Bleed` | `includeDispelTypes = { [dispel] = true }` |
+| `look.boss` | `true` or absent | `isBossAura = true` |
+
+- **The traits pick the aura**, all of them together. `spellId` and `name` don't: the
+  game refuses to pick a debuff on a raider by ID (`Blizzard_AuraContainerUtil.lua`,
+  `CanApplyIdentityCandidateFilters`), so a picture also shows for look-alikes. The
+  Toolkit page names them.
+- **Never one a player put on:** `isFromPlayerOrPlayerPet = false` on top of `look`, as
+  in the other displays. The page counts on it.
+- **When:** as long as the aura lasts. `on` and `every` are only for the sound; `who`
+  (who sees it) and `diffs` are for both, and read the same way.
+- **Fits:** the server never sends a picture that isn't allowed for its `unit`, nor a
+  `show` or `look` on its own.
+- **At most 30** picture rules show on one boss: the `always` ones get a place first,
+  then the boss's; within each on me, then co-tank, then raid, then by id. The server
+  sends all of them and the page warns.
+- **Order:** each list is sorted by `id`, and keys come in the order above, so the
+  bundle hash only changes with the rules.
 
 ## Timer lengths
 

@@ -141,7 +141,10 @@ const WHOLE_ITEMS: Record<string, readonly (readonly string[])[]> = {
     ['seats', '*', '*'],
   ],
   calendar: [['schedules', '*']],
-  auras: [['rules', '*']],
+  auras: [
+    ['rules', '*'],
+    ['pictures', '*'],
+  ],
   wishlist: [
     ['chars', '*'],
     ['chars', '*', 'items', '*'],
