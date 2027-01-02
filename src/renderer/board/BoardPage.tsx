@@ -199,6 +199,7 @@ const BoardPage = () => {
   };
   const picture = usePicture(page?.pic);
   const map = React.useRef<BoardMapHandle>(null);
+  const byMouse = React.useRef(false);
 
   usePageTarget(Pages.Board, (target) => {
     const id = boardId(target.encounterId, target.difficultyId);
@@ -422,8 +423,14 @@ const BoardPage = () => {
                 value={at.encounterId}
                 onChange={(e) => {
                   pickBoss(Number(e.target.value));
-                  // The arrow keys turn pages again.
-                  e.target.blur();
+                  // The arrow keys turn pages again, unless they picked it.
+                  if (byMouse.current) e.target.blur();
+                }}
+                onPointerDown={() => {
+                  byMouse.current = true;
+                }}
+                onKeyDown={() => {
+                  byMouse.current = false;
                 }}
               >
                 {!bossOptions.some(([id]) => id === at.encounterId) && (
