@@ -119,6 +119,14 @@ function Rules.Pictures() return read().pictures end
 --- The rules with either, for the page.
 function Rules.Listed() return read().both end
 
+--- The spell's name. One added to the plan before its name was known is stored by its number.
+function Rules.NameOf(rule)
+  local name = tostring(rule.name or rule.spellId)
+  if name ~= "Spell " .. tostring(rule.spellId) or type(C_Spell) ~= "table" then return name end
+  local ok, known = pcall(C_Spell.GetSpellName, rule.spellId)
+  return ok and not RF.IsSecret(known) and type(known) == "string" and known ~= "" and known or name
+end
+
 --- The boss of a doc, by name where the reminders can find one.
 function Rules.BossName(doc)
   if doc == "always" then return "Every boss" end

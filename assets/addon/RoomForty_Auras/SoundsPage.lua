@@ -123,7 +123,7 @@ function Page.Paint(parent, width)
     row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
     row:Show()
     y = y + height
-    row.name:SetText(tostring(rule.name or rule.spellId))
+    row.name:SetText(Rules.NameOf(rule))
     row.info:SetText(Rules.BossName(all[i].doc) .. ": " .. describe(all[i]))
     row.note:SetText(note)
     row.note:SetShown(note ~= "")

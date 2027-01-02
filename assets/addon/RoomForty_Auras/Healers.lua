@@ -67,11 +67,20 @@ local function claim(key)
   return claimed[key] == true
 end
 
+-- "auras.healWho" and my role. Nil: my role isn't known yet, as at a login.
+local function isForMe()
+  if RF.Profile.Get("auras.healWho") == "everyone" then return true end
+  local role = select(5, RF.GetSpecInfo())
+  if not role or RF.IsSecret(role) then role = ask(UnitGroupRolesAssigned, "player") end
+  if not role or role == "NONE" then return nil end
+  return role == "HEALER"
+end
+
 local toldFull = false
--- Whether a switch is on and there is room. There is none only when it was switched on
--- after the guild's pictures took it.
+-- Whether a switch is on, can be for my role, and there is room. There is none only when
+-- that came after the guild's pictures took it.
 local function claimFor(setting, key)
-  if RF.Profile.Get(setting) ~= true then return false end
+  if RF.Profile.Get(setting) ~= true or isForMe() == false then return false end
   if claim(key) then return true end
   if wanted and not toldFull then
     toldFull = true
@@ -82,6 +91,7 @@ end
 
 --- How many of `count` guild glows have room, after the two for healers.
 function Healers.ClaimGlows(count)
+  if count == 0 then return 0 end
   claimFor("auras.glow", "glow")
   claimFor("auras.overview", "row")
   for i = 1, count do
@@ -151,13 +161,6 @@ local function readGroup()
     for _, person in ipairs(people) do known[person.name] = person end
   end
   return people, unknown, hidden, size, raid
-end
-
-local function isForMe()
-  if RF.Profile.Get("auras.healWho") == "everyone" then return true end
-  local role = select(5, RF.GetSpecInfo())
-  if not role or RF.IsSecret(role) then role = ask(UnitGroupRolesAssigned, "player") end
-  return role == "HEALER"
 end
 
 -- ---- How it looks (the live ones and the sample) -------------------------------
