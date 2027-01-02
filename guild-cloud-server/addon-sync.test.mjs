@@ -847,6 +847,25 @@ test('bundle: timer lengths go with planView, for bosses without a plan too', as
   assert.notEqual((await get('officer')).body.bundleHash, before.body.bundleHash);
 });
 
+test('bundle: pace as the contract gives it, only with planView, and its hint', async () => {
+  const { pace } = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/pace-contract.json'), 'utf8'));
+  const hub = fakeHub();
+  const { get, sync } = await setup({ hub, extra: { pace: { bundlePart: async () => structuredClone(pace) }, debounceMs: 60000 } });
+  const first = await get('bob');
+  assert.deepEqual(first.body.pace, pace);
+  assert.equal((await get('bob', { 'if-none-match': first.headers.ETag })).status, 304);
+  assert.deepEqual((await get('guest')).body.pace, {});
+  sync.flushHints();
+  hub.sent.length = 0;
+  sync.invalidate('pace');
+  sync.flushHints();
+  assert.deepEqual(hub.sent, [{ to: '*', event: 'addonBundle', data: { reason: 'pace', reasons: ['pace'] } }]);
+  // A problem with it never costs anyone their plans.
+  const broken = await setup({ extra: { pace: { bundlePart: async () => { throw new Error('disk'); } } } });
+  const kept = await broken.get('officer');
+  assert.deepEqual([kept.status, kept.body.pace, kept.body.plans.length], [200, {}, 2]);
+});
+
 // ---- Aura sounds ----------------------------------------------------------------
 
 const AURA_CONTRACT = JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../tools/addon/aura-rules-contract.json'), 'utf8'));

@@ -9,7 +9,7 @@
 //   PUT /api/guild/:guild/addon/personal (member; merge newest-bucket-wins)
 //
 // The bundle is built per caller: every part needs the capability that guards
-// the same data elsewhere (plans and aura sounds: planView, roster:
+// the same data elsewhere (plans, aura sounds and pace: planView, roster:
 // rosterView, loot: lootView). Loot is filtered here, on the server: lootEdit
 // gets the whole team, lootView only the caller's own characters. A raider's Data.lua must
 // never hold a teammate's sims, wishlist or ledger. The one guild-wide part
@@ -182,6 +182,7 @@ const timelineOf = (found, plan) => {
  * @param {object} [options.loot] createLoot(): table, sims.simsOf, ledger.rowsOf, context.playerOf
  * @param {object} [options.bossTimelines] createBossTimelines(): savedFor
  * @param {ReturnType<import('./timer-lengths.mjs').createTimerLengths>} [options.timerLengths] bundlePart
+ * @param {ReturnType<import('./pace.mjs').createPace>} [options.pace] bundlePart
  * @param {object} [options.hub] the live hub: connections, sendTo, broadcast
  * @param {ReturnType<import('./personal.mjs').createPersonal>} [options.personal] per-user personal layer store
  * @param {(discordId: string, key: string) => Promise<boolean>} [options.canUser]
@@ -199,6 +200,7 @@ export const createAddonSync = ({
   hub = null,
   personal = null,
   timerLengths = null,
+  pace = null,
   canUser = async () => false,
   checkUser = canUser,
   warmMemberRoles = async () => {},
@@ -266,6 +268,16 @@ export const createAddonSync = ({
       return (await timerLengths?.bundlePart()) ?? {};
     } catch (error) {
       log(`[addon-sync] Timer lengths: ${error?.message || error}`);
+      return {};
+    }
+  };
+
+  /** The boss's health in our last kill and best pull (pace.mjs). */
+  const pacePart = async () => {
+    try {
+      return (await pace?.bundlePart()) ?? {};
+    } catch (error) {
+      log(`[addon-sync] Pace: ${error?.message || error}`);
       return {};
     }
   };
@@ -481,6 +493,7 @@ export const createAddonSync = ({
       loot: null,
       timerOverrides: {},
       timerLengths: planView ? await timerLengthsPart() : {},
+      pace: planView ? await pacePart() : {},
       auraRules: planView ? await auraPart() : {},
     };
     if (lootView && loot) {
