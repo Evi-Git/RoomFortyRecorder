@@ -2,7 +2,12 @@
 // of pages with a map and a text. This is the shell: which guide and page,
 // "My jobs" and the keys. The map is BoardMap.tsx; docs/StrategyBoard.md.
 import React from 'react';
-import { ChevronLeft, ChevronRight, UserRoundCheck } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  UserRoundCheck,
+} from 'lucide-react';
 import { Pages } from 'main/types';
 import { Button } from '../components/Button/Button';
 import { PageHeader } from '../components/PageHeader/PageHeader';
@@ -12,6 +17,7 @@ import {
   ErrorState,
   LoadingState,
 } from '../components/States/States';
+import Switch from '../components/Switch/Switch';
 import { subscribeLive } from '../liveEvents';
 import { usePageTarget } from '../nav/targets';
 import { listBosses } from '../plans/api';
@@ -21,6 +27,7 @@ import { useSharedDoc } from '../plans/usePlanDoc';
 import { local, PREF } from '../prefs';
 import { TabContext } from '../tabs/tabs';
 import { allows, usePermissions } from '../usePermissions';
+import BoardEditor from './BoardEditor';
 import { BoardMap, BoardMapHandle, ZoomButtons } from './BoardMap';
 import {
   BOARD_TYPE,
@@ -34,8 +41,11 @@ import {
   parseBoardId,
   sortedPages,
 } from './model';
+import { setShown } from './ops';
+import { mergeUndo } from './merge';
 import PageList from './PageList';
 import RichText from './RichText';
+import StartGuide from './StartGuide';
 import { useBoardList, useBoardPeople, usePicture } from './useBoards';
 
 const OLD =
@@ -162,8 +172,17 @@ const BoardPage = () => {
 
   // Raiders only ask for a guide they may open: the list says which.
   const openId = list.status === 'ready' && (canEdit || guide) ? guideId : null;
-  const doc = useSharedDoc<BoardData>(BOARD_TYPE, openId, EMPTY_BOARD);
+  const doc = useSharedDoc<BoardData>(
+    BOARD_TYPE,
+    openId,
+    EMPTY_BOARD,
+    mergeUndo,
+  );
   const data = doc.data;
+
+  // ---- Reading or writing -------------------------------------------------------------
+  const [wantsEdit, setWantsEdit] = React.useState(false);
+  const editing = canEdit && wantsEdit;
 
   // ---- Which page -------------------------------------------------------------------
   const [onlyMine, setOnlyMineState] = React.useState(() =>
@@ -176,7 +195,8 @@ const BoardPage = () => {
   const mine = React.useMemo(() => mineOf(data, people), [data, people]);
   const marked = React.useMemo(() => myPages(data, mine), [data, mine]);
   const pages = sortedPages(data);
-  const visible = pages.filter(([id]) => !onlyMine || marked.has(id));
+  const filtered = onlyMine && !editing;
+  const visible = pages.filter(([id]) => !filtered || marked.has(id));
   const [pagePick, setPagePick] = React.useState<{
     guide: string;
     page: string;
@@ -185,8 +205,8 @@ const BoardPage = () => {
   const current =
     visible.find(([id]) => id === wanted)?.[0] ?? visible[0]?.[0] ?? null;
   const page = current ? data.pages[current] : undefined;
-  const pickPage = (id: string) => {
-    if (guideId) setPagePick({ guide: guideId, page: id });
+  const pickPage = (id: string | null) => {
+    if (guideId && id) setPagePick({ guide: guideId, page: id });
   };
   const index = visible.findIndex(([id]) => id === current);
   const step = (by: number) => {
@@ -270,12 +290,35 @@ const BoardPage = () => {
   else if (!ready || !names.loaded)
     body = <LoadingState label="Loading the guide…" />;
   else if (!pages.length)
+    body = canEdit ? (
+      <StartGuide
+        key={guideId}
+        guideId={guideId}
+        data={data}
+        guides={guides}
+        nameOf={(id) => bosses.get(id) ?? `Boss ${id}`}
+        // Not undoable, nor what was before: others may be writing in it then.
+        send={(ops) => doc.send(ops, { replace: true, docId: guideId })}
+        undo={doc.canUndo ? doc.undo : undefined}
+        onStarted={(id) => {
+          pickPage(id);
+          setWantsEdit(true);
+        }}
+      />
+    ) : (
+      <EmptyState>This guide has no pages yet.</EmptyState>
+    );
+  else if (editing && current)
     body = (
-      <EmptyState>
-        {canEdit
-          ? 'No guide for this boss yet.'
-          : 'This guide has no pages yet.'}
-      </EmptyState>
+      <BoardEditor
+        key={guideId}
+        guideId={guideId}
+        doc={doc}
+        pageId={current}
+        people={people}
+        picture={picture.url}
+        onOpen={pickPage}
+      />
     );
   else
     body = (
@@ -286,7 +329,7 @@ const BoardPage = () => {
             current={current}
             onPick={pickPage}
             marked={marked}
-            only={onlyMine}
+            only={filtered}
           />
         </div>
         {page && current ? (
@@ -349,7 +392,7 @@ const BoardPage = () => {
                 pageId={current}
                 people={people}
                 mine={mine}
-                lit={onlyMine}
+                lit={filtered}
                 picture={picture.url}
                 label={`Map of ${page.title || 'this page'}`}
               />
@@ -429,26 +472,63 @@ const BoardPage = () => {
                   onChange={(d) => pick(boardId(at.encounterId, Number(d)))}
                 />
               )}
-              <Button
-                variant={onlyMine ? 'default' : 'outline'}
-                size="sm"
-                aria-pressed={onlyMine}
-                onClick={() => setOnlyMine(!onlyMine)}
-              >
-                <UserRoundCheck size={16} className="mr-1.5" />
-                My jobs
-              </Button>
+              {canEdit && ready && pages.length > 0 && (
+                <>
+                  <label className="flex items-center gap-2 text-[13px] text-foreground">
+                    <Switch
+                      aria-label="Raiders can see this"
+                      checked={data.shown === true}
+                      onCheckedChange={(on) =>
+                        doc.send(setShown(on), { undoable: false })
+                      }
+                    />
+                    Raiders can see this
+                  </label>
+                  <Button
+                    variant={editing ? 'default' : 'outline'}
+                    size="sm"
+                    aria-pressed={editing}
+                    onClick={() => setWantsEdit(!editing)}
+                  >
+                    <Pencil size={16} className="mr-1.5" />
+                    Edit
+                  </Button>
+                </>
+              )}
+              {!editing && (
+                <Button
+                  variant={onlyMine ? 'default' : 'outline'}
+                  size="sm"
+                  aria-pressed={onlyMine}
+                  onClick={() => setOnlyMine(!onlyMine)}
+                >
+                  <UserRoundCheck size={16} className="mr-1.5" />
+                  My jobs
+                </Button>
+              )}
             </>
           )
         }
       />
+      {ready && doc.refusal && (
+        <p role="alert" className="m-0 text-[13px] text-error-text">
+          {doc.refusal}{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={doc.clearRefusal}
+          >
+            Dismiss
+          </button>
+        </p>
+      )}
       {canEdit && broken.length > 0 && (
         <p role="alert" className="m-0 text-[13px] text-warning">
           The guild server can&apos;t read the guide for {broken.join(', ')}.
           Its file may be damaged; the owner can restore it from a backup.
         </p>
       )}
-      {ready && names.loaded && onlyMine && myGroups && (
+      {ready && names.loaded && filtered && myGroups && (
         <div className="flex items-center gap-2 text-[13px] text-foreground">
           You are in
           <RichText

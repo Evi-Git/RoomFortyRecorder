@@ -29,6 +29,7 @@ import {
   accept,
   Batch,
   dropGone,
+  withoutGone,
   initialSync,
   inverseOps,
   queue,
@@ -86,7 +87,13 @@ export type SharedDoc<T> = {
    */
   send: (
     ops: CollabOp[] | CollabOp[][],
-    options?: { undoable?: boolean; docId?: string; replace?: boolean },
+    options?: {
+      undoable?: boolean;
+      docId?: string;
+      replace?: boolean;
+      /** Leave out edits to things someone else has removed, rather than have the whole change refused. */
+      skipGone?: boolean;
+    },
   ) => void;
   undo: () => void;
   redo: () => void;
@@ -95,6 +102,16 @@ export type SharedDoc<T> = {
   /** Load the plan again from scratch. */
   reload: () => void;
 };
+
+/**
+ * The ops of an undo (or redo) where someone else may have changed the same
+ * after me. `other` is the change `ops` take back, `doc` what is there now.
+ */
+export type MergeUndo = (
+  ops: CollabOp[],
+  other: CollabOp[],
+  doc: unknown,
+) => CollabOp[];
 
 type HistoryEntry = { undo: CollabOp[]; redo: CollabOp[] };
 
@@ -143,6 +160,7 @@ const drain = async (
 ) => {
   let version = baseVersion;
   let left = batches;
+  let lookedFor = '';
   let retryMs = 0;
   let signedOut = false;
   let wake: () => void = () => {};
@@ -188,8 +206,18 @@ const drain = async (
       } else if (answer.signedOut && (await isSignedOut())) {
         signedOut = true; // the next round gives up and says so
       } else if (isRefusal(answer)) {
-        gaveUp(answer.error);
-        return;
+        // Something in it may have been removed meanwhile: once without that.
+        const now =
+          batch.skipGone && lookedFor !== batch.opId
+            ? await getDoc<unknown>(type, docId)
+            : null;
+        const ops = now?.ok && withoutGone(now.data.data, batch.ops, type);
+        if (!ops || ops.length === batch.ops.length) {
+          gaveUp(answer.error);
+          return;
+        }
+        lookedFor = batch.opId;
+        left = [...(ops.length ? [{ ...batch, ops }] : []), ...left.slice(1)];
       } else if (!signedOut) {
         const waitMs = giveUpAt - Date.now();
         if (waitMs <= 0) {
@@ -265,6 +293,8 @@ export const useSharedDoc = <T>(
   type: string,
   docId: string | null,
   empty: T,
+  /** A function that stays the same. */
+  merge?: MergeUndo,
 ): SharedDoc<T> => {
   // A document is identified by its type and id together.
   const key = docId ? `${type}:${docId}` : null;
@@ -576,19 +606,23 @@ export const useSharedDoc = <T>(
       const state = ref.current.sync;
       if (!state || ops.length === 0) return;
       const batches = isBatchList(ops) ? ops : splitOps(ops);
-      const flat = batches.flat();
+      const view = viewOf(state, type);
+      // What is gone already is no step to undo either.
+      const flat = options?.skipGone
+        ? withoutGone(view, batches.flat(), type)
+        : batches.flat();
       if (!flat.length) return;
       if (options?.replace) {
         setHistory({ undo: [], redo: [] });
       } else if (options?.undoable !== false) {
         const entry = {
-          undo: inverseOps(viewOf(state, type), flat),
+          undo: inverseOps(view, flat),
           redo: flat,
         };
         const h = historyRef.current;
         setHistory({ undo: [...h.undo, entry].slice(-HISTORY_MAX), redo: [] });
       }
-      enqueue(batches, 1);
+      enqueue(batches, options?.skipGone ? 0 : 1);
     },
     [enqueue, setHistory, type],
   );
@@ -596,18 +630,26 @@ export const useSharedDoc = <T>(
   const undo = React.useCallback(() => {
     const h = historyRef.current;
     const entry = h.undo[h.undo.length - 1];
-    if (!entry || !ref.current.sync) return;
+    const state = ref.current.sync;
+    if (!entry || !state) return;
     setHistory({ undo: h.undo.slice(0, -1), redo: [...h.redo, entry] });
-    enqueue(splitOps(entry.undo), 0);
-  }, [enqueue, setHistory]);
+    const ops = merge
+      ? merge(entry.undo, entry.redo, viewOf(state, type))
+      : entry.undo;
+    enqueue(splitOps(ops), 0);
+  }, [enqueue, merge, setHistory, type]);
 
   const redo = React.useCallback(() => {
     const h = historyRef.current;
     const entry = h.redo[h.redo.length - 1];
-    if (!entry || !ref.current.sync) return;
+    const state = ref.current.sync;
+    if (!entry || !state) return;
     setHistory({ undo: [...h.undo, entry], redo: h.redo.slice(0, -1) });
-    enqueue(splitOps(entry.redo), 0);
-  }, [enqueue, setHistory]);
+    const ops = merge
+      ? merge(entry.redo, entry.undo, viewOf(state, type))
+      : entry.redo;
+    enqueue(splitOps(ops), 0);
+  }, [enqueue, merge, setHistory, type]);
 
   // A new plan: flush any unsent batches from the previous plan in the
   // background before resetting state.

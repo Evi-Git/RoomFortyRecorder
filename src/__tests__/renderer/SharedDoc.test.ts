@@ -164,6 +164,19 @@ describe('useSharedDoc', () => {
     await waitFor(() => expect(guide.result.current.status).toBe('ready'));
   });
 
+  it('a change to what is gone already is no step to undo', async () => {
+    const { result } = renderHook(() => useSharedDoc('boards', 'x', EMPTY));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    act(() =>
+      result.current.send(
+        [{ op: 'set', path: ['pages', 'pgone1234', 'title'], value: 'A' }],
+        { skipGone: true },
+      ),
+    );
+    expect(result.current.canUndo).toBe(false);
+    expect(mocked.postDocOps).not.toHaveBeenCalled();
+  });
+
   it('does not load or subscribe without a document id', () => {
     renderHook(() => useSharedDoc('roster', null, EMPTY));
     expect(mocked.getDoc).not.toHaveBeenCalled();
@@ -513,6 +526,43 @@ describe('changes left behind on another document', () => {
       SET,
       [{ ...SET[0], value: 2 }],
       [{ ...SET[0], value: 2 }],
+    ]);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('left behind: what was removed meanwhile does not take the rest along', async () => {
+    const doc = (data: unknown) =>
+      ({ ok: true, data: { data, version: 1, updatedAt: 1 } }) as never;
+    const page = { title: '', phase: '', pos: 1, text: '' };
+    const title = (id: string) => ({
+      op: 'set' as const,
+      path: ['pages', id, 'title'],
+      value: 'A',
+    });
+    mocked.getDoc.mockResolvedValue(
+      doc({ pages: { pone12345: page, ptwo12345: page } }),
+    );
+    mocked.postDocOps.mockResolvedValue(OFFLINE);
+    const hook = renderHook(() => useSharedDoc('boards', 'x', EMPTY));
+    await wait(0);
+    for (const id of ['pone12345', 'ptwo12345'])
+      act(() => hook.result.current.send([title(id)], { skipGone: true }));
+    await wait(0);
+    hook.unmount();
+    mocked.getDoc.mockResolvedValue(doc({ pages: { ptwo12345: page } }));
+    mocked.postDocOps.mockImplementation((async (
+      _type: string,
+      _id: string,
+      _opId: string,
+      _base: number,
+      ops: { path: string[] }[],
+    ) =>
+      ops[0].path[1] === 'pone12345'
+        ? { ok: false, status: 403, error: 'Gone' }
+        : { ok: true, data: { version: 2 } }) as never);
+    await wait(60000);
+    expect(mocked.postDocOps.mock.calls.at(-1)?.[4]).toEqual([
+      title('ptwo12345'),
     ]);
     expect(toast).not.toHaveBeenCalled();
   });
