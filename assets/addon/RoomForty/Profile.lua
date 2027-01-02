@@ -210,6 +210,11 @@ Profile.DEFAULTS = {
   ["qol.combatTimerSize"] = 28,
   ["qol.combatTimerFontSize"] = 20,
   ["qol.combatTimerTextSide"] = "RIGHT",
+  ["qol.pace"] = false,
+  ["qol.paceWith"] = "kill", -- "kill" (our last one) | "best" (our best pull)
+  ["qol.paceWidth"] = 220,
+  ["qol.paceHeight"] = 20,
+  ["qol.paceFontSize"] = 13,
   ["qol.autoCombatLog"] = true,
   ["qol.combatLogIn"] = "raidMythic,raidHeroic",
   ["qol.combatLogChat"] = true,
@@ -454,7 +459,7 @@ Profile.PAGES = {
   { id = "version", section = "With the group", label = "Version check", icon = "shield", intro = "Who has the addon, the plan and loot, in your group right now.",
     groups = {} },
 
-  { id = "fight", section = "Just for me", label = "Fight counters", icon = "heart", old = "Repair & Fight Tools", requiresModule = "QoL", intro = "Battle resses left, and how long the fight lasts.",
+  { id = "fight", section = "Just for me", label = "Fight counters", icon = "heart", old = "Repair & Fight Tools", requiresModule = "QoL", intro = "Battle resses left, how long the fight lasts, and if we're ahead of our last kill.",
     groups = {
       { "Battle res", {
         { key = "qol.battleRes", label = "Show battle resses left", kind = "toggle", old = "Battle Res Tracker", desc = "And the time to the next one, in raid boss fights and Mythic+." },
@@ -470,6 +475,13 @@ Profile.PAGES = {
         { key = "qol.combatTimerSize", label = "Fight timer icon size", kind = "slider", min = 20, max = 72, step = 2, old = "Timer Icon Size", desc = "" },
         { key = "qol.combatTimerFontSize", label = "Fight timer text size", kind = "slider", min = 10, max = 32, step = 1, old = "Timer Text Size", desc = "" },
         { key = "qol.combatTimerTextSide", label = "Its time goes", kind = "select", old = "Timer Text Side", options = { { "RIGHT", "Right of the icon" }, { "LEFT", "Left of it" }, { "TOP", "Above it" }, { "BOTTOM", "Below it" } }, desc = "" },
+      } },
+      { "Pace", {
+        { key = "qol.pace", label = "Show if we're ahead of our last kill", kind = "toggle", desc = "A bar with the boss's health against the same second of that kill. Over half full: we're ahead. Only for fights with one boss." },
+        { key = "qol.paceWith", label = "Compare with", kind = "select", options = { { "kill", "Our last kill" }, { "best", "Our best pull" } }, desc = "If we don't have that one yet, the other." },
+        { key = "qol.paceWidth", label = "Pace bar width", kind = "slider", min = 140, max = 420, step = 4, desc = "" },
+        { key = "qol.paceHeight", label = "Pace bar height", kind = "slider", min = 14, max = 40, step = 1, desc = "" },
+        { key = "qol.paceFontSize", label = "Pace text size", kind = "slider", min = 10, max = 24, step = 1, desc = "" },
       } },
     } },
 

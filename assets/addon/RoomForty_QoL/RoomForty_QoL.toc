@@ -1,6 +1,6 @@
 ## Interface: 120107, 120105, 120100, 120200
 ## Title: Toolkit - Quality of Life
-## Notes: Auto-invite and auto-promote, consumable notices, tooltip IDs, auto-repair, battle res, combat timer and automatic combat logging.
+## Notes: Auto-invite and auto-promote, consumable notices, tooltip IDs, auto-repair, battle res, combat timer, pace against our last kill and automatic combat logging.
 ## Author: Room Forty
 ## Version: 0.2.14
 ## Dependencies: RoomForty
@@ -12,4 +12,5 @@ Tooltips.lua
 Repair.lua
 BattleRes.lua
 CombatTimer.lua
+Pace.lua
 CombatLog.lua

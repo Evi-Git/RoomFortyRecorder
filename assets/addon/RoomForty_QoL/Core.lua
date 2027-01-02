@@ -29,7 +29,7 @@ end
 -- The look every display shares (the General page).
 local LOOK_KEYS = {
   ["core.hudFont"] = true, ["core.fontOutline"] = true, ["core.fontShadow"] = true,
-  ["core.iconBorder"] = true, ["core.iconZoom"] = true,
+  ["core.iconBorder"] = true, ["core.iconZoom"] = true, ["core.barTexture"] = true,
 }
 
 --- Call `refresh(false)` at login and `refresh(true)` whenever a setting or the
@@ -66,7 +66,7 @@ function QoL.EncounterInProgress()
   return type(IsEncounterInProgress) == "function" and IsEncounterInProgress() == true
 end
 
--- ---- Movable displays (battle res, combat timer) ---------------------------
+-- ---- Movable displays (battle res, combat timer, pace) ---------------------
 
 local GAP = 4
 local OPPOSITE = { RIGHT = "LEFT", LEFT = "RIGHT", TOP = "BOTTOM", BOTTOM = "TOP" }
@@ -117,7 +117,9 @@ end
 --- `display` gives id, label, prefix (settings keys, and with nothing after it the
 --- switch), anchorKey, frameName, anchor (default position), create(name, parent),
 --- style(frame), sample(frame, t), refresh(fromSetting) and animate. It must not
---- show its frame while `previewing` is set.
+--- show its frame while `previewing` is set. Optional: rows, for a display that isn't
+--- an icon with text, and lazy, for one that makes its frame when it first needs it,
+--- with the function this returns.
 function QoL.RegisterDisplay(display)
   local function frame()
     if not display.frame then
@@ -131,7 +133,7 @@ function QoL.RegisterDisplay(display)
   end
 
   QoL.WatchSettings(display, function(fromSetting)
-    display.style(frame())
+    if display.frame or not display.lazy then display.style(frame()) end
     display.refresh(fromSetting)
   end)
   RF.RegisterCallback("PREVIEW_ENTERED", display, function()
@@ -150,7 +152,7 @@ function QoL.RegisterDisplay(display)
     id = display.id, anchorKey = display.anchorKey, label = display.label, page = "fight",
     needs = { "modules.QoL.enabled", display.prefix },
     width = 100, height = 40, savePoint = "TOPLEFT", default = display.anchor,
-    rows = {
+    rows = display.rows or {
       { kind = "slider", key = display.prefix .. "Size", label = "Icon size", min = 20, max = 72, step = 2 },
       { kind = "slider", key = display.prefix .. "FontSize", label = "Text size", min = 10, max = 32, step = 1 },
       { kind = "dropdown", key = display.prefix .. "TextSide", label = "The text goes", options = TEXT_SIDES },
@@ -167,6 +169,7 @@ function QoL.RegisterDisplay(display)
     end,
     update = display.animate and function(samples, t) display.sample(samples[1], t) end or nil,
   })
+  return frame
 end
 
 function QoL:OnEnable()
