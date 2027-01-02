@@ -314,7 +314,7 @@ const circlePath = (x: number, y: number, r: number) =>
 
 const ZoneLabel = ({ x, y, label }: { x: number; y: number; label: string }) =>
   label ? (
-    <Words x={x} y={y} size={24} fill={BOARD_INK.white} halo={BOARD_HALO.dark}>
+    <Words x={x} y={y} size={24} fill={NAME_INK}>
       {label}
     </Words>
   ) : null;
