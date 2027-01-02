@@ -940,9 +940,11 @@ default and shown only in a healer spec unless `auras.healWho` is `everyone`.
 
 How it works, and what to keep when changing it:
 
-- One container per raider, with an aura slot (one button) for each of the two. Auras
-  makes at most 30 containers, so there is room for 27 people next to the three
-  displays; in a bigger raid the last raid groups get none (said on the `/tk` page).
+- One container per raider, with an aura slot (one button) for each of the two, and up to
+  four for the guild's glows ([Pictures](#pictures)). Auras makes at most 30
+  containers, so there is room for 27 people next to the three displays, or for 25 when
+  the guild has pictures on me and on my co-tank; in a bigger raid the last raid groups
+  get none (said on the `/tk` page).
 - A container belongs to a person, not to `raidN`. When numbers move, also in a fight, it
   gets the new unit and reads everything again.
 - A locked button can't be moved or renamed. It hangs on a plain frame of ours, and that
@@ -993,7 +995,7 @@ it. Addons up to 0.2.14 play the sounds and skip the rest. The values and a samp
 | `show.text` | optional, 1 to 24 characters: what a `text` says instead of `name`. Can be left over with another `as` | |
 | `look.maxDur` | 1 to 600 seconds, can have a decimal | `maxDuration`: the aura's whole length, this number included. An aura without an end never passes |
 | `look.dispel` | `Magic`, `Curse`, `Disease`, `Poison` or `Bleed` | `includeDispelTypes = { [dispel] = true }` |
-| `look.boss` | `true` or absent | `isBossAura = true` |
+| `look.boss` | `true` or absent | `isBossOrRoleAura = true` |
 
 - **The traits pick the aura**, all of them together. `spellId` and `name` don't: the
   game refuses to pick a debuff on a raider by ID (`Blizzard_AuraContainerUtil.lua`,
@@ -1010,6 +1012,47 @@ it. Addons up to 0.2.14 play the sounds and skip the rest. The values and a samp
   sends all of them and the page warns.
 - **Order:** each list is sorted by `id`, and keys come in the order above, so the
   bundle hash only changes with the rules.
+
+**In the addon** (`Pictures.lua`, `auras.pictures`, on by default, only with the module on
+and where `auras.where` says). The ones on me and my co-tank have one place on the screen
+for each kind, with a size and samples in Move on screen; a co-tank's says so on it. The
+glows are drawn by `Healers.lua`, on the same containers as the healers' glow but for
+everyone the rule is for, in amber and inside the healers' glow. A raider hides single
+pictures on the `/tk` Auras page (`auras.hiddenPictures`).
+
+- **Filter:** `HARMFUL` with the traits above. Debuffs from players or their pets and the
+  harmless ones the displays skip are left out too; nobody picks those.
+- **A rule we can't read** (an unknown trait, kind or unit) has no picture, so it never
+  shows for more than the officers asked.
+- **Made before the pull.** The next boss can't be known, so the buttons for every boss are
+  made outside fights, and a fight never touches a button. After a `/reload` in a fight
+  they are made right away.
+  - **On me and my co-tank:** each has its own button, with its words and filters. When a
+    boss fight starts or ends they are only switched on and off, and the plain frames they
+    hang on are moved side by side. What changes in a fight waits for the lock to end,
+    except a hidden picture: that goes at once.
+  - **Glows:** a button for each on every raider would be too many, so the bosses share
+    them. At the pull they get that boss's filters with `SetAuraSlotCandidateFilters`,
+    then they are switched on. The game allows that in a fight, as for a group: both go
+    through secure delegates, and only the buttons are locked
+    (`Blizzard_CustomAuraContainer.lua` and `.xml`, `Blizzard_AuraContainerFrameProviders.lua`,
+    12.1.7 and 12.2). The ones for every boss have the first buttons and stay on between
+    pulls, like the other pictures. The rest are off then, and after the fight their
+    filters are replaced by ones that no aura passes. So when the game refuses a boss's
+    filters, that one glow stays off, and the last boss's never shows.
+- **One button for one look.** Two rules, or two bosses, with the same unit, kind, words
+  and traits share it.
+- **Who goes first** when 30 containers and 150 buttons are not enough:
+  1. the three displays (3 containers, 40 buttons);
+  2. pictures on me and my co-tank (a container each, 32 buttons together): the `always`
+     ones, this week's planned bosses, then the other bosses, newest first;
+  3. a button on every raider for the healers' glow and one for their list, when switched
+     on;
+  4. the glows: each takes a button on every raider, so 3 or 4 fit on one boss, less the
+     ones of 3. The `always` ones first, then the boss's.
+
+  What doesn't fit is said once in chat, and on its row on the Auras page. Buttons can't
+  be taken down again, so a healers' switch turned on later can need a `/reload`.
 
 ## Timer lengths
 

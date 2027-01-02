@@ -1,6 +1,6 @@
 ## Interface: 120107, 120105, 120100, 120200
 ## Title: Toolkit - Auras
-## Notes: Debuffs on you and your co-tank, defensives on you, and who needs help for healers, in Blizzard's aura frames. The guild's debuff sounds.
+## Notes: Debuffs on you and your co-tank, defensives on you, and who needs help for healers, in Blizzard's aura frames. The guild's debuff sounds and pictures.
 ## Author: Room Forty
 ## Version: 0.2.14
 ## Dependencies: RoomForty
@@ -11,6 +11,7 @@ Units.lua
 Display.lua
 Healers.lua
 Rules.lua
+Pictures.lua
 Sounds.lua
 SoundsPage.lua
 Sample.lua

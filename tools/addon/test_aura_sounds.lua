@@ -466,52 +466,7 @@ test("aura sounds: data without auraRules, and rules we can't use, do nothing", 
   end)
 end)
 
--- Just enough JSON for the fixture: no unicode escapes are used in its sample.
-local function parse(text)
-  local pos = 1
-  local function skip() pos = string.find(text, "[^ \t\r\n]", pos) end
-  local function value()
-    skip()
-    local c = string.sub(text, pos, pos)
-    if c == "{" or c == "[" then
-      local out = {}
-      pos = pos + 1
-      skip()
-      if string.sub(text, pos, pos) == (c == "{" and "}" or "]") then pos = pos + 1; return out end
-      repeat
-        local key = #out + 1
-        if c == "{" then
-          key = value()
-          skip()
-          pos = pos + 1 -- the colon
-        end
-        out[key] = value()
-        skip()
-        local sep = string.sub(text, pos, pos)
-        pos = pos + 1
-      until sep ~= ","
-      return out
-    elseif c == '"' then
-      local i = pos + 1
-      while string.sub(text, i, i) ~= '"' do i = i + (string.sub(text, i, i) == "\\" and 2 or 1) end
-      local s = string.sub(text, pos + 1, i - 1)
-      pos = i + 1
-      return (string.gsub(s, "\\(.)", "%1"))
-    end
-    local word = string.match(text, "^[%w%.%+%-]+", pos)
-    pos = pos + #word
-    if word == "true" or word == "false" then return word == "true" end
-    return assert(tonumber(word), "bad JSON at " .. pos)
-  end
-  return value()
-end
-
-local function readContract()
-  local f = assert(io.open("tools/addon/aura-rules-contract.json"))
-  local contract = parse(f:read("*a"))
-  f:close()
-  return contract
-end
+local readContract = assert(loadfile("tools/addon/aura_world.lua"))(t).readContract
 
 test("aura sounds: the shared fixture's bundle registers as it says", function()
   local contract = readContract()

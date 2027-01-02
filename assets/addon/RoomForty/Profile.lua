@@ -103,6 +103,13 @@ Profile.DEFAULTS = {
   ["auras.overviewTextSize"] = 12,
   ["auras.guildSounds"] = true,
   ["auras.mutedSounds"] = "", -- rule ids with commas between
+  ["auras.pictures"] = true,
+  ["auras.hiddenPictures"] = "", -- rule ids with commas between
+  ["auras.picTextSize"] = 32,
+  ["auras.picRingSize"] = 96,
+  ["auras.picIconSize"] = 44,
+  ["auras.picBarSize"] = 24,
+  ["auras.picBarWidth"] = 220,
 
   -- Boss timers (RoomForty_Timers)
   ["timers.estimates"] = true,
@@ -315,8 +322,8 @@ Profile.PAGES = {
       } },
     } },
 
-  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs, defensives and the guild's debuff sounds. While this is off, BigWigs or NSRT can do it.",
-    master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, defensives on you, and the guild's sounds." },
+  { id = "auras", section = "In the fight", label = "Auras", icon = "shield", requiresModule = "Auras", intro = "Debuffs, defensives, and the guild's sounds and pictures. While this is off, BigWigs or NSRT can do it.",
+    master = { key = "modules.Auras.enabled", kind = "toggle", desc = "Debuffs on you and your co-tank, defensives on you, and the guild's sounds and pictures." },
     groups = {
       { "Where and how", {
         { key = "auras.where", label = "Show them in", kind = "select", options = { { "raid", "Raids" }, { "instances", "Dungeons and raids" }, { "everywhere", "Everywhere" } }, desc = "" },
@@ -356,7 +363,7 @@ Profile.PAGES = {
         { key = "auras.defensivesTextSize", label = "Defensives: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
       } },
       { "For healers", {
-        { key = "auras.glow", label = "Glow on raid frames", kind = "toggle", desc = "Of everyone with a debuff you can dispel, in the color of its type. Room for 27 people: in a bigger raid, the last raid groups get none. Move on screen shows it only while your own raid frame is visible." },
+        { key = "auras.glow", label = "Glow on raid frames", kind = "toggle", desc = "Of everyone with a debuff you can dispel, in the color of its type. Room for 27 people, or 25 with guild pictures on you and your co-tank: in a bigger raid, the last raid groups get none. Move on screen shows it only while your own raid frame is visible." },
         { key = "auras.overview", label = "Show debuffs of the raid", kind = "toggle", desc = "A row for each raider, with their debuff as a bar. In a fight nobody changes place. Room for 27 people, as above." },
         { key = "auras.healWho", label = "Who sees these two", kind = "select", options = { { "healers", "Healers" }, { "everyone", "Everyone" } }, desc = "Healers: only while you are in a healer spec." },
         { key = "auras.glowWidth", label = "Glow: thickness", kind = "slider", min = 1, max = 8, step = 1, desc = "" },
@@ -368,8 +375,14 @@ Profile.PAGES = {
         { key = "auras.overviewSpacing", label = "Raid: space between", kind = "slider", min = 0, max = 20, step = 1, desc = "" },
         { key = "auras.overviewTextSize", label = "Raid: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
       } },
-      { "Sounds", {
+      { "From the guild", {
         { key = "auras.guildSounds", label = "Guild sounds", kind = "toggle", desc = "The game plays a sound for the boss debuffs the officers picked. Mute single ones below." },
+        { key = "auras.pictures", label = "Guild pictures", kind = "toggle", desc = "An icon, bar, big text or ring for the debuffs the officers picked, or a glow on raid frames. They can also show for a similar debuff. On raid frames there is room for 3 or 4 on one boss, less the two for healers. In a raid at most 27 people get a glow, or 25 with guild pictures on you and your co-tank. Hide single ones below." },
+        { key = "auras.picTextSize", label = "Guild big text: size", kind = "slider", min = 16, max = 72, step = 2, desc = "" },
+        { key = "auras.picRingSize", label = "Guild rings: size", kind = "slider", min = 48, max = 240, step = 4, desc = "" },
+        { key = "auras.picIconSize", label = "Guild icons: size", kind = "slider", min = 24, max = 72, step = 2, desc = "" },
+        { key = "auras.picBarSize", label = "Guild bars: height", kind = "slider", min = 16, max = 48, step = 2, desc = "" },
+        { key = "auras.picBarWidth", label = "Guild bars: width", kind = "slider", min = 100, max = 400, step = 4, desc = "" },
       } },
     } },
 
