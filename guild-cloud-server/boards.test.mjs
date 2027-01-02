@@ -304,7 +304,7 @@ test('the picture store: a limit, and touch is true while the clean-up runs', as
   let there = null;
   t.mock.method(fsp, 'stat', async (...args) => {
     const found = await stat(...args);
-    there ??= pics.touch(names[0]);
+    if (String(args[0]).endsWith(names[0])) there ??= pics.touch(names[0]);
     await new Promise((resolve) => setTimeout(resolve, 30));
     return found;
   });
