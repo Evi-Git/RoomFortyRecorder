@@ -5573,6 +5573,7 @@ scenes.push({
 });
 
 // Our own sims: the server here has no SimC, so the loot calls are answered.
+const RAIDER_PERMISSIONS = { ok: true, data: { owner: false, viewAs: null, roles: [], can: { rosterView: true, rosterEdit: false, lootView: true, lootEdit: false } } };
 const simsScene = (name, shows, tab, after, answers = {}) => ({
   name,
   shows,
@@ -5679,8 +5680,14 @@ scenes.push(
     t.page.getByRole('group', { name: 'Fixture Raid' }).last().scrollIntoViewIfNeeded()),
   simsScene('loot-sims-mine', 'My wishlist: a sim of our own', 'My wishlist'),
   simsScene('loot-sims-raider', 'My wishlist, a raider: "Sim this character" with a waiting sim', 'My wishlist', undefined, {
-    'pullDesk:permissionsMe': { ok: true, data: { owner: false, viewAs: null, roles: [], can: { rosterView: true, rosterEdit: false, lootView: true, lootEdit: false } } },
+    'pullDesk:permissionsMe': RAIDER_PERMISSIONS,
   }),
+  {
+    ...simsScene('loot-sims-narrow', 'My wishlist, a raider, in a narrow window', 'My wishlist', undefined, {
+      'pullDesk:permissionsMe': RAIDER_PERMISSIONS,
+    }),
+    viewport: { width: 1000, height: 900 },
+  },
 );
 
 // --- wave 7.3: shell & sidebar upload widget ---

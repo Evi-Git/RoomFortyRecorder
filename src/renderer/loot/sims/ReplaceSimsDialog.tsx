@@ -10,20 +10,26 @@ import {
   DialogTitle,
 } from '../../components/Dialog/Dialog';
 import { formatSimAge } from '../mine/derive';
-import { simSourceLabel } from './derive';
+import { SIM_TARGET_CHOICES, simSourceLabel } from './derive';
 import type { SimRuns } from './useSimRuns';
 
 type Props = { runs: SimRuns; nameOf: (cid: string) => string };
 
 const ReplaceSimsDialog = ({ runs, nameOf }: Props) => {
   const { ask } = runs;
+  // "Replace pasted Heroic sims (5 targets)?"; plain for Mythic on one target.
+  const heroic = ask?.what.content === 'raid-heroic' ? 'Heroic ' : '';
+  const targets = SIM_TARGET_CHOICES.find(
+    (t) => t.key !== 'st' && t.key === ask?.what.targets,
+  );
+  const title = `Replace pasted ${heroic}sims${targets ? ` (${targets.label})` : ''}?`;
   return (
     <Dialog open={ask !== null} onOpenChange={(o) => !o && runs.closeAsk()}>
       {ask && (
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="font-display text-lg text-foreground-lighter">
-              Replace pasted sims?
+              {title}
             </DialogTitle>
             <DialogDescription className="text-sm text-foreground">
               Our sim would take the place of:

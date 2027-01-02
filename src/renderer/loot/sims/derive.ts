@@ -8,6 +8,7 @@ import type {
   SimContent,
   SimQueueAnswer,
   SimRecord,
+  SimStartAnswer,
   SimTargets,
 } from '../model';
 
@@ -132,33 +133,62 @@ export const HEALER_NOTE = 'Healers use QE Live. Paste a QE Live link.';
 
 export const isHealer = (spec: number) => roleOfSpec(spec) === 'healer';
 
+export const withNote = (message: string, note: string) =>
+  note ? `${message} (${note})` : message;
+
+export const KEPT_LINE = 'Kept the pasted sim.';
+
+/** What the last ask left, and what was asked for. */
+export type SimLeft = SimStartAnswer & { what: SimPick };
+
+export const leftOut = (left: SimLeft | null) => {
+  if (!left) return [];
+  const note = pickNote(left.what);
+  return [
+    ...left.kept.map((cid) => ({ cid, message: KEPT_LINE, note })),
+    ...left.skipped.map((s) => ({ ...s, note })),
+  ];
+};
+
 /**
- * Everyone left out, one line per reason. `note`: a failed Heroic or
- * more-target sim is listed beside the Mythic one.
+ * Everyone left out, one line per reason. `note`: a Heroic or more-target sim
+ * is listed beside the Mythic one. `ids`: the failures a line stands for.
  */
 export const notSimmed = (
-  people: { cid: string; message: string; note?: string }[],
+  people: { cid: string; message: string; note?: string; id?: string }[],
   nameOf: (cid: string) => string,
 ) => {
-  const why = new Map(
-    people.map((p) => [
-      `${p.cid} ${p.note ?? ''}`,
-      {
-        cid: p.cid,
-        message: p.note ? `${p.message} (${p.note})` : p.message,
-      },
-    ]),
-  );
-  const byReason = new Map<string, string[]>();
-  why.forEach(({ cid, message }) =>
-    byReason.set(message, [...(byReason.get(message) ?? []), cid]),
-  );
-  return [...byReason].map(([message, cids]) => ({
+  const why = new Map<
+    string,
+    { cid: string; message: string; note: string; ids: string[] }
+  >();
+  people.forEach(({ cid, message, note = '', id }) => {
+    const key = `${cid} ${note}`;
+    why.set(key, {
+      cid,
+      note,
+      message: withNote(message, note),
+      ids: [...(why.get(key)?.ids ?? []), ...(id ? [id] : [])],
+    });
+  });
+  const byReason = new Map<
+    string,
+    { note: string; cids: string[]; ids: string[] }
+  >();
+  why.forEach(({ cid, message, note, ids }) => {
+    const line = byReason.get(message) ?? { note, cids: [], ids: [] };
+    line.cids.push(cid);
+    line.ids.push(...ids);
+    byReason.set(message, line);
+  });
+  return [...byReason].map(([message, line]) => ({
     message,
-    cids,
-    names: cids.map(nameOf).join(', '),
+    ...line,
+    names: line.cids.map(nameOf).join(', '),
   }));
 };
+
+export type NotSimmedLine = ReturnType<typeof notSimmed>[number];
 
 /**
  * Each boss's item level from the newest pasted Raidbots sims, which

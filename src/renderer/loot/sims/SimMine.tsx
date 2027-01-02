@@ -5,19 +5,19 @@ import { X } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
 import { useScopedIds } from '../../components/SettingsCard/SettingsCard';
 import Spinner from '../../components/Spinner/Spinner';
-import type { LootContent, SimContent, SimJob } from '../model';
+import type { LootContent, SimJob } from '../model';
 import {
   blockedLine,
   HEALER_NOTE,
   inBrackets,
   isHealer,
-  isSimsV2,
+  leftOut,
   notSimmed,
   pickNote,
   SimPick,
 } from './derive';
 import ReplaceSimsDialog from './ReplaceSimsDialog';
-import SimChoices from './SimChoices';
+import SimChoices, { ContentChoice } from './SimChoices';
 import { useSimRuns } from './useSimRuns';
 
 type Props = {
@@ -25,7 +25,8 @@ type Props = {
   name: string;
   /** The roster's spec: what gets simmed. */
   spec: number;
-  contents: { key: SimContent; label: string }[];
+  contents: ContentChoice[];
+  nameOf: (cid: string) => string;
   /** What the page shows: the choice follows it (not Mythic+). */
   viewContent: LootContent;
   officer: boolean;
@@ -50,6 +51,7 @@ const SimMine = ({
   name,
   spec,
   contents,
+  nameOf,
   viewContent,
   officer,
   enabled,
@@ -58,7 +60,13 @@ const SimMine = ({
   onSent,
 }: Props) => {
   const sid = useScopedIds();
-  const runs = useSimRuns(enabled, active, { own: !officer, onSent });
+  // Neither raid difficulty tracked: no block, so nothing is asked.
+  const runs = useSimRuns(enabled && contents.length > 0, active, {
+    own: !officer,
+    block: true,
+    contents,
+    onSent,
+  });
   const { queue, reload, reset, setWhat } = runs;
 
   // So nobody looks at Heroic and sims Mythic by mistake.
@@ -77,18 +85,12 @@ const SimMine = ({
     reload();
   }, [raiders, reload]);
 
-  // Another character: what was said is about the last one.
-  const [shownFor, setShownFor] = React.useState(cid);
-  if (shownFor !== cid) {
-    setShownFor(cid);
-    reset();
-  }
+  // Another character, or gone: what was asked is about the last one.
+  React.useLayoutEffect(() => reset, [cid, reset]);
 
-  if (!queue || !isSimsV2(queue) || !contents.length) return null;
+  if (!queue) return null;
 
-  const what: SimPick = contents.some((c) => c.key === runs.what.content)
-    ? runs.what
-    : { ...runs.what, content: contents[0].key };
+  const { what } = runs;
   const healer = isHealer(spec);
   const { running, left } = queue;
   const jobs: (SimJob & { status: string; waits: boolean })[] = [
@@ -103,17 +105,22 @@ const SimMine = ({
           },
         ]
       : []),
-    ...queue.queue.flatMap((job, i) =>
-      job.cid === cid
-        ? [
-            {
-              ...job,
-              status: beforeMine(job.ahead ?? i + (running ? 1 : 0)),
-              waits: true,
-            },
-          ]
-        : [],
-    ),
+    // Asked-for sims run before the weekly ones.
+    ...[...queue.queue]
+      .sort(
+        (x, y) => Number(x.reason === 'weekly') - Number(y.reason === 'weekly'),
+      )
+      .flatMap((job, i) =>
+        job.cid === cid
+          ? [
+              {
+                ...job,
+                status: beforeMine(job.ahead ?? i + (running ? 1 : 0)),
+                waits: true,
+              },
+            ]
+          : [],
+      ),
   ];
   const blocked = jobs.some((j) => j.waits) ? blockedLine(queue.blocked) : null;
   const reasons = notSimmed(
@@ -121,12 +128,9 @@ const SimMine = ({
       ...queue.failed
         .filter((f) => f.cid === cid)
         .map((f) => ({ ...f, note: pickNote(f) })),
-      ...(runs.left?.kept.includes(cid)
-        ? [{ cid, message: 'Kept the pasted sim.' }]
-        : []),
-      ...(runs.left?.skipped.filter((s) => s.cid === cid) ?? []),
+      ...leftOut(runs.left).filter((x) => x.cid === cid),
     ],
-    () => name,
+    nameOf,
   );
 
   let limit: string | null = null;
@@ -149,7 +153,7 @@ const SimMine = ({
             size="sm"
             disabled={runs.busy || limit !== null}
             aria-describedby={limit ? sid('limit') : undefined}
-            onClick={() => runs.sim([cid], [{ cid, spec }], what)}
+            onClick={() => runs.sim([cid], [{ cid, spec }])}
           >
             Sim this character
           </Button>
@@ -192,10 +196,10 @@ const SimMine = ({
             <span className="text-foreground">{r.message}</span>
             <button
               type="button"
-              aria-label={`Dismiss ${name}`}
+              aria-label={`Dismiss ${name}${inBrackets(r.note)}`}
               title="Dismiss"
               disabled={runs.busy}
-              onClick={() => runs.dismiss([cid])}
+              onClick={() => runs.dismiss([r])}
               className="rounded p-0.5 hover:bg-panel-raised hover:text-foreground-lighter disabled:opacity-50"
             >
               <X size={13} />
@@ -208,7 +212,7 @@ const SimMine = ({
           {runs.error}
         </p>
       )}
-      <ReplaceSimsDialog runs={runs} nameOf={() => name} />
+      <ReplaceSimsDialog runs={runs} nameOf={nameOf} />
     </section>
   );
 };

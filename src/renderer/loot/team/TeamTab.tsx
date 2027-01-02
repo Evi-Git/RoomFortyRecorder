@@ -21,7 +21,13 @@ import { getLootOverview } from '../api';
 import { useLootContext } from '../context';
 import SimPanel from '../sims/SimPanel';
 import { useSimRuns } from '../sims/useSimRuns';
-import { HEALER_NOTE, inBrackets, isHealer, pickNote } from '../sims/derive';
+import {
+  HEALER_NOTE,
+  inBrackets,
+  isHealer,
+  pickNote,
+  SIM_CONTENT_CHOICES,
+} from '../sims/derive';
 import {
   CONTENT_LABEL,
   CONTENTS,
@@ -67,7 +73,10 @@ const shortBoss = (name: string): string =>
 
 const TeamTab = () => {
   const { settings, team, me, active } = useLootContext();
-  const runs = useSimRuns(me.lootEdit, active);
+  const simContents = SIM_CONTENT_CHOICES.filter(
+    (c) => settings.data.contents[c.key] !== false,
+  );
+  const runs = useSimRuns(me.lootEdit, active, { contents: simContents });
   const jobsOf = (cid: string) =>
     [
       ...(runs.queue?.running ? [runs.queue.running] : []),
@@ -279,7 +288,7 @@ const TeamTab = () => {
         )}
       </div>
 
-      <SimPanel runs={runs} team={team.data} />
+      <SimPanel runs={runs} team={team.data} contents={simContents} />
 
       {state.status === 'loading' && !state.data && (
         <LoadingState label="Loading Team loot overview…" shape="table" />

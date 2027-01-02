@@ -261,7 +261,9 @@ const OwnSims = () => {
         </SettingRow>
       )}
       {levelRow('raid-myth')}
-      {v2 && levelRow('raid-heroic')}
+      {v2 &&
+        settings.data.contents['raid-heroic'] !== false &&
+        levelRow('raid-heroic')}
     </SettingsSection>
   );
 };

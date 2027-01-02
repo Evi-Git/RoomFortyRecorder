@@ -1129,7 +1129,7 @@ describe('a raider on My wishlist', () => {
     await choose(view, 'Difficulty to sim', 'Heroic');
     await click(simButton(view));
     // The Mythic sim stays as it is: nothing to ask.
-    expect(view.queryByText('Replace pasted sims?')).toBeNull();
+    expect(view.queryByText(/Replace pasted/)).toBeNull();
     sims = {
       [CID]: {
         'raid-heroic.63.st': record({
@@ -1223,7 +1223,7 @@ describe('a raider on My wishlist', () => {
     expect(cancel() !== null).toBe(shown);
   });
 
-  test('says when a sim stays', async () => {
+  test('a sim that just finished is no error: ask again', async () => {
     simc = { ...raider, queue: [mine({ ahead: 0, mine: true })] };
     const view = await open('mine');
     const answer = server.loot;
@@ -1231,10 +1231,10 @@ describe('a raider on My wishlist', () => {
       path === '/simc/jmine001'
         ? { ok: true, data: { deleted: false } }
         : answer(path, body);
+    simc = raider;
     await click(view.getByLabelText('Cancel the sim for Minechar'));
-    expect(view.getByRole('alert').textContent).toContain(
-      'You can only cancel sims you asked for.',
-    );
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(block(view)!.textContent).not.toContain('Yours is next');
   });
 
   test('says why a sim failed, and dismisses it', async () => {
@@ -1252,7 +1252,7 @@ describe('a raider on My wishlist', () => {
     };
     const view = await open('mine');
     expect(block(view)!.textContent).toContain('No armory data. (Heroic)');
-    await click(view.getByLabelText('Dismiss Minechar'));
+    await click(view.getByLabelText('Dismiss Minechar (Heroic)'));
     expect(deletes()).toEqual(['delete /simc/jfailed01']);
   });
 
@@ -1499,6 +1499,328 @@ describe('officers with a server v2', () => {
   });
 });
 
+// ---- Late answers, and the other review findings --------------------------------------
+
+const ALT = 'halt0001';
+const withAlt = () => {
+  server.docs['roster/team'] = {
+    version: 3,
+    data: {
+      ...team,
+      chars: {
+        ...team.chars,
+        [ALT]: { ...char('Zaltchar', 'p1'), status: 'alt' },
+      },
+    },
+  };
+};
+const switchToAlt = async (view: View) => {
+  fireEvent.change(view.getByLabelText('Character'), {
+    target: { value: ALT },
+  });
+  await settle();
+};
+/** Keep the next answers of one call back until they are let through. */
+const hold = (match: (path: string, body: unknown) => boolean) => {
+  const answer = server.loot;
+  const held: ((a?: Answer) => void)[] = [];
+  server.loot = (path, body) =>
+    match(path, body)
+      ? new Promise((resolve) => {
+          held.push((a) => resolve(a ?? answer(path, body)));
+        })
+      : answer(path, body);
+  return async (a?: Answer) => {
+    server.loot = answer;
+    await act(async () => held.forEach((release) => release(a)));
+    await settle();
+  };
+};
+const untracked = (...contents: string[]) => {
+  server.docs['loot/settings'] = {
+    version: 1,
+    data: {
+      v: 1,
+      contents: Object.fromEntries(contents.map((c) => [c, false])),
+      seasons: {},
+      responses: {},
+    },
+  };
+};
+const failure = (id: string, content: string, message: string) => ({
+  id,
+  cid: CID,
+  content,
+  targets: 'st',
+  message,
+});
+
+describe('a late answer after another character was picked', () => {
+  beforeEach(async () => {
+    await asRaider();
+    simc = raider;
+    withAlt();
+    sims = { [CID]: { 'raid-myth.63.st': record() } };
+  });
+  afterEach(asOfficer);
+
+  test('asks nothing about the last character', async () => {
+    const view = await open('mine');
+    const release = hold((path) => path === '/sims');
+    await click(simButton(view));
+    await switchToAlt(view);
+    expect(simButton(view).disabled).toBe(false);
+    await release();
+    expect(view.queryByText(/Replace pasted/)).toBeNull();
+    expect(posted()).toEqual([]);
+  });
+
+  test('shows no error of the last one, and asks for the queue', async () => {
+    sims = {};
+    const view = await open('mine');
+    const release = hold((path, body) => path === '/simc' && Boolean(body));
+    await click(simButton(view));
+    await switchToAlt(view);
+    server.calls.length = 0;
+    await release({ ok: false, status: 429, error: 'Too many.' });
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(server.calls).toContain('get /simc');
+    expect(simButton(view).disabled).toBe(false);
+  });
+
+  test("does not move the new character's page", async () => {
+    sims = {};
+    const view = await open('mine');
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    const release = hold((path, body) => path === '/simc' && Boolean(body));
+    await click(simButton(view));
+    await switchToAlt(view);
+    await release();
+    expect(
+      within(view.getByRole('group', { name: 'Sim content' }))
+        .getByText('Raid Mythic')
+        .closest('button')!
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  test('a replace that was confirmed still goes, for that character', async () => {
+    const view = await open('mine');
+    await click(simButton(view));
+    const release = hold((path) => path === '/sims');
+    await click(view.getByText('Replace'));
+    await switchToAlt(view);
+    await release();
+    expect(posted()).toEqual([
+      `post /simc {"cids":["${CID}"],"content":"raid-myth","replace":true}`,
+    ]);
+  });
+});
+
+describe('Not simmed lines', () => {
+  beforeEach(asOfficer);
+  const two = [
+    failure('jfailed01', 'raid-myth', 'No armory data.'),
+    failure('jfailed02', 'raid-heroic', 'No armory data.'),
+  ];
+
+  test.each(['mine', 'team'])(
+    '%s: dismissing the Heroic one leaves the Mythic one',
+    async (tab) => {
+      simc = { ...officer, failed: two };
+      const view = await open(tab);
+      await click(view.getByLabelText('Dismiss Minechar (Heroic)'));
+      expect(deletes()).toEqual(['delete /simc/jfailed02']);
+    },
+  );
+
+  test.each(['mine', 'team'])(
+    '%s: a kept Heroic sim does not hide a Mythic failure',
+    async (tab) => {
+      simc = { ...officer, failed: [two[0]] };
+      started = { queued: [], kept: [CID], skipped: [] };
+      const view = await open(tab);
+      await choose(view, 'Difficulty to sim', 'Heroic');
+      await click(
+        tab === 'mine' ? simButton(view) : view.getByText('Sim the raid'),
+      );
+      const text = () => view.container.textContent;
+      expect(text()).toContain('No armory data.');
+      expect(text()).toContain('Kept the pasted sim. (Heroic)');
+      await click(view.getByLabelText('Dismiss Minechar (Heroic)'));
+      expect(text()).not.toContain('Kept the pasted sim.');
+      expect(text()).toContain('No armory data.');
+      expect(deletes()).toEqual([]);
+    },
+  );
+});
+
+describe('the place in line', () => {
+  beforeEach(asOfficer);
+  const weekly = { ...job('jweekly01', OTHER), reason: 'weekly' };
+
+  test.each([
+    ['as the server says', [weekly, mine({ ahead: 4 })], '4 sims before yours'],
+    ['past the weekly ones', [weekly, mine()], 'Yours is next'],
+    [
+      'behind every asked-for one',
+      [mine({ reason: 'weekly' }), job('jother01', OTHER)],
+      '1 sim before yours',
+    ],
+  ])('%s', async (_, queue, line) => {
+    simc = { ...officer, queue };
+    const view = await open('mine');
+    expect(within(block(view)!).getByRole('status').textContent).toContain(
+      line,
+    );
+  });
+});
+
+describe('asking again from My wishlist', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(async () => {
+    jest.useRealTimers();
+    await asOfficer();
+  });
+  const after = async (ms: number) => {
+    server.calls.length = 0;
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await settle();
+    return server.calls.filter((c) => c === 'get /simc').length;
+  };
+
+  test('at the daily limit: now and then, until it lifts', async () => {
+    await asRaider();
+    simc = { ...raider, left: { waiting: 3, today: 0 } };
+    const view = await open('mine');
+    expect(await after(30000)).toBe(0);
+    simc = raider;
+    expect(await after(570000)).toBe(1);
+    expect(simButton(view).disabled).toBe(false);
+    expect(await after(600000)).toBe(0);
+  });
+
+  test('an officer on an older server: no polling', async () => {
+    await asOfficer();
+    simc = { ...idle, queue: [job('jwaiting1', CID)] };
+    await open('mine');
+    expect(await after(60000)).toBe(0);
+  });
+});
+
+describe('only the tracked raid difficulties', () => {
+  beforeEach(async () => {
+    await asOfficer();
+    simc = officer;
+  });
+
+  test('neither: the block asks nothing', async () => {
+    untracked('raid-myth', 'raid-heroic');
+    const view = await open('mine');
+    expect(block(view)).toBeNull();
+    expect(server.calls).not.toContain('get /simc');
+  });
+
+  test('Team offers no untracked Heroic', async () => {
+    untracked('raid-heroic');
+    const view = await open('team');
+    expect(
+      within(
+        view.getByRole('group', { name: 'Difficulty to sim' }),
+      ).queryByText('Heroic'),
+    ).toBeNull();
+  });
+
+  test('Team sims what is tracked', async () => {
+    untracked('raid-myth');
+    const view = await open('team');
+    await click(view.getByText('Sim the raid'));
+    expect(posted()).toEqual([
+      'post /simc {"cids":"raid","content":"raid-heroic"}',
+    ]);
+  });
+
+  test('Team with neither: Mythic', async () => {
+    untracked('raid-myth', 'raid-heroic');
+    const view = await open('team');
+    expect(view.queryByRole('group', { name: 'Difficulty to sim' })).toBeNull();
+    await click(view.getByText('Sim the raid'));
+    expect(posted()).toEqual([
+      'post /simc {"cids":"raid","content":"raid-myth"}',
+    ]);
+  });
+
+  test('Settings: no Heroic levels or warning', async () => {
+    untracked('raid-heroic');
+    const view = await open('settings');
+    expect(view.getByText('Mythic item levels')).toBeTruthy();
+    expect(view.container.textContent).not.toContain('Heroic item level');
+  });
+});
+
+describe('what the question and the block keep', () => {
+  beforeEach(asOfficer);
+
+  test.each([
+    ['Heroic', '1 target', 'Replace pasted Heroic sims?'],
+    ['Heroic', '5 targets', 'Replace pasted Heroic sims (5 targets)?'],
+    ['Mythic', '2 targets', 'Replace pasted sims (2 targets)?'],
+  ])('the question names %s, %s', async (difficulty, targets, title) => {
+    simc = officer;
+    const content = difficulty === 'Heroic' ? 'raid-heroic' : 'raid-myth';
+    const count = { '1 target': 'st', '2 targets': '2t', '5 targets': 'aoe' }[
+      targets
+    ] as 'st';
+    sims = { [CID]: { a: record({ content, targets: count }) } };
+    const view = await open('mine');
+    await choose(view, 'Difficulty to sim', difficulty);
+    await choose(view, 'Targets to sim', targets);
+    await click(simButton(view));
+    expect(view.getByRole('dialog').textContent).toContain(title);
+  });
+
+  test('another viewer starts with a clean block', async () => {
+    simc = officer;
+    const answer = server.loot;
+    server.loot = async (path, body) =>
+      path === '/simc' && body
+        ? { ok: false, status: 400, error: 'No item level.' }
+        : answer(path, body);
+    const view = await open('mine');
+    await click(simButton(view));
+    expect(view.getByRole('alert').textContent).toBe('No item level.');
+    server.viewAs = 'officer';
+    try {
+      await act(async () => {
+        refreshPermissions();
+      });
+      await settle();
+      expect(block(view)).not.toBeNull();
+      expect(view.queryByRole('alert')).toBeNull();
+    } finally {
+      server.viewAs = null;
+    }
+  });
+
+  test('a server gone back to v1 is asked for Mythic on one target', async () => {
+    simc = officer;
+    const view = await open('team');
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    await choose(view, 'Targets to sim', '5 targets');
+    simc = idle;
+    act(() => live('lootSimQueue'));
+    await settle();
+    await click(view.getByText('Sim the raid'));
+    expect(posted()).toEqual([
+      'post /simc {"cids":"raid","content":"raid-myth"}',
+    ]);
+  });
+});
+
 describe('derive', () => {
   // Labels leave the year out only in the current year.
   beforeEach(() => {
@@ -1597,6 +1919,8 @@ describe('derive', () => {
         ],
         (cid) => cid.toUpperCase(),
       ),
-    ).toEqual([{ message: 'x', cids: ['a', 'b'], names: 'A, B' }]);
+    ).toEqual([
+      { message: 'x', note: '', ids: [], cids: ['a', 'b'], names: 'A, B' },
+    ]);
   });
 });

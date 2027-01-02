@@ -8,6 +8,8 @@ import { isSimsV2 } from './derive';
 
 // Raid time ending isn't announced: ask again while something waits.
 const POLL_MS = 30000;
+// Nor is a raider's limit lifting: ask now and then.
+const LIMIT_POLL_MS = 600000;
 
 const onVisibility = (changed: () => void) => {
   document.addEventListener('visibilitychange', changed);
@@ -19,10 +21,14 @@ const isVisible = () => document.visibilityState !== 'hidden';
  * null until the server answered. A server older than our sims (404) counts
  * as switched off; any other failure keeps the last answer. `unreachable`:
  * there is none yet because asking failed. A hidden tab doesn't poll; it asks
- * again when shown. `own`: a raider, who gets an answer only from a server
- * that lets them sim, and otherwise never polls.
+ * again when shown. `own`: a raider. `block`: for the My wishlist block. Both
+ * show nothing without a v2 server, so they get no answer and don't poll.
  */
-export const useSimQueue = (enabled: boolean, active: boolean, own = false) => {
+export const useSimQueue = (
+  enabled: boolean,
+  active: boolean,
+  { own = false, block = false } = {},
+) => {
   const [answer, setAnswer] = React.useState<SimQueueAnswer | null>(null);
   const [failed, setFailed] = React.useState(false);
   const asked = React.useRef(0);
@@ -55,17 +61,26 @@ export const useSimQueue = (enabled: boolean, active: boolean, own = false) => {
     });
   }, [enabled, reload]);
 
-  const usable = !own || (answer?.available === true && isSimsV2(answer));
+  const v2Only = own || block;
+  const usable = !v2Only || (answer?.available === true && isSimsV2(answer));
   const waiting =
     shown &&
     (answer
       ? usable && answer.available && answer.queue.length > 0
-      : !own && failed);
+      : !v2Only && failed);
+  const left = answer?.available ? answer.left : undefined;
+  const limited =
+    shown &&
+    usable &&
+    left !== undefined &&
+    (left.today <= 0 || left.waiting <= 0);
+  let every = limited ? LIMIT_POLL_MS : 0;
+  if (waiting) every = POLL_MS;
   React.useEffect(() => {
-    if (!waiting) return undefined;
-    const id = window.setInterval(reload, POLL_MS);
+    if (!every) return undefined;
+    const id = window.setInterval(reload, every);
     return () => window.clearInterval(id);
-  }, [waiting, reload]);
+  }, [every, reload]);
 
   return {
     answer: enabled && usable ? answer : null,

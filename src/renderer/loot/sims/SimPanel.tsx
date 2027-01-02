@@ -7,21 +7,26 @@ import Spinner from '../../components/Spinner/Spinner';
 import type { RosterData } from '../../roster/model';
 import {
   blockedLine,
+  inBrackets,
   isSimsV2,
+  leftOut,
   notSimmed,
   pickNote,
   queueLine,
   raidMains,
-  SIM_CONTENT_CHOICES,
   UNREACHABLE_NOTE,
 } from './derive';
 import ReplaceSimsDialog from './ReplaceSimsDialog';
-import SimChoices from './SimChoices';
+import SimChoices, { ContentChoice } from './SimChoices';
 import type { SimRuns } from './useSimRuns';
 
-type Props = { runs: SimRuns; team: RosterData };
+type Props = {
+  runs: SimRuns;
+  team: RosterData;
+  contents: ContentChoice[];
+};
 
-const SimPanel = ({ runs, team }: Props) => {
+const SimPanel = ({ runs, team, contents }: Props) => {
   const { queue, busy, error, left } = runs;
   if (!queue) {
     return runs.unreachable ? (
@@ -35,11 +40,7 @@ const SimPanel = ({ runs, team }: Props) => {
   const skipped = notSimmed(
     [
       ...queue.failed.map((f) => ({ ...f, note: pickNote(f) })),
-      ...(left?.kept ?? []).map((cid) => ({
-        cid,
-        message: 'Kept the pasted sim.',
-      })),
-      ...(left?.skipped ?? []),
+      ...leftOut(left),
     ],
     nameOf,
   );
@@ -59,7 +60,7 @@ const SimPanel = ({ runs, team }: Props) => {
         </Button>
         {isSimsV2(queue) && (
           <SimChoices
-            contents={SIM_CONTENT_CHOICES}
+            contents={contents}
             what={runs.what}
             onChange={runs.setWhat}
           />
@@ -96,7 +97,7 @@ const SimPanel = ({ runs, team }: Props) => {
               size="xs"
               aria-label="Clear the Not simmed list"
               disabled={busy}
-              onClick={() => runs.dismiss(skipped.flatMap((s) => s.cids))}
+              onClick={() => runs.dismiss(skipped)}
             >
               Clear
             </Button>
@@ -109,10 +110,10 @@ const SimPanel = ({ runs, team }: Props) => {
                 </span>
                 <button
                   type="button"
-                  aria-label={`Dismiss ${s.names}`}
+                  aria-label={`Dismiss ${s.names}${inBrackets(s.note)}`}
                   title="Dismiss"
                   disabled={busy}
-                  onClick={() => runs.dismiss(s.cids)}
+                  onClick={() => runs.dismiss([s])}
                   className="rounded p-0.5 hover:bg-panel-raised hover:text-foreground-lighter disabled:opacity-50"
                 >
                   <X size={13} />

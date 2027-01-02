@@ -454,7 +454,7 @@ export type SimQueueAnswer =
       /** Raiders only: how many more they may ask for. */
       left?: { waiting: number; today: number };
       running: (SimJob & { stage: number; stages: number }) | null;
-      /** `ahead` (raiders only): how many run or wait before it. */
+      /** `ahead`: how many run or wait before it (not all servers send it). */
       queue: (SimJob & { ahead?: number })[];
       blocked: {
         why: string;

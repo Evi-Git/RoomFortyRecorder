@@ -624,6 +624,7 @@ const MyWishlistTab = () => {
           cid={activeCid}
           name={activeChar.name}
           spec={activeChar.spec}
+          nameOf={(id) => team.data.chars[id]?.name ?? 'Unknown'}
           contents={SIM_CONTENT_CHOICES.filter((c) =>
             enabledContents.includes(c.key),
           )}
