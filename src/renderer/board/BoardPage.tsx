@@ -404,7 +404,7 @@ const BoardPage = () => {
           at &&
           bossOptions.length > 0 && (
             <>
-              {(canEdit || doc.offline) && (
+              {(editing || doc.offline) && (
                 <SyncStatus doc={doc} testId="board-sync" />
               )}
               <select
