@@ -62,6 +62,7 @@ const Editor = () => {
   } as unknown as SharedDoc<BoardData>;
   return (
     <BoardEditor
+      guideId="9001-16"
       doc={doc}
       pageId={pageId}
       people={{}}
@@ -85,8 +86,11 @@ const pick = (id: string, more: MouseEventInit = {}) => {
   fireEvent(on, press('pointerdown'));
   fireEvent(window, press('pointerup'));
 };
-const key = (k: string, more = {}) =>
-  fireEvent.keyDown(document.body, { key: k, ...more });
+const key = (k: string, more = {}) => {
+  const left = fireEvent.keyDown(document.body, { key: k, ...more });
+  fireEvent.keyUp(document.body, { key: k });
+  return left;
+};
 const ctrl = { ctrlKey: true };
 const count = (kind: string) =>
   Object.values(data.items).filter((i) => i.kind === kind).length;
@@ -172,4 +176,53 @@ test('a pasted picture goes on the page', async () => {
   await React.act(async () => {});
   expect(mockUpload).toHaveBeenCalledWith('AAAA');
   expect(data.pages.pone12345.pic).toBe('new.webp');
+});
+
+test('a copy put down on its own page lies beside the thing', () => {
+  open();
+  pick('iadd12345');
+  fireEvent(window, clipboard('copy', { setData: () => {} }));
+  const types = ['application/x-room-forty-board'];
+  const inHand = { types, items: [], files: [], getData: () => '' };
+  fireEvent(window, clipboard('paste', inHand));
+  const adds = Object.values(data.items).filter((i) => i.kind === 'add');
+  expect(adds.map((i) => i.x).sort()).toEqual([0.25, 0.27]);
+});
+
+test('the keys still work after picking a color', () => {
+  open();
+  fireEvent.click(screen.getByText('Shapes & icons'));
+  pick('iadd12345');
+  const box = document.createElement('input');
+  box.type = 'radio';
+  document.body.append(box);
+  box.focus();
+  // The arrows pick the next color there.
+  fireEvent.keyDown(box, { key: 'ArrowRight' });
+  fireEvent.keyUp(box, { key: 'ArrowRight' });
+  expect(sends).toBe(0);
+  fireEvent.keyDown(box, { key: 'Delete' });
+  expect(data.items.iadd12345).toBeUndefined();
+  fireEvent.keyDown(box, { key: 'z', ...ctrl });
+  expect(data.items.iadd12345).toBeTruthy();
+  box.remove();
+});
+
+test('a full page says so and keeps the tool', () => {
+  const was = START.items;
+  START.items = Object.fromEntries(
+    Array.from({ length: 150 }, (_, i) => [
+      `ifull${1000 + i}`,
+      { page: 'pone12345', kind: 'add', x: 0.5, y: 0.5, z: i },
+    ]),
+  ) as typeof START.items;
+  open();
+  fireEvent.click(screen.getByText('Shapes & icons'));
+  const skull = screen.getByRole('button', { name: 'Skull marker' });
+  fireEvent.click(skull);
+  expect(screen.getByRole('alert').textContent).toContain('full');
+  pick('ifull1000');
+  expect(sends).toBe(0);
+  expect(skull.getAttribute('aria-pressed')).toBe('true');
+  START.items = was;
 });

@@ -42,6 +42,7 @@ import {
   sortedPages,
 } from './model';
 import { setShown } from './ops';
+import { mergeUndo } from './merge';
 import PageList from './PageList';
 import RichText from './RichText';
 import StartGuide from './StartGuide';
@@ -155,7 +156,12 @@ const BoardPage = () => {
 
   // Raiders only ask for a guide they may open: the list says which.
   const openId = list.status === 'ready' && (canEdit || guide) ? guideId : null;
-  const doc = useSharedDoc<BoardData>(BOARD_TYPE, openId, EMPTY_BOARD);
+  const doc = useSharedDoc<BoardData>(
+    BOARD_TYPE,
+    openId,
+    EMPTY_BOARD,
+    mergeUndo,
+  );
   const data = doc.data;
 
   // ---- Reading or writing -------------------------------------------------------------
@@ -273,7 +279,9 @@ const BoardPage = () => {
         guideId={guideId}
         guides={guides}
         nameOf={(id) => bosses.get(id) ?? `Boss ${id}`}
-        send={doc.send}
+        // Not undoable: by then others may be writing in it.
+        send={(ops) => doc.send(ops, { undoable: false, docId: guideId })}
+        undo={doc.canUndo ? doc.undo : undefined}
         onStarted={(id) => {
           pickPage(id);
           setWantsEdit(true);
@@ -286,6 +294,7 @@ const BoardPage = () => {
     body = (
       <BoardEditor
         key={guideId}
+        guideId={guideId}
         doc={doc}
         pageId={current}
         people={people}

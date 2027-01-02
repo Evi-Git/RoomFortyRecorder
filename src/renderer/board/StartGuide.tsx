@@ -6,7 +6,7 @@ import Spinner from '../components/Spinner/Spinner';
 import { friendlyError } from '../friendlyError';
 import { getDoc } from '../plans/api';
 import type { BoardListEntry } from './api';
-import type { Editing } from './editing';
+import type { CollabOp } from '../plans/model';
 import {
   BOARD_TYPE,
   BoardData,
@@ -20,11 +20,13 @@ type Props = {
   guideId: string;
   guides: BoardListEntry[];
   nameOf: (encounterId: number) => string;
-  send: Editing['send'];
+  send: (ops: CollabOp[]) => void;
+  /** Takes back my own deleting of the last page. */
+  undo?: () => void;
   onStarted: (pageId: string) => void;
 };
 
-const Start = ({ guideId, guides, nameOf, send, onStarted }: Props) => {
+const Start = ({ guideId, guides, nameOf, send, undo, onStarted }: Props) => {
   const sources = guides
     .filter((g) => g.id !== guideId && !g.broken && (g.pages ?? 0) > 0)
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
@@ -96,6 +98,11 @@ const Start = ({ guideId, guides, nameOf, send, onStarted }: Props) => {
           </Button>
           {busy && <Spinner size={14} label="Copying the guide…" />}
         </div>
+      )}
+      {undo && (
+        <Button size="sm" variant="ghost" onClick={undo}>
+          Undo my last change
+        </Button>
       )}
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-2">

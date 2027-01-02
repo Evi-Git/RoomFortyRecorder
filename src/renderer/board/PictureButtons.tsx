@@ -37,17 +37,19 @@ export const usePictureUpload = ({
   }, []);
 
   const upload = async (file: Blob) => {
-    if (running.current) return;
+    if (running.current) {
+      setError('One picture at a time: wait until this one is uploaded.');
+      return;
+    }
     running.current = true;
     const target = pageId;
     setBusy(true);
     setError(null);
     let failed: string | null = null;
     try {
+      // Goes on when editing ends: `send` keeps to its own guide.
       const { base64 } = await preparePicture(file);
-      if (!alive.current) return;
       const r = await uploadPicture(base64);
-      if (!alive.current) return;
       if (!r.ok) {
         failed =
           r.status === 404 || r.status === 405 ? OLD : friendlyError(r.error);

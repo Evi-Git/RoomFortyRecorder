@@ -123,6 +123,18 @@ test('the only page of a phase takes its shared things along', () => {
   expect(named.items.iboss.phase).toBe('Start');
 });
 
+test('a page that joins a phase keeps its things to itself', () => {
+  const start: BoardData = {
+    ...GUIDE,
+    items: { ...GUIDE.items, itwo: { ...boss, phase: 'P2' } as BoardItem },
+  };
+  const after = roundTrip(ops.movePage(start, 'pthree', -1), start);
+  expect(after.pages.pthree.phase).toBe('P1');
+  expect(after.items.itwo).toMatchObject({ page: 'pthree', kind: 'boss' });
+  expect(after.items.itwo).not.toHaveProperty('phase');
+  expect(itemsOn(after, 'pone').map(([id]) => id)).not.toContain('itwo');
+});
+
 test('a copied page has its own things, and shares the shared ones', () => {
   let n = 0;
   const after = roundTrip(

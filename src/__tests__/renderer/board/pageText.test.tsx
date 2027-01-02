@@ -147,7 +147,7 @@ describe('PageText', () => {
     expect(sent[1]).toEqual(op('Two more', 'ptwo12345'));
   });
 
-  it('adopts a remote change only with nothing unsaved', () => {
+  it('shows a remote change when nothing is unsaved, and saves with it otherwise', () => {
     const { rerender } = render(view(guide('a')));
     rerender(view(guide('b')));
     expect(box().value).toBe('b');
@@ -155,7 +155,7 @@ describe('PageText', () => {
     rerender(view(guide('theirs')));
     expect(box().value).toBe('mine');
     fireEvent.blur(box());
-    expect(sent).toEqual([op('mine')]);
+    expect(sent).toEqual([op('theirs\nmine')]);
     rerender(view(guide('later')));
     expect(box().value).toBe('later');
   });

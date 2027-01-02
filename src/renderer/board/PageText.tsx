@@ -10,6 +10,7 @@ import {
   chipText,
   parseText,
 } from './model';
+import { mergeText } from './merge';
 import { setPage } from './ops';
 
 const SAVE_MS = 800;
@@ -196,6 +197,10 @@ const storedOf = (draft: Draft, now: Latest) =>
     draft.before,
   );
 
+/** What to save: with what someone else wrote since, if they did. */
+const nextOf = (draft: Draft, now: Latest, theirs: string) =>
+  mergeText(draft.saved, storedOf(draft, now), theirs);
+
 type Option = { id: string; name: string; hint: string; order: number };
 
 const optionsFor = (
@@ -260,7 +265,7 @@ const Field = ({
   const value = held ? held.shown : toShown(stored, people, data.groups);
   const tooLong =
     !!held?.dirty &&
-    storedOf(held, { data, people, send: () => {} }).length >
+    nextOf(held, { data, people, send: () => {} }, stored).length >
       BOARD_LIMITS.pageText;
   const options = typing ? optionsFor(typing.query, people, data.groups) : [];
   const chosen = Math.min(active, options.length - 1);
@@ -276,13 +281,26 @@ const Field = ({
     const now = latest.current;
     if (!d?.dirty || !now) return;
     const page = now.data.pages[pageId];
-    const next = storedOf(d, now);
-    if (!page || next.length > BOARD_LIMITS.pageText) return;
-    // Back to what it was: nothing of mine to keep over a newer text.
-    if (next !== d.saved && next !== page.text)
-      now.send(setPage(pageId, 'text', next));
-    draftRef.current = { ...d, saved: next, dirty: false };
-    setDraft(draftRef.current);
+    if (!page) return;
+    const mine = storedOf(d, now);
+    const next = nextOf(d, now, page.text);
+    if (next.length > BOARD_LIMITS.pageText) return;
+    if (next !== page.text) now.send(setPage(pageId, 'text', next));
+    if (next === mine) {
+      draftRef.current = { ...d, saved: next, dirty: false };
+      setDraft(draftRef.current);
+      return;
+    }
+    // Both are in it now: show that, the cursor still before the same words.
+    const el = area.current;
+    if (el && document.activeElement === el) {
+      const at = el.selectionStart;
+      const rest = d.shown.slice(at);
+      const shown = toShown(next, now.people, now.data.groups);
+      cursor.current = shown.endsWith(rest) ? shown.length - rest.length : at;
+    }
+    draftRef.current = null;
+    setDraft(null);
   };
   // The newest one, for the timer and for when the field goes away.
   const flushRef = React.useRef(flush);
