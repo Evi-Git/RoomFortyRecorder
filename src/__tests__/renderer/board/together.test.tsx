@@ -1,0 +1,282 @@
+/** @jest-environment jsdom */
+// The page with the real shared document against a small server in memory:
+// what two officers do to each other. Made-up data.
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import BoardPage from '../../../renderer/board/BoardPage';
+import { BoardData, EMPTY_BOARD } from '../../../renderer/board/model';
+import type { LiveEvent } from '../../../renderer/liveEvents';
+import type { CollabOp } from '../../../renderer/plans/model';
+import { applyOps, valueAt } from '../../../renderer/plans/sync';
+
+const mockEmit = new Set<(e: LiveEvent) => void>();
+const mockServer = {
+  data: {} as BoardData,
+  version: 0,
+  batches: [] as unknown[],
+  online: true,
+};
+/** A change as the server takes it: a field of a thing that isn't there is refused. */
+const mockCommit = (ops: CollabOp[], opId: string) => {
+  const gone = ops.find(
+    (o) =>
+      o.path.length === 3 &&
+      valueAt(mockServer.data, o.path.slice(0, 2)) === undefined,
+  );
+  if (gone) return { ok: false, status: 403, error: 'That is gone' };
+  mockServer.data = applyOps(mockServer.data, ops);
+  mockServer.version += 1;
+  const batch = { version: mockServer.version, ops, opId };
+  mockServer.batches.push(batch);
+  return { ok: true, data: { version: mockServer.version } };
+};
+
+jest.mock('../../../renderer/liveEvents', () => ({
+  subscribeLive: (fn: (e: LiveEvent) => void) => {
+    mockEmit.add(fn);
+    return () => mockEmit.delete(fn);
+  },
+}));
+jest.mock('../../../renderer/images', () => ({
+  classImages: {},
+  roleImages: {},
+  specImages: {},
+}));
+jest.mock('../../../renderer/usePermissions', () => {
+  const me = { viewAs: null };
+  return { usePermissions: () => me, allows: () => true };
+});
+jest.mock('../../../renderer/plans/api', () => {
+  const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+  const off = { ok: false, error: 'offline' };
+  return {
+    isRefusal: (a: { ok: boolean; status?: number }) => !a.ok && !!a.status,
+    isSignedOut: () => false,
+    listBosses: async () => ({ ok: true, data: { bosses: [] } }),
+    getDoc: async () => ({
+      ok: true,
+      data: copy({
+        data: mockServer.data,
+        version: mockServer.version,
+        updatedAt: 1,
+      }),
+    }),
+    postDocOps: async (
+      _type: string,
+      _id: string,
+      opId: string,
+      _base: number,
+      ops: CollabOp[],
+    ) => (mockServer.online ? mockCommit(copy(ops), opId) : off),
+    docOpsSince: async (_type: string, _id: string, since: number) =>
+      mockServer.online
+        ? {
+            ok: true,
+            data: copy({
+              version: mockServer.version,
+              batches: mockServer.batches.filter(
+                (b) => (b as { version: number }).version > since,
+              ),
+            }),
+          }
+        : off,
+    subscribeDocs: async (type: string, ids: string[]) => ({
+      ok: true,
+      data: { docs: ids.map((id) => ({ type, id })), refused: [] },
+    }),
+    unsubscribeDocs: async () => {},
+  };
+});
+jest.mock('../../../renderer/board/useBoards', () => ({
+  useBoardList: () => ({
+    status: 'ready',
+    guides: [
+      {
+        id: '9001-16',
+        encounterId: 9001,
+        difficultyId: 16,
+        pages: 1,
+        shown: true,
+      },
+    ],
+    bosses: [{ encounterId: 9001, name: 'First' }],
+    error: null,
+    reload: () => {},
+  }),
+  useBoardPeople: () => ({
+    people: {},
+    loaded: true,
+    failed: false,
+    reload: () => {},
+  }),
+  usePicture: () => ({ url: null, failed: false, retry: () => {} }),
+}));
+globalThis.structuredClone ??= <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+
+const START = {
+  ...EMPTY_BOARD,
+  v: 1,
+  shown: true,
+  pages: { pone12345: { title: 'Pull', phase: 'P1', pos: 1, text: 'Start.' } },
+  items: {
+    iadd12345: {
+      page: 'pone12345',
+      kind: 'add',
+      x: 0.25,
+      y: 0.5,
+      z: 1,
+    },
+    iboss1234: { phase: 'P1', kind: 'boss', x: 0.5, y: 0.5, z: 2 },
+  },
+} as unknown as BoardData;
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 20; i += 1) await null;
+  });
+/** Another officer's change, also told to this app. */
+const other = async (ops: CollabOp[]) => {
+  const { version } = mockServer;
+  expect(mockCommit(ops, `other-${version}`).ok).toBe(true);
+  if (!mockServer.online) return;
+  await act(async () => {
+    mockEmit.forEach((fn) =>
+      fn({
+        event: 'doc',
+        data: {
+          type: 'boards',
+          id: '9001-16',
+          version: version + 1,
+          ops,
+          opId: `other-${version}`,
+          by: { discordId: '2', userName: 'Other' },
+        },
+      } as never),
+    );
+  });
+  await settle();
+};
+const set = (path: string[], value: unknown) =>
+  ({ op: 'set', path, value }) as CollabOp;
+const key = (k: string, more = {}, on: Element = document.body) => {
+  fireEvent.keyDown(on, { key: k, ...more });
+  fireEvent.keyUp(on, { key: k });
+};
+const undo = () => key('z', { ctrlKey: true });
+const pick = (id: string) => {
+  const on = document.querySelector(`[data-thing="${id}"]`) as Element;
+  const press = (type: string) =>
+    new MouseEvent(type, { bubbles: true, clientX: 1, clientY: 1 });
+  fireEvent(on, press('pointerdown'));
+  fireEvent(window, press('pointerup'));
+};
+const click = async (name: string | RegExp) => {
+  fireEvent.click(screen.getByRole('button', { name }));
+  await settle();
+};
+const open = async (data: BoardData) => {
+  Object.assign(mockServer, { data, version: 1, batches: [], online: true });
+  render(<BoardPage />);
+  await settle();
+  if (Object.keys(data.pages).length) await click('Edit');
+};
+const text = () =>
+  screen.getByRole('textbox', {
+    name: 'Text of this page',
+  }) as HTMLTextAreaElement;
+const online = async () => {
+  mockServer.online = true;
+  await act(async () => {
+    mockEmit.forEach((fn) =>
+      fn({ event: 'liveStatus', data: { state: 'open' } } as never),
+    );
+  });
+  await settle();
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  Element.prototype.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 800, height: 450 }) as DOMRect;
+});
+
+test('starting a guide is not undone: others may be writing in it', async () => {
+  await open({ ...START, pages: {}, items: {} } as BoardData);
+  await click('Start with an empty page');
+  const [pid] = Object.keys(mockServer.data.pages);
+  await other([set(['pages', pid, 'text'], 'Theirs')]);
+  undo();
+  await settle();
+  expect(mockServer.data.pages[pid].text).toBe('Theirs');
+});
+
+test('deleting the only page can be undone', async () => {
+  await open(START);
+  await click('Page menu: Pull');
+  await click('Delete');
+  await click('Delete this page?');
+  expect(mockServer.data.pages).toEqual({});
+  await click('Undo my last change');
+  expect(mockServer.data.pages).toEqual(START.pages);
+  expect(mockServer.data.items).toEqual(START.items);
+});
+
+test('offline work stays when someone deleted one of the things', async () => {
+  await open(START);
+  mockServer.online = false;
+  pick('iadd12345');
+  key('ArrowRight');
+  await settle();
+  pick('iboss1234');
+  key('ArrowRight');
+  fireEvent.change(text(), { target: { value: 'Start. Mine.' } });
+  fireEvent.blur(text());
+  await settle();
+  await other([{ op: 'del', path: ['items', 'iadd12345'] } as CollabOp]);
+  await online();
+  expect(mockServer.data.items.iadd12345).toBeUndefined();
+  expect(mockServer.data.items.iboss1234.x).toBe(0.5025);
+  expect(mockServer.data.pages.pone12345.text).toBe('Start. Mine.');
+  expect(screen.queryByText('That is gone')).toBeNull();
+});
+
+test('two officers in one text: both stay, and undo takes only mine', async () => {
+  await open(START);
+  text().focus();
+  fireEvent.change(text(), { target: { value: 'Start. Mine.' } });
+  await other([set(['pages', 'pone12345', 'text'], 'Theirs. Start.')]);
+  fireEvent.blur(text());
+  await settle();
+  expect(mockServer.data.pages.pone12345.text).toBe('Theirs. Start. Mine.');
+  expect(text().value).toBe('Theirs. Start. Mine.');
+  await other([set(['pages', 'pone12345', 'text'], 'Theirs. Start. Mine. 2')]);
+  text().blur();
+  undo();
+  await settle();
+  expect(mockServer.data.pages.pone12345.text).toBe('Theirs. Start. 2');
+});
+
+test('holding an arrow key is one change and one step back', async () => {
+  await open(START);
+  pick('iboss1234');
+  for (let i = 0; i < 120; i += 1)
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+  await settle();
+  expect(mockServer.version).toBe(1);
+  fireEvent.keyUp(document.body, { key: 'ArrowDown' });
+  await settle();
+  expect(mockServer.version).toBe(2);
+  expect(mockServer.data.items.iboss1234.y).toBe(0.8);
+  undo();
+  await settle();
+  expect(mockServer.data.items.iboss1234.y).toBe(0.5);
+});
+
+test('a page name typed but not left is saved when editing ends', async () => {
+  await open(START);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Page name' }), {
+    target: { value: 'Renamed' },
+  });
+  await click('Edit');
+  expect(mockServer.data.pages.pone12345.title).toBe('Renamed');
+});

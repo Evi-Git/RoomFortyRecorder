@@ -36,6 +36,8 @@ type Draft = {
 
 /** Screen pixels before a press counts as a drag. */
 const SLOP = 4;
+/** An arrow key held this long without a repeat is let go. */
+const NUDGE_MS = 700;
 /** Shapes you draw by dragging. */
 const DRAWN = ['circle', 'donut', 'cone', 'rect', 'cross', 'arrow', 'line'];
 
@@ -110,12 +112,37 @@ export const useCanvas = (
     now.current = { ...editing, snap };
   });
   const stop = React.useRef<(() => void) | null>(null);
+
+  // Arrow keys: a held key is one change, saved when it is let go.
+  const nudged = React.useRef({ ids: [] as readonly string[], dx: 0, dy: 0 });
+  const nudgeTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const settle = React.useCallback(() => {
+    clearTimeout(nudgeTimer.current);
+    const { ids, dx, dy } = nudged.current;
+    if (!ids.length) return;
+    nudged.current = { ids: [], dx: 0, dy: 0 };
+    setDraft(null);
+    const { data: d, send } = now.current;
+    send(patchItems(d, movedBy(d, ids, dx, dy)));
+  }, []);
+  /** Move what is picked by parts of the map. */
+  const nudge = (dx: number, dy: number) => {
+    const was = nudged.current;
+    const next = { ids: selected, dx: was.dx + dx, dy: was.dy + dy };
+    nudged.current = next;
+    setDraft({ patches: movedBy(data, next.ids, next.dx, next.dy) });
+    clearTimeout(nudgeTimer.current);
+    nudgeTimer.current = setTimeout(settle, NUDGE_MS);
+  };
   // Another page or the end of editing drops a gesture.
   React.useEffect(
     () => () => {
+      settle();
       stop.current?.();
     },
-    [pageId],
+    [pageId, settle],
   );
 
   const pointAt = (clientX: number, clientY: number): Point | null => {
@@ -138,6 +165,8 @@ export const useCanvas = (
   const putDown = (item: NewItem, keepTool: boolean) => {
     const { data: d, pageId: page, send, select, setTool } = now.current;
     const { ids, ops } = addItems(d, { page }, [item]);
+    // A full page: the tool stays in hand, and the editor says why.
+    if (!ids.length) return;
     send(ops);
     select(ids);
     if (!keepTool) setTool(null);
@@ -204,6 +233,7 @@ export const useCanvas = (
     /** A press that didn't become a drag. */
     onClick?: () => void,
   ) => {
+    settle();
     stop.current?.();
     const start = { x: e.clientX, y: e.clientY };
     const pointer = e.pointerId;
@@ -332,5 +362,7 @@ export const useCanvas = (
     onHandleDown,
     dropAt,
     putInMiddle,
+    nudge,
+    settle,
   };
 };

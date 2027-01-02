@@ -1,4 +1,5 @@
 // [RoomFortyRecorder] Strategy board: what the parts of the editor share.
+import { isTyping } from '../plans/editor';
 import type { CollabOp } from '../plans/model';
 import type { BoardData, BoardPeople } from './model';
 import type { NewItem } from './ops';
@@ -19,3 +20,11 @@ export type Editing = {
   selected: readonly string[];
   select: (ids: readonly string[]) => void;
 };
+
+/** Keys here are text. A color or a tick box has the focus too, but no text. */
+export const isWriting = (target: EventTarget | null) =>
+  isTyping(target) &&
+  !(
+    target instanceof HTMLInputElement &&
+    (target.type === 'radio' || target.type === 'checkbox')
+  );

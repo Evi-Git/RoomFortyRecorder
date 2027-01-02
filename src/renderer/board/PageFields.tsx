@@ -21,6 +21,12 @@ const useDraft = (stored: string, save: (value: string) => void) => {
     set(null);
     if (typed !== undefined && typed !== stored) save(typed);
   };
+  // The field can go away without losing the focus first.
+  const last = React.useRef(commit);
+  React.useEffect(() => {
+    last.current = commit;
+  });
+  React.useEffect(() => () => last.current(), []);
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') commit();
     else if (e.key === 'Escape') set(null);

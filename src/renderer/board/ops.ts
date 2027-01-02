@@ -52,7 +52,7 @@ export const unit = (v: number) =>
 type Loose<T> = T extends unknown ? Omit<T, 'page' | 'phase' | 'z'> : never;
 export type NewItem = Loose<BoardItem>;
 /** How far beside the thing a copy lies, in parts of the map. */
-const COPY_OFFSET = 0.02;
+export const COPY_OFFSET = 0.02;
 
 export type Place = { page: string } | { phase: string };
 
@@ -133,7 +133,8 @@ export const setPage = (
 
 /**
  * Put a page in a phase. The only page of a phase takes its shared things
- * along: that is how a phase is renamed there.
+ * along: to a new name that renames the phase; among other pages they become
+ * this page's own, not everybody's.
  */
 export const setPhase = (
   data: BoardData,
@@ -142,11 +143,16 @@ export const setPhase = (
 ): CollabOp[] => {
   const was = data.pages[id]?.phase;
   if (was === undefined || was === phase) return [];
+  const along = pagesIn(data, was) === 1 ? sharedIn(data, was) : [];
+  const joins = pagesIn(data, phase) > 0;
+  if (joins && along.length > roomOn(data, { page: id })) return [];
   return [
     set(['pages', id, 'phase'], phase),
-    ...(pagesIn(data, was) === 1
-      ? sharedIn(data, was).map(([iid]) => set(['items', iid, 'phase'], phase))
-      : []),
+    ...along.map(([iid, item]) =>
+      joins
+        ? set(['items', iid], { ...loose(item), z: item.z, page: id })
+        : set(['items', iid, 'phase'], phase),
+    ),
   ];
 };
 

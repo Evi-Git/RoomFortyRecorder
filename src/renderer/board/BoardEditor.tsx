@@ -9,18 +9,18 @@ import { hasModalDialog, isTyping } from '../plans/editor';
 import type { SharedDoc } from '../plans/usePlanDoc';
 import { TabContext } from '../tabs/tabs';
 import { BoardMap, BoardMapHandle, ZoomButtons } from './BoardMap';
-import type { Editing, Tool } from './editing';
+import { Editing, isWriting, Tool } from './editing';
 import Groups from './Groups';
 import KeysHelp from './KeysHelp';
-import { BoardData, BoardPeople, itemsOn, Mine } from './model';
+import { BOARD_LIMITS, BoardData, BoardPeople, itemsOn, Mine } from './model';
 import {
   addItems,
+  COPY_OFFSET,
   copiesOf,
   deleteItems,
   duplicateItems,
-  movedBy,
   NewItem,
-  patchItems,
+  roomOn,
 } from './ops';
 import Overlay from './Overlay';
 import PageFields from './PageFields';
@@ -35,7 +35,11 @@ import { thingName } from './Things';
 import { useCanvas } from './useCanvas';
 
 /** Things copied with Ctrl+C, also for another page or guide. */
-let copied: NewItem[] = [];
+let copied: { page: string; items: NewItem[]; aside: NewItem[] } = {
+  page: '',
+  items: [],
+  aside: [],
+};
 const COPIED = 'application/x-room-forty-board';
 
 const NONE: ReadonlySet<string> = new Set();
@@ -51,12 +55,14 @@ const ARROWS: Record<string, [number, number]> = {
 };
 
 const BoardEditor = ({
+  guideId,
   doc,
   pageId,
   people,
   picture,
   onOpen,
 }: {
+  guideId: string;
   doc: SharedDoc<BoardData>;
   pageId: string;
   people: BoardPeople;
@@ -76,7 +82,7 @@ const BoardEditor = ({
   const selected =
     picked.page === pageId ? picked.ids.filter((id) => here.has(id)) : [];
   const send = (ops: CollabOp[]) => {
-    if (ops.length) doc.send(ops);
+    if (ops.length) doc.send(ops, { docId: guideId, skipGone: true });
   };
   const select = (ids: readonly string[]) => setPicked({ page: pageId, ids });
   const editing: Editing = {
@@ -112,7 +118,9 @@ const BoardEditor = ({
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (!active || isTyping(e.target) || hasModalDialog()) return;
+    if (!active || isWriting(e.target) || hasModalDialog()) return;
+    const arrow = ARROWS[e.key];
+    if (!arrow) canvas.settle();
     const key = e.key.toLowerCase();
     const act = (work: () => void) => {
       e.preventDefault();
@@ -140,25 +148,28 @@ const BoardEditor = ({
       return;
     }
     if (!selected.length) return;
-    const arrow = ARROWS[e.key];
     if (e.key === 'Delete' || e.key === 'Backspace') act(remove);
-    else if (arrow && !e.altKey)
+    // In the colors the arrow keys pick another one.
+    else if (arrow && !e.altKey && !isTyping(e.target))
       act(() => {
         const by = e.shiftKey ? 10 * NUDGE : NUDGE;
-        const moved = movedBy(data, selected, arrow[0] * by, arrow[1] * by);
-        send(patchItems(data, moved));
+        canvas.nudge(arrow[0] * by, arrow[1] * by);
       });
   };
 
   const onCopy = (e: ClipboardEvent) => {
-    if (!active || isTyping(e.target) || !selected.length) return;
+    if (!active || isWriting(e.target) || !selected.length) return;
     if (window.getSelection()?.toString()) return;
-    copied = copiesOf(data, selected);
+    copied = {
+      page: pageId,
+      items: copiesOf(data, selected),
+      aside: copiesOf(data, selected, COPY_OFFSET),
+    };
     e.clipboardData?.setData(COPIED, '1');
     e.preventDefault();
   };
   const onPaste = (e: ClipboardEvent) => {
-    if (!active || isTyping(e.target) || hasModalDialog()) return;
+    if (!active || isWriting(e.target) || hasModalDialog()) return;
     const file = pictureFrom(e.clipboardData);
     if (file) {
       e.preventDefault();
@@ -166,7 +177,9 @@ const BoardEditor = ({
     } else if (e.clipboardData?.types.includes(COPIED)) {
       e.preventDefault();
       // A group of another guide isn't here.
-      const fits = copied.filter(
+      // On the page it came from a copy lies beside the thing.
+      const list = copied.page === pageId ? copied.aside : copied.items;
+      const fits = list.filter(
         (item) => item.kind !== 'group' || data.groups[item.gid],
       );
       const { ids, ops } = addItems(data, { page: pageId }, fits);
@@ -178,10 +191,12 @@ const BoardEditor = ({
   // On the way down: before the page's own arrow keys.
   React.useEffect(() => {
     window.addEventListener('keydown', onKey, true);
+    window.addEventListener('keyup', canvas.settle);
     window.addEventListener('copy', onCopy);
     window.addEventListener('paste', onPaste);
     return () => {
       window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keyup', canvas.settle);
       window.removeEventListener('copy', onCopy);
       window.removeEventListener('paste', onPaste);
     };
@@ -259,6 +274,11 @@ const BoardEditor = ({
             upload={upload}
           />
         </div>
+        {tool && roomOn(data, { page: pageId }) <= 0 && (
+          <p role="alert" className="m-0 text-[13px] text-warning">
+            This page is full: it holds at most {BOARD_LIMITS.perPage} things.
+          </p>
+        )}
         <div
           className={`min-h-0 flex-1 ${tool ? '[&_svg]:cursor-crosshair' : ''}`}
           onDragOver={(e) => e.preventDefault()}
