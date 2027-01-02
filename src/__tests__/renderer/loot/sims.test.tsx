@@ -985,6 +985,46 @@ describe('a raider on My wishlist', () => {
     }
   });
 
+  test('the block goes once the server refuses', async () => {
+    const view = await open('mine');
+    expect(block(view)).not.toBeNull();
+    const answer = server.loot;
+    server.loot = async (path, body) =>
+      path === '/simc'
+        ? { ok: false, status: 403, error: 'Not allowed' }
+        : answer(path, body);
+    act(() => live('resync'));
+    await settle();
+    expect(block(view)).toBeNull();
+  });
+
+  test("the server's refusal is shown, for that character only", async () => {
+    server.docs['roster/team'] = {
+      version: 3,
+      data: {
+        ...team,
+        chars: {
+          ...team.chars,
+          halt0001: { ...char('Zaltchar', 'p1'), status: 'alt' },
+        },
+      },
+    };
+    const answer = server.loot;
+    const why = 'That was your 6th sim today. Try again tomorrow.';
+    server.loot = async (path, body) =>
+      path === '/simc' && body
+        ? { ok: false, status: 429, error: why }
+        : answer(path, body);
+    const view = await open('mine');
+    await click(simButton(view));
+    expect(view.getByRole('alert').textContent).toBe(why);
+    fireEvent.change(view.getByLabelText('Character'), {
+      target: { value: 'halt0001' },
+    });
+    await settle();
+    expect(view.queryByRole('alert')).toBeNull();
+  });
+
   test.each([
     ['a server that lets them sim', raider, 1],
     ['an older server', idle, 0],
@@ -1214,6 +1254,18 @@ describe('officers with a server v2', () => {
     expect(block(view)!.textContent).toContain('1 sim before yours');
     expect(block(view)!.textContent).not.toContain('today');
     expect(view.getByLabelText('Cancel the sim for Minechar')).toBeTruthy();
+  });
+
+  test('My wishlist: a sim that was done already is no error', async () => {
+    simc = { ...officer, queue: [mine()] };
+    const view = await open('mine');
+    const answer = server.loot;
+    server.loot = async (path, body) =>
+      path === '/simc/jmine001'
+        ? { ok: true, data: { deleted: false } }
+        : answer(path, body);
+    await click(view.getByLabelText('Cancel the sim for Minechar'));
+    expect(view.queryByRole('alert')).toBeNull();
   });
 
   test('Team: the choices count for the raid and By player', async () => {
