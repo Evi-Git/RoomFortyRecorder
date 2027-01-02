@@ -8,6 +8,8 @@ RF.Auras = Auras
 
 local WORLD_EVENT = "PLAYER_ENTERING_WORLD"
 local ROSTER_EVENTS = { "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }
+local FIGHT_EVENT, SPEC_EVENT = "PLAYER_REGEN_DISABLED", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED"
+local NAME_EVENT = "UNIT_NAME_UPDATE" -- raid frames sorted by name are sorted again
 -- Blizzard locks the buttons while auras are secret. A changed look waits for these.
 local RETRY_EVENTS = { "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_REGEN_ENABLED" }
 
@@ -33,7 +35,7 @@ local function listen(events, want)
   if want and not frame then
     if type(CreateFrame) ~= "function" then return end
     frame = CreateFrame("Frame")
-    frame:SetScript("OnEvent", function(_, event) Auras.OnEvent(event) end)
+    frame:SetScript("OnEvent", function(_, event, unit) Auras.OnEvent(event, unit) end)
   end
   if not frame then return end
   for _, event in ipairs(events) do
@@ -46,8 +48,21 @@ local function listen(events, want)
   end
 end
 
-local function watchPending()
-  listen(RETRY_EVENTS, Auras.Display.IsPending())
+-- Healers.lua came with an update, and the game finds a new file only after a restart.
+-- Until then the rest works without it.
+local function healers(what, ...)
+  return Auras.Healers and Auras.Healers[what](...)
+end
+
+-- Names change all the time on nameplates, bosses and pets.
+local function isGroupUnit(unit)
+  if RF.IsSecret(unit) or type(unit) ~= "string" then return false end
+  return unit == "player" or string.match(unit, "^raid%d+$") ~= nil or string.match(unit, "^party%d+$") ~= nil
+end
+
+--- Hear about the end of a fight only while something waits for it.
+function Auras.WatchPending()
+  listen(RETRY_EVENTS, Auras.Display.IsPending() or healers("IsPending"))
 end
 
 local function tellAboutOthers()
@@ -61,24 +76,35 @@ end
 function Auras.Refresh()
   if not RF.IsWoW then return end
   local on = Auras.IsOn()
+  local forHealers = on and (RF.Profile.Get("auras.glow") == true or RF.Profile.Get("auras.overview") == true)
   listen({ WORLD_EVENT }, on)
-  listen(ROSTER_EVENTS, on and RF.Profile.Get("auras.cotank") == true)
+  listen(ROSTER_EVENTS, forHealers or on and RF.Profile.Get("auras.cotank") == true)
+  listen({ FIGHT_EVENT, SPEC_EVENT, NAME_EVENT }, forHealers)
   if on and wasOn == false then tellAboutOthers() end -- switched on, not logged in with it on
   wasOn = on
-  Auras.Display.Update(on and inPlace())
-  watchPending()
+  local active = on and inPlace()
+  Auras.Display.Update(active)
+  healers("Update", active)
+  Auras.WatchPending()
 end
 
-function Auras.OnEvent(event)
+function Auras.OnEvent(event, unit)
   if event == "PLAYER_REGEN_ENABLED" or event == "ADDON_RESTRICTION_STATE_CHANGED" then
     Auras.Display.Retry()
-    watchPending()
+    healers("Retry")
   elseif event == WORLD_EVENT then
     Auras.Refresh()
+  elseif event == FIGHT_EVENT then
+    healers("OnFightStart")
+  elseif event == SPEC_EVENT then
+    healers("Later", true)
+  elseif event == NAME_EVENT then
+    if isGroupUnit(unit) then healers("Later") end
   else
     Auras.Display.UpdateCoTank(Auras.IsOn() and inPlace())
-    watchPending()
+    healers("Later")
   end
+  Auras.WatchPending()
 end
 
 Auras.OnEnable = Auras.Refresh
@@ -94,5 +120,9 @@ RF.RegisterCallback("SETTING_CHANGED", Auras, function(_, key)
     Auras.Refresh()
   end
 end)
-RF.RegisterCallback("PREVIEW_ENTERED", Auras, function() Auras.Display.SetPreviewing(true) end)
-RF.RegisterCallback("PREVIEW_EXITED", Auras, function() Auras.Display.SetPreviewing(false) end)
+local function setPreviewing(on)
+  Auras.Display.SetPreviewing(on)
+  healers("SetPreviewing", on)
+end
+RF.RegisterCallback("PREVIEW_ENTERED", Auras, function() setPreviewing(true) end)
+RF.RegisterCallback("PREVIEW_EXITED", Auras, function() setPreviewing(false) end)
