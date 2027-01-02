@@ -5573,17 +5573,18 @@ scenes.push({
 });
 
 // Our own sims: the server here has no SimC, so the loot calls are answered.
-const simsScene = (name, shows, tab, after) => ({
+const RAIDER_PERMISSIONS = { ok: true, data: { owner: false, viewAs: null, roles: [], can: { rosterView: true, rosterEdit: false, lootView: true, lootEdit: false } } };
+const simsScene = (name, shows, tab, after, answers = {}) => ({
   name,
   shows,
-  init: OWNER_AS_ODONKEY,
+  init: { answers: { ...OWNER_AS_ODONKEY.answers, ...answers } },
   steps: async (t) => {
     await seedRoster(t);
     await seedLootSettings(t);
     await openLoot(t, 'mine');
     const team = (await t.ipc({ action: 'docGet', type: 'roster', id: 'team' })).data.data;
     await t.page.evaluate(
-      ({ team, mine, other }) => {
+      ({ team, mine, other, raider }) => {
         const chars = Object.entries(team.chars).filter(([, c]) => c.status === 'main').slice(0, 8);
         const cids = chars.map(([cid]) => cid);
         const day = 86400000;
@@ -5617,16 +5618,29 @@ const simsScene = (name, shows, tab, after) => ({
           })),
         };
         const job = (id, cid) => ({ id, cid, content: 'raid-myth', specId: team.chars[cid].spec, reason: 'person' });
-        const queue = {
+        const officers = {
+          v: 2,
           available: true,
-          running: { ...job('jharness01', cids[1]), stage: 2, stages: 3 },
-          queue: [job('jharness02', cids[0]), job('jharness03', cids[5])],
+          running: { ...job('jharness01', cids[1]), content: 'raid-heroic', targets: 'aoe', stage: 2, stages: 3 },
+          queue: [job('jharness02', cids[0]), { ...job('jharness03', mine), targets: '2t' }],
           blocked: null,
           failed: [
             { id: 'jharness11', cid: cids[6], content: 'raid-myth', message: 'Blizzard has no recent gear for this character. Log out in raid gear, then try again.' },
             { id: 'jharness12', cid: cids[7], content: 'raid-myth', message: "The sim didn't finish, so nothing changed. The server log says why." },
           ],
         };
+        // A raider's answer: their own jobs, how many are before, what is left.
+        const queue = raider
+          ? {
+              ...officers,
+              own: true,
+              running: null,
+              queue: [{ ...job('jharness03', mine), targets: '2t', ahead: 2, mine: true }],
+              blocked: { kind: 'raid', why: 'Sims wait until raid is over', until: Date.now() + 3600000 },
+              failed: [],
+              left: { waiting: 2, today: 2 },
+            }
+          : officers;
         window.__harness.answer('pullDesk:loot', (args) => {
           const { path } = args[0];
           if (path.startsWith('/table')) return { ok: true, data: table };
@@ -5636,7 +5650,7 @@ const simsScene = (name, shows, tab, after) => ({
           return { ok: true, data: { season: 'sharness1', rows: [] } };
         });
       },
-      { team, mine: rosterCid(5), other: rosterCid(0) },
+      { team, mine: rosterCid(5), other: rosterCid(0), raider: 'pullDesk:permissionsMe' in answers },
     );
     // A season edit asks for the table again; the tab switch asks for the rest.
     await seedDoc(t, 'loot', 'settings', [
@@ -5661,8 +5675,19 @@ scenes.push(
     await press('Sim the raid');
     await t.page.getByRole('dialog').waitFor();
   }),
-  simsScene('loot-sims-settings', 'Loot settings: weekly run and Mythic item levels', 'Loot settings'),
+  simsScene('loot-sims-settings', 'Loot settings: weekly run, raiders simming and item levels', 'Loot settings'),
+  simsScene('loot-sims-heroic', 'Loot settings: Heroic item levels', 'Loot settings', (t) =>
+    t.page.getByRole('group', { name: 'Fixture Raid' }).last().scrollIntoViewIfNeeded()),
   simsScene('loot-sims-mine', 'My wishlist: a sim of our own', 'My wishlist'),
+  simsScene('loot-sims-raider', 'My wishlist, a raider: "Sim this character" with a waiting sim', 'My wishlist', undefined, {
+    'pullDesk:permissionsMe': RAIDER_PERMISSIONS,
+  }),
+  {
+    ...simsScene('loot-sims-narrow', 'My wishlist, a raider, in a narrow window', 'My wishlist', undefined, {
+      'pullDesk:permissionsMe': RAIDER_PERMISSIONS,
+    }),
+    viewport: { width: 1000, height: 900 },
+  },
 );
 
 // --- wave 7.3: shell & sidebar upload widget ---

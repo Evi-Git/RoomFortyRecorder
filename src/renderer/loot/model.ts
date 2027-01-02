@@ -290,14 +290,16 @@ export type LootSettings = {
   seasons: Record<string, LootSeason>;
   /** responseKey(text) -> kind. */
   responses: Record<string, LootKind>;
-  /** Our own sims: the weekly run, off until turned on. */
-  sims?: { weekly?: boolean };
+  /** Our own sims: the weekly run and raiders simming, off until turned on. */
+  sims?: { weekly?: boolean; raiders?: boolean };
   /** Mythic item levels for our own sims, by journal instance id. */
-  simLevels?: Record<
-    string,
-    { ilvl?: number; bosses?: Record<string, number> }
-  >;
+  simLevels?: Record<string, SimLevels>;
+  /** The same for Heroic (server v2). */
+  simLevelsHeroic?: Record<string, SimLevels>;
 };
+
+/** One raid's item levels for our own sims. */
+export type SimLevels = { ilvl?: number; bosses?: Record<string, number> };
 
 export const DEFAULT_RESPONSES: Record<string, LootKind> = {
   'absolute-bis': 'bis',
@@ -423,21 +425,37 @@ export type LootTable = {
 
 // ---- Our own sims (simc-queue.mjs) ----------------------------------------------------
 
+/** What our own sims can run on. */
+export type SimContent = 'raid-myth' | 'raid-heroic';
+
 export type SimJob = {
   id: string;
   cid: string;
   content: LootContent;
   specId: number;
   reason: 'person' | 'weekly';
+  /** Servers before v2 send none: one target. */
+  targets?: SimTargets;
+  /** Running and waiting, raiders only: they asked, so they may cancel. */
+  mine?: boolean;
 };
 
-/** GET /loot/simc. `available: false`: SimC isn't set up on the server, or the server is too `old`. */
+/**
+ * GET /loot/simc. `available: false`: SimC isn't set up on the server, the
+ * server is too `old`, or raiders can't sim. `v` is 2 from the server that has
+ * Heroic and more targets. `own`: a raider's answer, their characters only.
+ */
 export type SimQueueAnswer =
-  | { available: false; old?: true }
+  | { available: false; old?: true; v?: number; own?: boolean }
   | {
       available: true;
+      v?: number;
+      own?: boolean;
+      /** Raiders only: how many more they may ask for. */
+      left?: { waiting: number; today: number };
       running: (SimJob & { stage: number; stages: number }) | null;
-      queue: SimJob[];
+      /** `ahead`: how many run or wait before it (not all servers send it). */
+      queue: (SimJob & { ahead?: number })[];
       blocked: {
         why: string;
         until: number | null;
@@ -448,6 +466,7 @@ export type SimQueueAnswer =
         id: string;
         cid: string;
         content: LootContent;
+        targets?: SimTargets;
         message: string;
       }[];
     };

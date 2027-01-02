@@ -3,31 +3,31 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../../components/Dialog/Dialog';
 import Spinner from '../../components/Spinner/Spinner';
 import type { RosterData } from '../../roster/model';
-import { formatSimAge } from '../mine/derive';
 import {
   blockedLine,
+  inBrackets,
+  isSimsV2,
+  leftOut,
   notSimmed,
+  pickNote,
   queueLine,
   raidMains,
-  simSourceLabel,
   UNREACHABLE_NOTE,
 } from './derive';
+import ReplaceSimsDialog from './ReplaceSimsDialog';
+import SimChoices, { ContentChoice } from './SimChoices';
 import type { SimRuns } from './useSimRuns';
 
-type Props = { runs: SimRuns; team: RosterData };
+type Props = {
+  runs: SimRuns;
+  team: RosterData;
+  contents: ContentChoice[];
+};
 
-const SimPanel = ({ runs, team }: Props) => {
-  const { queue, busy, error, left, ask } = runs;
+const SimPanel = ({ runs, team, contents }: Props) => {
+  const { queue, busy, error, left } = runs;
   if (!queue) {
     return runs.unreachable ? (
       <p className="m-0 text-xs text-foreground">{UNREACHABLE_NOTE}</p>
@@ -39,12 +39,8 @@ const SimPanel = ({ runs, team }: Props) => {
   const blocked = waiting ? blockedLine(queue.blocked) : null;
   const skipped = notSimmed(
     [
-      ...queue.failed,
-      ...(left?.kept ?? []).map((cid) => ({
-        cid,
-        message: 'Kept the pasted sim.',
-      })),
-      ...(left?.skipped ?? []),
+      ...queue.failed.map((f) => ({ ...f, note: pickNote(f) })),
+      ...leftOut(left),
     ],
     nameOf,
   );
@@ -62,6 +58,13 @@ const SimPanel = ({ runs, team }: Props) => {
         >
           Sim the raid
         </Button>
+        {isSimsV2(queue) && (
+          <SimChoices
+            contents={contents}
+            what={runs.what}
+            onChange={runs.setWhat}
+          />
+        )}
         {queue.running && <Spinner size={14} decorative />}
         <span role="status" className="num text-foreground-lighter">
           {line}
@@ -94,7 +97,7 @@ const SimPanel = ({ runs, team }: Props) => {
               size="xs"
               aria-label="Clear the Not simmed list"
               disabled={busy}
-              onClick={() => runs.dismiss(skipped.flatMap((s) => s.cids))}
+              onClick={() => runs.dismiss(skipped)}
             >
               Clear
             </Button>
@@ -107,10 +110,10 @@ const SimPanel = ({ runs, team }: Props) => {
                 </span>
                 <button
                   type="button"
-                  aria-label={`Dismiss ${s.names}`}
+                  aria-label={`Dismiss ${s.names}${inBrackets(s.note)}`}
                   title="Dismiss"
                   disabled={busy}
-                  onClick={() => runs.dismiss(s.cids)}
+                  onClick={() => runs.dismiss([s])}
                   className="rounded p-0.5 hover:bg-panel-raised hover:text-foreground-lighter disabled:opacity-50"
                 >
                   <X size={13} />
@@ -120,44 +123,7 @@ const SimPanel = ({ runs, team }: Props) => {
           </ul>
         </div>
       )}
-      <Dialog open={ask !== null} onOpenChange={(o) => !o && runs.closeAsk()}>
-        {ask && (
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle className="font-display text-lg text-foreground-lighter">
-                Replace pasted sims?
-              </DialogTitle>
-              <DialogDescription className="text-sm text-foreground">
-                Our sim would take the place of:
-              </DialogDescription>
-            </DialogHeader>
-            <ul className="m-0 max-h-60 list-none overflow-y-auto p-0 text-sm text-foreground-lighter">
-              {ask.pasted.map((s) => (
-                <li key={s.cid}>
-                  {`${nameOf(s.cid)}: ${simSourceLabel(s.source)} sim, ${formatSimAge(s.simmedAt, ask.at)}`}
-                </li>
-              ))}
-            </ul>
-            <DialogFooter className="gap-2">
-              <Button variant="ghost" size="sm" onClick={runs.closeAsk}>
-                Cancel
-              </Button>
-              {ask.cids === 'raid' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => runs.keep(ask)}
-                >
-                  Keep them, sim the rest
-                </Button>
-              )}
-              <Button size="sm" onClick={() => runs.replace(ask)}>
-                Replace
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
+      <ReplaceSimsDialog runs={runs} nameOf={nameOf} />
     </section>
   );
 };

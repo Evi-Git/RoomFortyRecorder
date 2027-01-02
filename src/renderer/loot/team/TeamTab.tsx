@@ -21,7 +21,13 @@ import { getLootOverview } from '../api';
 import { useLootContext } from '../context';
 import SimPanel from '../sims/SimPanel';
 import { useSimRuns } from '../sims/useSimRuns';
-import { HEALER_NOTE, isHealer } from '../sims/derive';
+import {
+  HEALER_NOTE,
+  inBrackets,
+  isHealer,
+  pickNote,
+  SIM_CONTENT_CHOICES,
+} from '../sims/derive';
 import {
   CONTENT_LABEL,
   CONTENTS,
@@ -67,11 +73,15 @@ const shortBoss = (name: string): string =>
 
 const TeamTab = () => {
   const { settings, team, me, active } = useLootContext();
-  const runs = useSimRuns(me.lootEdit, active);
-  const jobOf = (cid: string) =>
-    runs.queue?.running?.cid === cid
-      ? runs.queue.running
-      : runs.queue?.queue.find((j) => j.cid === cid);
+  const simContents = SIM_CONTENT_CHOICES.filter(
+    (c) => settings.data.contents[c.key] !== false,
+  );
+  const runs = useSimRuns(me.lootEdit, active, { contents: simContents });
+  const jobsOf = (cid: string) =>
+    [
+      ...(runs.queue?.running ? [runs.queue.running] : []),
+      ...(runs.queue?.queue ?? []),
+    ].filter((j) => j.cid === cid);
   const [nowMs, setNowMs] = React.useState(() => Date.now());
   const [view, setView] = React.useState<TeamView>('boss');
   const [content, setContent] = React.useState<RaidContent>('raid-myth');
@@ -278,7 +288,7 @@ const TeamTab = () => {
         )}
       </div>
 
-      <SimPanel runs={runs} team={team.data} />
+      <SimPanel runs={runs} team={team.data} contents={simContents} />
 
       {state.status === 'loading' && !state.data && (
         <LoadingState label="Loading Team loot overview…" shape="table" />
@@ -422,7 +432,13 @@ const TeamTab = () => {
             <tbody className="divide-y divide-panel-line">
               {filteredPlayers.map(({ playerName, char }) => {
                 const color = colorForClass(char.class);
-                const job = jobOf(char.cid);
+                const jobs = jobsOf(char.cid);
+                // A sim of what is chosen already: nothing more to ask for.
+                const asked = jobs.some(
+                  (j) =>
+                    j.content === runs.what.content &&
+                    (j.targets ?? 'st') === runs.what.targets,
+                );
                 return (
                   <tr key={char.cid} className="hover:bg-panel-raised">
                     <td className="whitespace-nowrap px-3 py-2 font-medium">
@@ -499,29 +515,37 @@ const TeamTab = () => {
                           <span title={HEALER_NOTE} className="text-foreground">
                             QE Live
                           </span>
-                        ) : job ? (
-                          <span className="inline-flex items-center gap-1.5 text-foreground">
-                            {job === runs.queue.running ? 'Simming' : 'Waiting'}
-                            <Button
-                              variant="ghost"
-                              size="xs"
-                              aria-label={`Cancel the sim for ${char.name}`}
-                              disabled={runs.busy}
-                              onClick={() => runs.cancel(job.id)}
-                            >
-                              Cancel
-                            </Button>
-                          </span>
                         ) : (
-                          <Button
-                            variant="outline"
-                            size="xs"
-                            aria-label={`Sim ${char.name}`}
-                            disabled={runs.busy}
-                            onClick={() => runs.sim([char.cid], [char])}
-                          >
-                            Sim
-                          </Button>
+                          <span className="inline-flex items-center gap-2">
+                            {jobs.map((job) => (
+                              <span
+                                key={job.id}
+                                className="inline-flex items-center gap-1.5 text-foreground"
+                              >
+                                {`${job.id === runs.queue?.running?.id ? 'Simming' : 'Waiting'}${inBrackets(pickNote(job))}`}
+                                <Button
+                                  variant="ghost"
+                                  size="xs"
+                                  aria-label={`Cancel the sim for ${char.name}${inBrackets(pickNote(job))}`}
+                                  disabled={runs.busy}
+                                  onClick={() => runs.cancel(job.id)}
+                                >
+                                  Cancel
+                                </Button>
+                              </span>
+                            ))}
+                            {!asked && (
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                aria-label={`Sim ${char.name}`}
+                                disabled={runs.busy}
+                                onClick={() => runs.sim([char.cid], [char])}
+                              >
+                                Sim
+                              </Button>
+                            )}
+                          </span>
                         )}
                       </td>
                     )}
