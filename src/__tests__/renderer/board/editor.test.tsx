@@ -215,6 +215,22 @@ test('a copy put down on its own page lies beside the thing', () => {
   fireEvent(window, clipboard('paste', inHand));
   const adds = Object.values(data.items).filter((i) => i.kind === 'add');
   expect(adds.map((i) => i.x).sort()).toEqual([0.25, 0.27]);
+  fireEvent(window, clipboard('paste', inHand));
+  const xs = Object.values(data.items).filter((i) => i.kind === 'add');
+  expect(xs.map((i) => i.x).sort()).toEqual([0.25, 0.27, 0.29]);
+});
+
+test('an arrow key whose release we miss is saved after a moment', () => {
+  jest.useFakeTimers();
+  open();
+  pick('iadd12345');
+  fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+  expect(sends).toBe(0);
+  React.act(() => {
+    jest.advanceTimersByTime(800);
+  });
+  expect(sends).toBe(1);
+  jest.useRealTimers();
 });
 
 test('the keys still work after picking a color', () => {
@@ -251,6 +267,16 @@ test('a full page says so and keeps the tool', () => {
   expect(screen.getByRole('alert').textContent).toContain('full');
   pick('ifull1000');
   expect(sends).toBe(0);
-  expect(skull.getAttribute('aria-pressed')).toBe('true');
+  expect(
+    screen
+      .getByRole('button', { name: 'Skull marker' })
+      .getAttribute('aria-pressed'),
+  ).toBe('true');
+  key('Escape');
+  expect(screen.queryByRole('alert')).toBeNull();
+  pick('ifull1000');
+  key('d', ctrl);
+  expect(sends).toBe(0);
+  expect(screen.getByRole('alert').textContent).toContain('full');
   START.items = was;
 });

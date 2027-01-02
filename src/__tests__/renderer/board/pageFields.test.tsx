@@ -151,6 +151,22 @@ describe('PictureButtons', () => {
     expect(sent).toEqual([[set('pic', 'b.png')]]);
   });
 
+  it('goes on when editing ends, and takes one picture at a time', async () => {
+    let answer: (v: unknown) => void = () => {};
+    (uploadPicture as jest.Mock).mockReturnValue(
+      new Promise((done) => {
+        answer = done;
+      }),
+    );
+    const { unmount } = render(<Host pageId="pone12345" />);
+    await choose();
+    await choose();
+    expect(screen.getByRole('alert').textContent).toContain('One picture');
+    unmount();
+    await act(async () => answer({ ok: true, data: { pic: 'b.png' } }));
+    expect(sent).toEqual([[set('pic', 'b.png')]]);
+  });
+
   it('says an old server needs an update', async () => {
     (uploadPicture as jest.Mock).mockResolvedValue({
       ok: false,

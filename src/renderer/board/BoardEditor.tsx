@@ -19,7 +19,6 @@ import {
   copiesOf,
   deleteItems,
   duplicateItems,
-  NewItem,
   roomOn,
 } from './ops';
 import Overlay from './Overlay';
@@ -35,11 +34,13 @@ import { thingName } from './Things';
 import { useCanvas } from './useCanvas';
 
 /** Things copied with Ctrl+C, also for another page or guide. */
-let copied: { page: string; items: NewItem[]; aside: NewItem[] } = {
-  page: '',
-  items: [],
-  aside: [],
-};
+let copied: {
+  page: string;
+  data: BoardData;
+  ids: readonly string[];
+  /** How often it was put down on the page it came from. */
+  times: number;
+} | null = null;
 const COPIED = 'application/x-room-forty-board';
 
 const NONE: ReadonlySet<string> = new Set();
@@ -84,7 +85,12 @@ const BoardEditor = ({
   const send = (ops: CollabOp[]) => {
     if (ops.length) doc.send(ops, { docId: guideId, skipGone: true });
   };
-  const select = (ids: readonly string[]) => setPicked({ page: pageId, ids });
+  // The last copy or paste didn't fit whole.
+  const [short, setShort] = React.useState(false);
+  const select = (ids: readonly string[]) => {
+    setPicked({ page: pageId, ids });
+    setShort(false);
+  };
   const editing: Editing = {
     data,
     pageId,
@@ -106,7 +112,8 @@ const BoardEditor = ({
   const duplicate = () => {
     const copies = duplicateItems(data, selected);
     send(copies.ops);
-    select(copies.ids);
+    if (copies.ids.length) select(copies.ids);
+    setShort(copies.ids.length < selected.length);
   };
 
   /** The next thing on the map (or the one before), bottom to top. */
@@ -160,11 +167,7 @@ const BoardEditor = ({
   const onCopy = (e: ClipboardEvent) => {
     if (!active || isWriting(e.target) || !selected.length) return;
     if (window.getSelection()?.toString()) return;
-    copied = {
-      page: pageId,
-      items: copiesOf(data, selected),
-      aside: copiesOf(data, selected, COPY_OFFSET),
-    };
+    copied = { page: pageId, data, ids: selected, times: 0 };
     e.clipboardData?.setData(COPIED, '1');
     e.preventDefault();
   };
@@ -174,17 +177,19 @@ const BoardEditor = ({
     if (file) {
       e.preventDefault();
       upload.upload(file);
-    } else if (e.clipboardData?.types.includes(COPIED)) {
+    } else if (copied && e.clipboardData?.types.includes(COPIED)) {
       e.preventDefault();
+      // On the page it came from each copy lies beside the last one.
+      if (copied.page === pageId) copied.times += 1;
+      const aside = copied.page === pageId ? copied.times * COPY_OFFSET : 0;
       // A group of another guide isn't here.
-      // On the page it came from a copy lies beside the thing.
-      const list = copied.page === pageId ? copied.aside : copied.items;
-      const fits = list.filter(
+      const fits = copiesOf(copied.data, copied.ids, aside).filter(
         (item) => item.kind !== 'group' || data.groups[item.gid],
       );
       const { ids, ops } = addItems(data, { page: pageId }, fits);
       send(ops);
-      select(ids);
+      if (ids.length) select(ids);
+      setShort(ids.length < fits.length);
     }
   };
 
@@ -274,7 +279,7 @@ const BoardEditor = ({
             upload={upload}
           />
         </div>
-        {tool && roomOn(data, { page: pageId }) <= 0 && (
+        {(short || (tool && roomOn(data, { page: pageId }) <= 0)) && (
           <p role="alert" className="m-0 text-[13px] text-warning">
             This page is full: it holds at most {BOARD_LIMITS.perPage} things.
           </p>
@@ -311,7 +316,13 @@ const BoardEditor = ({
             onMapDown={canvas.onMapDown}
           />
         </div>
-        <PageText data={data} pageId={pageId} people={people} send={send} />
+        <PageText
+          data={data}
+          pageId={pageId}
+          people={people}
+          send={send}
+          heard={doc.remote?.[0]}
+        />
       </section>
       <div className={`${column} w-60`}>
         {asks && <Properties {...editing} phase={page.phase} />}

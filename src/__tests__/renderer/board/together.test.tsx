@@ -16,15 +16,18 @@ const mockServer = {
   batches: [] as unknown[],
   online: true,
 };
-/** A change as the server takes it: a field of a thing that isn't there is refused. */
+/** As the server takes it: nothing for a thing or on a page that isn't there. */
 const mockCommit = (ops: CollabOp[], opId: string) => {
-  const gone = ops.find(
-    (o) =>
-      o.path.length === 3 &&
-      valueAt(mockServer.data, o.path.slice(0, 2)) === undefined,
-  );
-  if (gone) return { ok: false, status: 403, error: 'That is gone' };
-  mockServer.data = applyOps(mockServer.data, ops);
+  let { data } = mockServer;
+  for (const o of ops) {
+    const page = (o as { value?: { page?: string } }).value?.page;
+    const gone =
+      (o.path.length === 3 && !valueAt(data, o.path.slice(0, 2))) ||
+      (o.path[0] === 'items' && page && !data.pages[page]);
+    if (gone) return { ok: false, status: 403, error: 'That is gone' };
+    data = applyOps(data, [o]);
+  }
+  mockServer.data = data;
   mockServer.version += 1;
   const batch = { version: mockServer.version, ops, opId };
   mockServer.batches.push(batch);
@@ -174,9 +177,10 @@ const click = async (name: string | RegExp) => {
   fireEvent.click(screen.getByRole('button', { name }));
   await settle();
 };
+let view: ReturnType<typeof render>;
 const open = async (data: BoardData) => {
   Object.assign(mockServer, { data, version: 1, batches: [], online: true });
-  render(<BoardPage />);
+  view = render(<BoardPage />);
   await settle();
   if (Object.keys(data.pages).length) await click('Edit');
 };
@@ -279,4 +283,92 @@ test('a page name typed but not left is saved when editing ends', async () => {
   });
   await click('Edit');
   expect(mockServer.data.pages.pone12345.title).toBe('Renamed');
+});
+
+const TWO = {
+  ...START,
+  pages: {
+    ...START.pages,
+    ptwo12345: { title: 'Two', phase: 'P1', pos: 2, text: '' },
+  },
+} as BoardData;
+
+test('offline: a new thing on a page someone deletes takes nothing else along', async () => {
+  await open(TWO);
+  mockServer.online = false;
+  pick('iadd12345');
+  key('d', { ctrlKey: true });
+  await settle();
+  await click(/^2 ?Two$/);
+  fireEvent.change(text(), { target: { value: 'Kept' } });
+  fireEvent.blur(text());
+  await other([
+    { op: 'del', path: ['items', 'iadd12345'] } as CollabOp,
+    { op: 'del', path: ['pages', 'pone12345'] } as CollabOp,
+  ]);
+  await online();
+  expect(mockServer.data.pages.ptwo12345.text).toBe('Kept');
+  expect(screen.queryByText('That is gone')).toBeNull();
+});
+
+test('closing the tab saves what was just typed', async () => {
+  await open(START);
+  fireEvent.change(text(), { target: { value: 'Start. Last words.' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Page name' }), {
+    target: { value: 'Renamed' },
+  });
+  view.unmount();
+  await settle();
+  expect(mockServer.data.pages.pone12345).toMatchObject({
+    text: 'Start. Last words.',
+    title: 'Renamed',
+  });
+});
+
+test("someone else's text leaves the cursor where it is", async () => {
+  await open(START);
+  text().focus();
+  text().setSelectionRange(2, 2);
+  fireEvent.select(text());
+  await other([set(['pages', 'pone12345', 'text'], 'Start. More.')]);
+  expect(text().value).toBe('Start. More.');
+  expect(text().selectionStart).toBe(2);
+  await other([set(['pages', 'pone12345', 'text'], 'New. Start. More.')]);
+  expect(text().selectionStart).toBe(7);
+});
+
+test('a save that crossed mine does not take my words away', async () => {
+  await open(START);
+  fireEvent.change(text(), { target: { value: 'Start. Mine.' } });
+  fireEvent.blur(text());
+  await settle();
+  // Written before they had seen mine.
+  await other([set(['pages', 'pone12345', 'text'], 'Start.\nTheirs.')]);
+  expect(mockServer.data.pages.pone12345.text).toBe('Start. Mine.\nTheirs.');
+  // Undone by me: not put in again.
+  undo();
+  await settle();
+  expect(mockServer.data.pages.pone12345.text).toBe('Start.\nTheirs.');
+});
+
+test('undoing a page I added leaves it when someone wrote on it', async () => {
+  await open(START);
+  await click('Add page');
+  const pid = Object.keys(mockServer.data.pages).find(
+    (id) => id !== 'pone12345',
+  ) as string;
+  await other([set(['pages', pid, 'text'], 'Theirs')]);
+  undo();
+  await settle();
+  expect(mockServer.data.pages[pid].text).toBe('Theirs');
+});
+
+test('a nudge is saved before the next key does its work', async () => {
+  await open(START);
+  pick('iboss1234');
+  fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+  undo();
+  await settle();
+  expect(mockServer.version).toBe(3);
+  expect(mockServer.data.items.iboss1234.y).toBe(0.5);
 });

@@ -137,7 +137,7 @@ export const useCanvas = (
     nudgeTimer.current = setTimeout(settle, NUDGE_MS);
   };
   // Another page or the end of editing drops a gesture.
-  React.useEffect(
+  React.useLayoutEffect(
     () => () => {
       settle();
       stop.current?.();

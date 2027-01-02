@@ -2,6 +2,7 @@
 import React from 'react';
 import { ImagePlus, X } from 'lucide-react';
 import { Button } from '../components/Button/Button';
+import { toast } from '../components/Toast/useToast';
 import Spinner from '../components/Spinner/Spinner';
 import { friendlyError } from '../friendlyError';
 import { uploadPicture } from './api';
@@ -61,7 +62,15 @@ export const usePictureUpload = ({
     } finally {
       running.current = false;
     }
-    if (!alive.current) return;
+    if (!alive.current) {
+      if (failed)
+        toast({
+          title: "The map picture wasn't added",
+          description: failed,
+          variant: 'destructive',
+        });
+      return;
+    }
     setBusy(false);
     setError(failed);
   };
