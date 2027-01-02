@@ -71,8 +71,12 @@ the shade.
   optional field, `set` `shown`. No `inc`. One refused op refuses the whole batch.
 - `kind` never changes. Going from a page to shared, or back, sets the whole thing.
 - A thing needs its page, and a field needs its thing. Deleting a page deletes its
-  things in the same batch; one someone else added in that moment stays in the file,
+  things in the same batch, things first (undo turns the order around, so the page is
+  back before they are). A thing someone else added in that moment stays in the file,
   unseen.
+- Deleting a group deletes its chips on the map the same way, chips first. One that
+  stays isn't drawn, but the server takes it: refusing would also refuse the rest of a
+  batch, such as the undo of a deleted page.
 - **Limits:** 40 pages, 40 groups of at most 60, 150 things on a page, 150 shared
   things in a phase, 2 MB in all.
 - **Who:** every change needs `planEditAll`. Reading needs `planView`, and `shown` on
@@ -89,14 +93,17 @@ the shade.
   status, mine? } } }`, every roster character. `mine` is on the caller's own: those on
   their roster card and their linked ones. No realms, notes or member ids.
 - `POST …/boards/pic` (`planEditAll`): the image itself as the body → `{ pic }`, its name.
-  `413` over 3 MB, `415` when it isn't a PNG, JPEG or WebP by its first bytes (never
-  SVG), `507` at 1,000 pictures.
+  `413` over 3 MB or 4,096 pixels along a side, `415` when it isn't a PNG, JPEG or
+  WebP by its first bytes (never SVG), `507` at 1,000 pictures.
 - `GET …/boards/pic/<name>` (`planView`): the picture, with `nosniff`. A name can't be
   guessed (it is the picture's SHA-256), so a picture of a hidden guide stays with the
   officers.
 
 The live event `boards` (no data) tells every app that a guide was made, shown or
-hidden; raiders who follow a guide that is hidden stop getting its changes.
+hidden. Hiding a guide takes everyone off its live changes at once, officers too: an app
+that has a guide open must subscribe again on `boards`, and is checked then. Showing one
+forgets its recent changes, so a raider who catches up gets the guide as it is now and
+not what was written before.
 
 ## Map pictures
 

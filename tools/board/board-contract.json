@@ -3,7 +3,7 @@
   "limits": {
     "pages": 40, "perPage": 150, "groups": 40, "inGroup": 60,
     "title": 80, "phase": 40, "pageText": 4000, "itemText": 200, "label": 40, "groupName": 30,
-    "picBytes": 3145728, "maxTime": 1800
+    "picBytes": 3145728, "picSide": 4096, "maxTime": 1800
   },
   "colors": ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "white", "gray", "black"],
   "docIds": {
