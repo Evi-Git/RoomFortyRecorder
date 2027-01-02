@@ -297,6 +297,7 @@ local function raiseAbove(f, target)
   f:SetFrameStrata(strata)
   f:SetFrameLevel(level)
 end
+Glow.RaiseAbove = raiseAbove -- for the glows of RoomForty_Auras
 
 local function releaseOverlays(entry)
   for i = 1, #entry.overlays do
