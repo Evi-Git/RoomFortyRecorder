@@ -32,6 +32,9 @@ export const unit = (v: number) =>
 /** A thing without its page or phase. */
 type Loose<T> = T extends unknown ? Omit<T, 'page' | 'phase' | 'z'> : never;
 export type NewItem = Loose<BoardItem>;
+/** How far beside the thing a copy lies, in parts of the map. */
+const COPY_OFFSET = 0.02;
+
 export type Place = { page: string } | { phase: string };
 
 const entriesOf = (data: BoardData) => Object.entries(data.items);
@@ -293,6 +296,27 @@ export const copiesOf = (
     .filter((id) => data.items[id])
     .sort((a, b) => data.items[a].z - data.items[b].z)
     .map((id) => ({ ...loose(data.items[id]), ...moved[id] }) as NewItem);
+};
+
+/** Copies beside the things themselves; of a shared thing a shared one. */
+export const duplicateItems = (data: BoardData, ids: readonly string[]) => {
+  const there = ids.filter((id) => data.items[id]);
+  const add = (shared: boolean, place: (item: BoardItem) => Place) => {
+    const of = there.filter((id) => isShared(data.items[id]) === shared);
+    if (!of.length) return { ids: [], ops: [] };
+    // All picked on one page, so in one place.
+    return addItems(
+      data,
+      place(data.items[of[0]]),
+      copiesOf(data, of, COPY_OFFSET),
+    );
+  };
+  const own = add(false, (item) => ({ page: item.page as string }));
+  const shared = add(true, (item) => ({ phase: item.phase as string }));
+  return {
+    ids: [...own.ids, ...shared.ids],
+    ops: [...own.ops, ...shared.ops],
+  };
 };
 
 /** Make things shared with their phase, or a page's own; set whole, as the server wants. */

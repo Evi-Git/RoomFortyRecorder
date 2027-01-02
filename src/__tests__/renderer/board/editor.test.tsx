@@ -1,0 +1,175 @@
+/** @jest-environment jsdom */
+
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import BoardEditor from '../../../renderer/board/BoardEditor';
+import { BoardData, BoardItem } from '../../../renderer/board/model';
+import type { CollabOp } from '../../../renderer/plans/model';
+import { applyOps, inverseOps } from '../../../renderer/plans/sync';
+import type { SharedDoc } from '../../../renderer/plans/usePlanDoc';
+
+jest.mock('../../../renderer/images', () => ({
+  classImages: {},
+  roleImages: {},
+  specImages: {},
+}));
+jest.mock('../../../renderer/plans/api', () => ({}));
+const mockUpload = jest.fn();
+jest.mock('../../../renderer/board/api', () => ({
+  uploadPicture: (base64: string) => mockUpload(base64),
+}));
+jest.mock('../../../renderer/board/picture', () => ({
+  ...jest.requireActual('../../../renderer/board/picture'),
+  preparePicture: async () => ({ base64: 'AAAA' }),
+}));
+globalThis.structuredClone ??= <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+
+const page = { title: 'One', phase: 'P1', pos: 1, text: '' };
+const START: BoardData = {
+  pages: { pone12345: page, ptwo12345: { ...page, title: 'Two', pos: 2 } },
+  items: {
+    iboss1234: { phase: 'P1', kind: 'boss', x: 0.5, y: 0.5, z: 1 },
+    iadd12345: { page: 'pone12345', kind: 'add', x: 0.25, y: 0.5, z: 2 },
+  } as Record<string, BoardItem>,
+  groups: {},
+};
+
+let data = START;
+let sends = 0;
+
+const Editor = () => {
+  const [now, setNow] = React.useState(START);
+  const [past, setPast] = React.useState<CollabOp[][]>([]);
+  const [pageId, setPageId] = React.useState('pone12345');
+  React.useEffect(() => {
+    data = now;
+  });
+  const doc = {
+    data: now,
+    canUndo: past.length > 0,
+    canRedo: false,
+    send: (ops: CollabOp[]) => {
+      sends += 1;
+      setPast([...past, inverseOps(now, ops)]);
+      setNow(applyOps(now, ops));
+    },
+    undo: () => {
+      if (!past.length) return;
+      setNow(applyOps(now, past[past.length - 1]));
+      setPast(past.slice(0, -1));
+    },
+    redo: jest.fn(),
+  } as unknown as SharedDoc<BoardData>;
+  return (
+    <BoardEditor
+      doc={doc}
+      pageId={pageId}
+      people={{}}
+      picture={null}
+      onOpen={(id) => id && setPageId(id)}
+    />
+  );
+};
+
+const open = () => {
+  sends = 0;
+  render(<Editor />);
+  const svg = screen.getByRole('group', { name: /^Map of/ });
+  svg.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 800, height: 450 }) as DOMRect;
+};
+const pick = (id: string, more: MouseEventInit = {}) => {
+  const on = document.querySelector(`[data-thing="${id}"]`) as Element;
+  const press = (type: string) =>
+    new MouseEvent(type, { bubbles: true, clientX: 1, clientY: 1, ...more });
+  fireEvent(on, press('pointerdown'));
+  fireEvent(window, press('pointerup'));
+};
+const key = (k: string, more = {}) =>
+  fireEvent.keyDown(document.body, { key: k, ...more });
+const ctrl = { ctrlKey: true };
+const count = (kind: string) =>
+  Object.values(data.items).filter((i) => i.kind === kind).length;
+
+test('arrow keys move what is picked; Delete and Ctrl+Z take away and bring back', () => {
+  open();
+  pick('iadd12345');
+  // The page's own arrow keys must not turn the page too.
+  expect(key('ArrowRight')).toBe(false);
+  key('ArrowDown', { shiftKey: true });
+  expect(data.items.iadd12345).toMatchObject({ x: 0.2525, y: 0.525 });
+  key('Delete');
+  expect(data.items.iadd12345).toBeUndefined();
+  key('z', ctrl);
+  expect(data.items.iadd12345).toMatchObject({ x: 0.2525 });
+  expect(sends).toBe(3);
+});
+
+test('nothing picked: arrow keys are left alone', () => {
+  open();
+  expect(key('ArrowRight')).toBe(true);
+  expect(key('Delete')).toBe(true);
+  expect(sends).toBe(0);
+});
+
+test('a copy of a shared thing is shared, and both copies are one step', () => {
+  open();
+  key('a', ctrl);
+  key('d', ctrl);
+  expect(sends).toBe(1);
+  expect([count('boss'), count('add')]).toEqual([2, 2]);
+  const bosses = Object.values(data.items).filter((i) => i.kind === 'boss');
+  expect(bosses.every((b) => b.phase === 'P1' && !b.page)).toBe(true);
+  key('z', ctrl);
+  expect(data).toEqual(START);
+});
+
+test('keys in a text field stay there', () => {
+  open();
+  pick('iadd12345');
+  const field = screen.getByRole('textbox', { name: 'Page name' });
+  field.focus();
+  fireEvent.keyDown(field, { key: 'Delete' });
+  fireEvent.keyDown(field, { key: 'z', ...ctrl });
+  expect(data).toEqual(START);
+});
+
+const clipboard = (type: string, clipboardData: unknown) => {
+  const e = new Event(type, { bubbles: true, cancelable: true });
+  Object.assign(e, { clipboardData });
+  return e;
+};
+
+test('copy on one page, paste on another', () => {
+  open();
+  pick('iadd12345');
+  const types: string[] = [];
+  fireEvent(
+    window,
+    clipboard('copy', { setData: (t: string) => types.push(t) }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: /^2 ?Two$/ }));
+  const inHand = { types, items: [], files: [], getData: () => '' };
+  fireEvent(window, clipboard('paste', inHand));
+  const adds = Object.values(data.items).filter((i) => i.kind === 'add');
+  expect(adds.map((i) => i.page).sort()).toEqual(['pone12345', 'ptwo12345']);
+});
+
+test('a pasted picture goes on the page', async () => {
+  open();
+  mockUpload.mockResolvedValue({ ok: true, data: { pic: 'new.webp' } });
+  const file = new File(['x'], 'map.png', { type: 'image/png' });
+  fireEvent(
+    window,
+    clipboard('paste', {
+      types: ['Files'],
+      files: [file],
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }],
+      getData: () => '',
+    }),
+  );
+  await React.act(async () => {});
+  await React.act(async () => {});
+  expect(mockUpload).toHaveBeenCalledWith('AAAA');
+  expect(data.pages.pone12345.pic).toBe('new.webp');
+});

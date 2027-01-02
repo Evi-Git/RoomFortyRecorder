@@ -7940,4 +7940,70 @@ scenes.push(
       await t.settle(400);
     },
   },
+  {
+    name: 'board-edit',
+    shows: 'Strategy: editing a page, the boss picked with its handles and properties',
+    init: BOARD_INIT,
+    steps: async (t) => {
+      await openBoard(t);
+      await t.page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await t.page.locator('[data-kind=boss]').click();
+      await t.page.getByRole('textbox', { name: 'Text of this page' }).waitFor();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'board-edit-palette-small',
+    shows: 'Strategy: editing at 1280x720, nothing picked: what can be put down',
+    init: BOARD_INIT,
+    viewport: { width: 1280, height: 720 },
+    steps: async (t) => {
+      await openBoard(t);
+      await t.page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await t.page.getByRole('button', { name: /Ring and guards/ }).first().click();
+      await t.settle(500);
+    },
+  },
+  {
+    name: 'board-edit-work',
+    shows: 'Strategy: a marker put down, a circle drawn, both moved together, one step undone',
+    init: BOARD_INIT,
+    steps: async (t) => {
+      await openBoard(t);
+      await t.page.getByRole('button', { name: 'Edit', exact: true }).click();
+      const map = t.page.getByRole('group', { name: /^Map of/ });
+      const things = map.locator('[data-thing]');
+      const before = await things.count();
+      const box = await map.boundingBox();
+      const at = (x, y) => [box.x + box.width * x, box.y + box.height * y];
+      await t.page.getByText('Shapes & icons').click();
+      await t.page.getByRole('button', { name: 'Skull marker' }).click();
+      await t.page.mouse.click(...at(0.1, 0.35));
+      await t.page.keyboard.press('Escape');
+      await t.page.getByRole('button', { name: 'Circle', exact: true }).click();
+      await t.page.mouse.move(...at(0.2, 0.45));
+      await t.page.mouse.down();
+      await t.page.mouse.move(...at(0.26, 0.45), { steps: 4 });
+      await t.page.mouse.up();
+      const now = await things.count();
+      if (now !== before + 2) throw new Error(`harness: ${now - before} new things, not 2`);
+      await t.page.keyboard.press('Delete');
+      await t.page.keyboard.press('Control+z');
+      await t.settle(1500);
+      const saved = (await t.ipc({ action: 'docGet', type: 'boards', id: BOARD_GUIDE })).data.data;
+      const kinds = Object.values(saved.items).filter((i) => i.page === 'pagepull1').map((i) => i.kind);
+      if (!kinds.includes('circle') || !kinds.includes('marker')) throw new Error('harness: the server does not have them');
+    },
+  },
+  {
+    name: 'board-start',
+    shows: 'Strategy: a boss without a guide: start one or copy another',
+    init: BOARD_INIT,
+    steps: async (t) => {
+      await openBoard(t);
+      await t.page.getByRole('radio', { name: 'Heroic' }).or(t.page.getByRole('button', { name: 'Heroic' })).first().click();
+      await t.page.getByRole('button', { name: /empty page/ }).waitFor();
+      await t.settle(300);
+    },
+  },
 );

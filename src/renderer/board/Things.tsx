@@ -579,6 +579,8 @@ const draw = (
       const dash = item.dash ? `${width * 2.5} ${width * 1.8}` : undefined;
       return (
         <>
+          {/* Easier to press than the line itself. */}
+          <path d={shaft} strokeWidth={36} fill="none" stroke="transparent" />
           <g fill="none" strokeDasharray={dash}>
             <path
               d={shaft}
