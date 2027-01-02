@@ -187,9 +187,10 @@ describe('undo after someone else changed the same', () => {
     const shared = { phase: 'P1', kind: 'boss', x: 0.1, y: 0.1, z: 1 };
     const own = { page: 'pone12345', kind: 'boss', x: 0.1, y: 0.1, z: 1 };
     const path = ['items', 'iboss1234'];
-    const doc = { ...START, items: { iboss1234: { ...own, x: 0.7 } } };
+    const theirs = { x: 0.7, label: 'Big one', rot: 90 };
+    const doc = { ...START, items: { iboss1234: { ...own, ...theirs } } };
     expect(mergeUndo([set(path, shared)], [set(path, own)], doc)).toEqual([
-      set(path, { ...shared, x: 0.7 }),
+      set(path, { ...shared, ...theirs }),
     ]);
   });
 });
