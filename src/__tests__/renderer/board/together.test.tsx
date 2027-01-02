@@ -372,3 +372,10 @@ test('a nudge is saved before the next key does its work', async () => {
   expect(mockServer.version).toBe(3);
   expect(mockServer.data.items.iboss1234.y).toBe(0.5);
 });
+
+test('the line about saving shows while editing, not while reading', async () => {
+  await open(START);
+  expect(screen.getByTestId('board-sync')).toBeTruthy();
+  await click('Edit');
+  expect(screen.queryByTestId('board-sync')).toBeNull();
+});
