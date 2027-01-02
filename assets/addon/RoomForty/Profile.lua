@@ -90,6 +90,17 @@ Profile.DEFAULTS = {
   ["auras.defensivesGrow"] = "RIGHT",
   ["auras.defensivesSpacing"] = 4,
   ["auras.defensivesTextSize"] = 14,
+  ["auras.glow"] = false,
+  ["auras.glowWidth"] = 3,
+  ["auras.overview"] = false,
+  ["auras.healWho"] = "healers", -- "healers" | "everyone": who sees the two above
+  ["auras.overviewWhich"] = "boss", -- "all" | "boss" | "dispel"
+  ["auras.overviewEmpty"] = "dim", -- "dim" | "hidden": a raider without a debuff
+  ["auras.overviewColumns"] = 2,
+  ["auras.overviewSize"] = 20,
+  ["auras.overviewBarWidth"] = 112,
+  ["auras.overviewSpacing"] = 2,
+  ["auras.overviewTextSize"] = 12,
   ["auras.guildSounds"] = true,
   ["auras.mutedSounds"] = "", -- rule ids with commas between
 
@@ -343,6 +354,19 @@ Profile.PAGES = {
         { key = "auras.defensivesMax", label = "Defensives: at most of each kind", kind = "slider", min = 1, max = 10, step = 1, desc = "" },
         { key = "auras.defensivesSpacing", label = "Defensives: space between", kind = "slider", min = 0, max = 20, step = 1, desc = "" },
         { key = "auras.defensivesTextSize", label = "Defensives: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
+      } },
+      { "For healers", {
+        { key = "auras.glow", label = "Glow on raid frames", kind = "toggle", desc = "Of everyone with a debuff you can dispel, in the color of its type. Room for 27 people: in a bigger raid, the last raid groups get none. Move on screen shows it only while your own raid frame is visible." },
+        { key = "auras.overview", label = "Show debuffs of the raid", kind = "toggle", desc = "A row for each raider, with their debuff as a bar. In a fight nobody changes place. Room for 27 people, as above." },
+        { key = "auras.healWho", label = "Who sees these two", kind = "select", options = { { "healers", "Healers" }, { "everyone", "Everyone" } }, desc = "Healers: only while you are in a healer spec." },
+        { key = "auras.glowWidth", label = "Glow: thickness", kind = "slider", min = 1, max = 8, step = 1, desc = "" },
+        { key = "auras.overviewWhich", label = "Which debuffs of the raid", kind = "select", options = { { "all", "All" }, { "boss", "Boss and role ones" }, { "dispel", "Ones the raid can dispel" } }, desc = "One for each raider, the one that ends first. Debuffs from players or their pets are left out." },
+        { key = "auras.overviewEmpty", label = "Raiders without a debuff", kind = "select", options = { { "dim", "Dimmed" }, { "hidden", "Hidden" } }, desc = "Hidden ones keep their place." },
+        { key = "auras.overviewColumns", label = "Raid: columns", kind = "slider", min = 1, max = 5, step = 1, desc = "" },
+        { key = "auras.overviewSize", label = "Raid: height of a row", kind = "slider", min = 16, max = 40, step = 1, desc = "" },
+        { key = "auras.overviewBarWidth", label = "Raid: width of a row", kind = "slider", min = 100, max = 400, step = 4, desc = "" },
+        { key = "auras.overviewSpacing", label = "Raid: space between", kind = "slider", min = 0, max = 20, step = 1, desc = "" },
+        { key = "auras.overviewTextSize", label = "Raid: text size", kind = "slider", min = 8, max = 32, step = 1, desc = "" },
       } },
       { "Sounds", {
         { key = "auras.guildSounds", label = "Guild sounds", kind = "toggle", desc = "The game plays a sound for the boss debuffs the officers picked. Mute single ones below." },
