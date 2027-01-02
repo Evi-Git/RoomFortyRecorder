@@ -2,10 +2,46 @@
 import { dateTime, timeOfDay } from '../../clock';
 import { roleOfSpec } from '../../roster/classData';
 import type { RosterData } from '../../roster/model';
-import type { LootTableRaid, SimQueueAnswer, SimRecord } from '../model';
+import type {
+  LootContent,
+  LootTableRaid,
+  SimContent,
+  SimQueueAnswer,
+  SimRecord,
+  SimTargets,
+} from '../model';
 
 export type SimsByCid = Record<string, Record<string, SimRecord>>;
 export type SimQueue = Extract<SimQueueAnswer, { available: true }>;
+
+/** What to sim. */
+export type SimPick = { content: SimContent; targets: SimTargets };
+export const MYTHIC_ST: SimPick = { content: 'raid-myth', targets: 'st' };
+export const SIM_CONTENT_CHOICES: { key: SimContent; label: string }[] = [
+  { key: 'raid-myth', label: 'Mythic' },
+  { key: 'raid-heroic', label: 'Heroic' },
+];
+export const SIM_TARGET_CHOICES: { key: SimTargets; label: string }[] = [
+  { key: 'st', label: '1 target' },
+  { key: '2t', label: '2 targets' },
+  { key: 'aoe', label: '5 targets' },
+];
+
+/** Does the server have Heroic, more targets and raiders' sims? */
+export const isSimsV2 = (answer: SimQueueAnswer | null) =>
+  (answer?.v ?? 0) >= 2;
+
+/** "Heroic, 5 targets"; '' for Mythic on one target. */
+export const pickNote = (job: { content: LootContent; targets?: SimTargets }) =>
+  [
+    job.content === 'raid-heroic' ? 'Heroic' : '',
+    SIM_TARGET_CHOICES.find((t) => t.key !== 'st' && t.key === job.targets)
+      ?.label ?? '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+export const inBrackets = (note: string) => (note ? ` (${note})` : '');
 
 export const UNREACHABLE_NOTE =
   "Couldn't ask the server about our sims. Trying again.";
@@ -35,10 +71,11 @@ export const raidMains = (team: RosterData) =>
     .filter(([, c]) => c.status === 'main' && team.players?.[c.player])
     .map(([cid, c]) => ({ cid, spec: c.spec }));
 
-/** Who has a pasted Mythic sim that ours would replace (spec 0: any spec). */
+/** Who has a pasted sim that ours would replace (spec 0: any spec). */
 export const pastedSims = (
   sims: SimsByCid,
   chars: { cid: string; spec: number }[],
+  what: SimPick = MYTHIC_ST,
 ): SimRecord[] =>
   chars
     // Healers are never simmed, so nothing of theirs is replaced.
@@ -47,8 +84,8 @@ export const pastedSims = (
       Object.values(sims[cid] ?? {})
         .filter(
           (s) =>
-            s.content === 'raid-myth' &&
-            s.targets === 'st' &&
+            s.content === what.content &&
+            s.targets === what.targets &&
             s.source !== 'simc' &&
             (!spec || s.specId === spec),
         )
@@ -67,9 +104,18 @@ export const queueLine = (
     const stage = running.stage
       ? `, ${running.stage} of ${running.stages}`
       : '';
-    parts.push(`Simming ${nameOf(running.cid)}${stage}`);
+    parts.push(
+      `Simming ${nameOf(running.cid)}${inBrackets(pickNote(running))}${stage}`,
+    );
   }
-  if (queue.queue.length) parts.push(`${queue.queue.length} waiting`);
+  if (queue.queue.length) {
+    const notes = queue.queue.map(pickNote);
+    const other = [...new Set(notes.filter(Boolean))].join('; ');
+    const all = notes.every((n) => n === notes[0]);
+    parts.push(
+      `${queue.queue.length} waiting${inBrackets(other && !all ? `some ${other}` : other)}`,
+    );
+  }
   return parts.length ? parts.join(' · ') : null;
 };
 
@@ -86,14 +132,25 @@ export const HEALER_NOTE = 'Healers use QE Live. Paste a QE Live link.';
 
 export const isHealer = (spec: number) => roleOfSpec(spec) === 'healer';
 
-/** Everyone left out, one line per reason. */
+/**
+ * Everyone left out, one line per reason. `note`: a failed Heroic or
+ * more-target sim is listed beside the Mythic one.
+ */
 export const notSimmed = (
-  people: { cid: string; message: string }[],
+  people: { cid: string; message: string; note?: string }[],
   nameOf: (cid: string) => string,
 ) => {
-  const why = new Map(people.map((p) => [p.cid, p.message]));
+  const why = new Map(
+    people.map((p) => [
+      `${p.cid} ${p.note ?? ''}`,
+      {
+        cid: p.cid,
+        message: p.note ? `${p.message} (${p.note})` : p.message,
+      },
+    ]),
+  );
   const byReason = new Map<string, string[]>();
-  why.forEach((message, cid) =>
+  why.forEach(({ cid, message }) =>
     byReason.set(message, [...(byReason.get(message) ?? []), cid]),
   );
   return [...byReason].map(([message, cids]) => ({
@@ -104,13 +161,14 @@ export const notSimmed = (
 };
 
 /**
- * Each boss's Mythic item level from the newest pasted Raidbots sims, which
+ * Each boss's item level from the newest pasted Raidbots sims, which
  * the server uses where Loot settings has none (simc-queue.mjs simContent).
  */
 export const pastedBossLevels = (
   sims: SimsByCid,
   raids: LootTableRaid[],
   isOld: (simmedAt: number) => boolean,
+  content: SimContent = 'raid-myth',
 ): Record<number, number> => {
   const raidIds = new Set(raids.map((r) => r.id));
   const levels: Record<number, number> = {};
@@ -118,9 +176,7 @@ export const pastedBossLevels = (
     .flatMap((charSims) => Object.values(charSims))
     .filter(
       (r) =>
-        r.source === 'raidbots' &&
-        r.content === 'raid-myth' &&
-        !isOld(r.simmedAt),
+        r.source === 'raidbots' && r.content === content && !isOld(r.simmedAt),
     )
     .sort((a, b) => b.simmedAt - a.simmedAt)
     .forEach((record) => {

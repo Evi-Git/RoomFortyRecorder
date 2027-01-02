@@ -3,31 +3,26 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { Button } from '../../components/Button/Button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../../components/Dialog/Dialog';
 import Spinner from '../../components/Spinner/Spinner';
 import type { RosterData } from '../../roster/model';
-import { formatSimAge } from '../mine/derive';
 import {
   blockedLine,
+  isSimsV2,
   notSimmed,
+  pickNote,
   queueLine,
   raidMains,
-  simSourceLabel,
+  SIM_CONTENT_CHOICES,
   UNREACHABLE_NOTE,
 } from './derive';
+import ReplaceSimsDialog from './ReplaceSimsDialog';
+import SimChoices from './SimChoices';
 import type { SimRuns } from './useSimRuns';
 
 type Props = { runs: SimRuns; team: RosterData };
 
 const SimPanel = ({ runs, team }: Props) => {
-  const { queue, busy, error, left, ask } = runs;
+  const { queue, busy, error, left } = runs;
   if (!queue) {
     return runs.unreachable ? (
       <p className="m-0 text-xs text-foreground">{UNREACHABLE_NOTE}</p>
@@ -39,7 +34,7 @@ const SimPanel = ({ runs, team }: Props) => {
   const blocked = waiting ? blockedLine(queue.blocked) : null;
   const skipped = notSimmed(
     [
-      ...queue.failed,
+      ...queue.failed.map((f) => ({ ...f, note: pickNote(f) })),
       ...(left?.kept ?? []).map((cid) => ({
         cid,
         message: 'Kept the pasted sim.',
@@ -62,6 +57,13 @@ const SimPanel = ({ runs, team }: Props) => {
         >
           Sim the raid
         </Button>
+        {isSimsV2(queue) && (
+          <SimChoices
+            contents={SIM_CONTENT_CHOICES}
+            what={runs.what}
+            onChange={runs.setWhat}
+          />
+        )}
         {queue.running && <Spinner size={14} decorative />}
         <span role="status" className="num text-foreground-lighter">
           {line}
@@ -120,44 +122,7 @@ const SimPanel = ({ runs, team }: Props) => {
           </ul>
         </div>
       )}
-      <Dialog open={ask !== null} onOpenChange={(o) => !o && runs.closeAsk()}>
-        {ask && (
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle className="font-display text-lg text-foreground-lighter">
-                Replace pasted sims?
-              </DialogTitle>
-              <DialogDescription className="text-sm text-foreground">
-                Our sim would take the place of:
-              </DialogDescription>
-            </DialogHeader>
-            <ul className="m-0 max-h-60 list-none overflow-y-auto p-0 text-sm text-foreground-lighter">
-              {ask.pasted.map((s) => (
-                <li key={s.cid}>
-                  {`${nameOf(s.cid)}: ${simSourceLabel(s.source)} sim, ${formatSimAge(s.simmedAt, ask.at)}`}
-                </li>
-              ))}
-            </ul>
-            <DialogFooter className="gap-2">
-              <Button variant="ghost" size="sm" onClick={runs.closeAsk}>
-                Cancel
-              </Button>
-              {ask.cids === 'raid' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => runs.keep(ask)}
-                >
-                  Keep them, sim the rest
-                </Button>
-              )}
-              <Button size="sm" onClick={() => runs.replace(ask)}>
-                Replace
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
+      <ReplaceSimsDialog runs={runs} nameOf={nameOf} />
     </section>
   );
 };

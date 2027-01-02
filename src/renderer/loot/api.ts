@@ -11,8 +11,10 @@ import type {
   LootTable,
   SimPreview,
   SimQueueAnswer,
+  SimContent,
   SimsAnswer,
   SimStartAnswer,
+  SimTargets,
 } from './model';
 
 export type { Answer };
@@ -56,15 +58,22 @@ export const importSim = (text: string, cid: string) =>
 export const deleteSim = (cid: string, key: string) =>
   call<{ deleted: boolean }>('delete', `/sims/${cid}/${key}`);
 
-// ---- Our own sims (simc-queue.mjs), lootEdit only -------------------------------------
+// ---- Our own sims (simc-queue.mjs): lootEdit, or a raider's own characters -----------
 
 export const getSimQueue = () => call<SimQueueAnswer>('get', '/simc');
 
-/** Queue our own Mythic sims; `replace` sims over pasted ones. */
-export const startSims = (cids: string[] | 'raid', replace: boolean) =>
+/** Queue our own sims; `replace` sims over pasted ones. */
+export const startSims = (
+  cids: string[] | 'raid',
+  replace: boolean,
+  content: SimContent,
+  targets: SimTargets,
+) =>
   call<SimStartAnswer>('post', '/simc', {
     cids,
-    content: 'raid-myth',
+    content,
+    // None means one target, as older servers always sim.
+    ...(targets === 'st' ? {} : { targets }),
     ...(replace ? { replace: true } : {}),
   });
 

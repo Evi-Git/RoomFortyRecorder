@@ -448,10 +448,8 @@ describe('Team tab', () => {
     act(() => live('permissions'));
     await settle();
     expect(view.queryByText('Sim the raid')).toBeNull();
-    server.calls.length = 0;
-    act(() => live('lootSimQueue'));
-    await settle();
-    expect(server.calls).not.toContain('get /simc');
+    // Now a raider, and this server's answer has nothing for one.
+    expect(view.queryByText('Sim this character')).toBeNull();
     server.can = { ...ALL };
     await act(async () => {
       refreshPermissions();
@@ -882,11 +880,493 @@ describe('a raider without lootEdit', () => {
     };
     const view = await open('team'); // lands on My wishlist
     expect(view.queryByText('Sim the raid')).toBeNull();
-    expect(server.calls.some((c) => c.includes('/simc'))).toBe(false);
+    // It asks, and an older server's answer shows nothing.
+    expect(server.calls.filter((c) => c.includes('/simc'))).toEqual([
+      'get /simc',
+    ]);
+    expect(view.queryByText('Sim this character')).toBeNull();
     const label = view.getByText(/Our sim ·/);
     expect(label.getAttribute('title')).toContain('SimulationCraft 1100-01');
     expect(label.getAttribute('title')).toContain('Omnium talents');
     expect(view.container.textContent).not.toContain('QE Live ·');
+  });
+});
+
+// ---- Raiders, Heroic and more targets (server v2) -------------------------------------
+
+const officer = { ...idle, v: 2 };
+const raider = {
+  ...idle,
+  v: 2,
+  own: true,
+  left: { waiting: 3, today: 6 },
+};
+const mine = (over: object = {}) => ({ ...job('jmine001', CID), ...over });
+const block = (view: View) =>
+  view.queryByRole('region', { name: 'Our sim of this character' });
+const choose = (view: View, group: string, label: string) =>
+  click(within(view.getByRole('group', { name: group })).getByText(label));
+const simButton = (view: View) =>
+  view.getByRole('button', { name: 'Sim this character' }) as HTMLButtonElement;
+const deletes = () => server.calls.filter((c) => c.startsWith('delete'));
+
+const asRaider = async () => {
+  server.can = { ...ALL, rosterEdit: false, lootEdit: false };
+  await act(async () => {
+    refreshPermissions();
+  });
+  await settle();
+};
+const asOfficer = async () => {
+  server.can = { ...ALL };
+  await act(async () => {
+    refreshPermissions();
+  });
+};
+
+describe('an older server shows the page as it was', () => {
+  beforeEach(asOfficer);
+  test('Team: no choices', async () => {
+    const view = await open('team');
+    expect(view.getByText('Sim the raid')).toBeTruthy();
+    expect(view.queryByRole('group', { name: 'Targets to sim' })).toBeNull();
+    expect(view.queryByRole('group', { name: 'Difficulty to sim' })).toBeNull();
+  });
+
+  test('My wishlist: no block for an officer either', async () => {
+    const view = await open('mine');
+    expect(block(view)).toBeNull();
+  });
+
+  test('Settings: no raider switch and no Heroic levels', async () => {
+    const view = await open('settings');
+    expect(view.getByText('Mythic item levels')).toBeTruthy();
+    expect(view.queryByText('Raiders can sim themselves')).toBeNull();
+    expect(view.queryByText('Heroic item levels')).toBeNull();
+  });
+});
+
+describe('a raider on My wishlist', () => {
+  beforeEach(async () => {
+    await asRaider();
+    simc = raider;
+  });
+  afterEach(asOfficer);
+
+  test.each([
+    ['the switch off', { v: 2, available: false, own: true }],
+    ['an answer without v', idle],
+    ['SimC not set up', { available: false }],
+    ['a server without the route', 404],
+  ])('%s: nothing new', async (_, answer) => {
+    simc = answer;
+    const view = await open('mine');
+    expect(block(view)).toBeNull();
+    expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  test('a server that refuses: nothing shown, nothing polled', async () => {
+    const answer = server.loot;
+    server.loot = async (path, body) =>
+      path === '/simc'
+        ? { ok: false, status: 403, error: 'Only officers can sim for now' }
+        : answer(path, body);
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const view = await open('mine');
+      expect(block(view)).toBeNull();
+      server.calls.length = 0;
+      await act(async () => {
+        jest.advanceTimersByTime(60000);
+      });
+      expect(server.calls).not.toContain('get /simc');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test.each([
+    ['a server that lets them sim', raider, 1],
+    ['an older server', idle, 0],
+  ])('%s: polls while something waits: %#', async (_, answer, polls) => {
+    simc = { ...answer, queue: [mine({ ahead: 1 })] };
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await open('mine');
+      server.calls.length = 0;
+      await act(async () => {
+        jest.advanceTimersByTime(30000);
+      });
+      await settle();
+      expect(server.calls.filter((c) => c === 'get /simc')).toHaveLength(polls);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('the switch going on is seen without leaving the page', async () => {
+    simc = { v: 2, available: false, own: true };
+    const view = await open('mine');
+    expect(block(view)).toBeNull();
+    simc = raider;
+    act(() =>
+      live('doc', {
+        type: 'loot',
+        id: 'settings',
+        version: 1,
+        opId: 'someone',
+        ops: [{ op: 'set', path: ['sims', 'raiders'], value: true }],
+      }),
+    );
+    await settle();
+    expect(block(view)).not.toBeNull();
+  });
+
+  test('starts a sim of the chosen difficulty and targets', async () => {
+    const view = await open('mine');
+    await click(simButton(view));
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    await choose(view, 'Targets to sim', '5 targets');
+    await click(simButton(view));
+    expect(posted()).toEqual([
+      `post /simc {"cids":["${CID}"],"content":"raid-myth"}`,
+      `post /simc {"cids":["${CID}"],"content":"raid-heroic","targets":"aoe"}`,
+    ]);
+  });
+
+  test('asks before replacing a pasted sim of what was chosen', async () => {
+    sims = { [CID]: { 'raid-myth.63.st': record() } };
+    const view = await open('mine');
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    await click(simButton(view));
+    // The Mythic sim stays as it is: nothing to ask.
+    expect(view.queryByText('Replace pasted sims?')).toBeNull();
+    sims = {
+      [CID]: {
+        'raid-heroic.63.st': record({
+          key: 'raid-heroic.63.st',
+          content: 'raid-heroic',
+        }),
+      },
+    };
+    await click(simButton(view));
+    expect(view.baseElement.textContent).toContain(
+      'Minechar: Raidbots sim, 3d ago',
+    );
+    await click(view.getByText('Replace'));
+    expect(posted()[1]).toBe(
+      `post /simc {"cids":["${CID}"],"content":"raid-heroic","replace":true}`,
+    );
+  });
+
+  test('shows what was simmed once the sim is done', async () => {
+    sims = {
+      [CID]: { 'raid-myth.63.st': record({ source: 'simc' }) },
+    };
+    const view = await open('mine');
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    await choose(view, 'Targets to sim', '2 targets');
+    await click(simButton(view));
+    const heroic = (targets: 'st' | '2t') =>
+      record({
+        source: 'simc',
+        content: 'raid-heroic',
+        targets,
+        key: `raid-heroic.63.${targets}`,
+      });
+    sims = {
+      [CID]: {
+        ...sims[CID],
+        'raid-heroic.63.st': heroic('st'),
+        'raid-heroic.63.2t': heroic('2t'),
+      },
+    };
+    act(() => live('lootSims', { cid: CID }));
+    await settle();
+    expect(view.container.textContent).toContain(
+      'Our sim · Raid Heroic (Two targets)',
+    );
+  });
+
+  test('says how many are before mine and why, and cancels', async () => {
+    const until = new Date(2026, 11, 31, 21, 0).getTime();
+    simc = {
+      ...raider,
+      queue: [mine({ ahead: 2, targets: 'st' })],
+      blocked: { kind: 'raid', why: 'Sims wait until raid is over', until },
+    };
+    const view = await open('mine');
+    const text = () => within(block(view)!).getByRole('status').textContent;
+    expect(text()).toContain('2 sims before yours');
+    expect(text()).toContain('Sims wait until raid is over (from 9:00 PM)');
+    await click(view.getByLabelText('Cancel the sim for Minechar'));
+    expect(deletes()).toEqual(['delete /simc/jmine001']);
+    expect(view.queryByRole('alert')).toBeNull();
+
+    simc = {
+      ...raider,
+      running: {
+        ...mine({ content: 'raid-heroic', targets: '2t' }),
+        stage: 2,
+        stages: 3,
+      },
+    };
+    act(() => live('lootSimQueue', { cid: CID }));
+    await settle();
+    expect(text()).toContain('Simming, 2 of 3 (Heroic, 2 targets)');
+  });
+
+  test("no Cancel for the weekly run's, and says when one stays", async () => {
+    simc = { ...raider, queue: [mine({ reason: 'weekly', ahead: 0 })] };
+    const view = await open('mine');
+    expect(block(view)!.textContent).toContain('Yours is next');
+    expect(view.queryByLabelText('Cancel the sim for Minechar')).toBeNull();
+    simc = { ...raider, queue: [mine({ ahead: 0 })] };
+    act(() => live('lootSimQueue', { cid: CID }));
+    await settle();
+    const answer = server.loot;
+    server.loot = async (path, body) =>
+      path === '/simc/jmine001'
+        ? { ok: true, data: { deleted: false } }
+        : answer(path, body);
+    await click(view.getByLabelText('Cancel the sim for Minechar'));
+    expect(view.getByRole('alert').textContent).toContain(
+      'You can only cancel sims you asked for.',
+    );
+  });
+
+  test('says why a sim failed, and dismisses it', async () => {
+    simc = {
+      ...raider,
+      failed: [
+        {
+          id: 'jfailed01',
+          cid: CID,
+          content: 'raid-heroic',
+          targets: 'st',
+          message: 'No armory data.',
+        },
+      ],
+    };
+    const view = await open('mine');
+    expect(block(view)!.textContent).toContain('No armory data. (Heroic)');
+    await click(view.getByLabelText('Dismiss Minechar'));
+    expect(deletes()).toEqual(['delete /simc/jfailed01']);
+  });
+
+  test.each([
+    [{ waiting: 3, today: 3 }, false, null],
+    [{ waiting: 3, today: 2 }, false, '2 more today'],
+    [
+      { waiting: 3, today: 0 },
+      true,
+      'That was your 6th sim today. Try again tomorrow.',
+    ],
+    [
+      { waiting: 0, today: 4 },
+      true,
+      'You have 3 sims waiting. Wait for one to finish.',
+    ],
+  ])('the limit: %j', async (left, disabled, line) => {
+    simc = { ...raider, left };
+    const view = await open('mine');
+    expect(simButton(view).disabled).toBe(disabled);
+    const text = block(view)!.textContent;
+    if (line) expect(text).toContain(line);
+    else expect(text).not.toContain('today');
+    const described = simButton(view).getAttribute('aria-describedby');
+    expect(described && document.getElementById(described)?.textContent).toBe(
+      disabled ? line : null,
+    );
+  });
+
+  test('a healer gets the note and no button', async () => {
+    server.docs['roster/team'] = {
+      version: 3,
+      data: {
+        ...team,
+        chars: {
+          ...team.chars,
+          [CID]: { ...team.chars[CID], class: 'PRIEST', spec: 257 },
+        },
+      },
+    };
+    const view = await open('mine');
+    expect(block(view)!.textContent).toBe(
+      'Healers use QE Live. Paste a QE Live link.',
+    );
+  });
+});
+
+describe('officers with a server v2', () => {
+  beforeEach(async () => {
+    await asOfficer();
+    simc = officer;
+  });
+
+  test('My wishlist: the block on their own character, without limits', async () => {
+    simc = {
+      ...officer,
+      queue: [job('jother01', OTHER), mine({ reason: 'weekly' })],
+    };
+    const view = await open('mine');
+    expect(simButton(view).disabled).toBe(false);
+    expect(block(view)!.textContent).toContain('1 sim before yours');
+    expect(block(view)!.textContent).not.toContain('today');
+    expect(view.getByLabelText('Cancel the sim for Minechar')).toBeTruthy();
+  });
+
+  test('Team: the choices count for the raid and By player', async () => {
+    sims = {
+      [OTHER]: {
+        'raid-heroic.63.aoe': record({
+          cid: OTHER,
+          content: 'raid-heroic',
+          targets: 'aoe',
+          key: 'raid-heroic.63.aoe',
+        }),
+      },
+    };
+    const view = await open('team');
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    await choose(view, 'Targets to sim', '5 targets');
+    await byPlayer(view);
+    await click(view.getByLabelText('Sim Minechar'));
+    await click(view.getByLabelText('Sim Otherchar'));
+    expect(view.baseElement.textContent).toContain(
+      'Otherchar: Raidbots sim, 3d ago',
+    );
+    await click(view.getByText('Replace'));
+    await click(view.getByText('Sim the raid'));
+    await click(view.getByText('Keep them, sim the rest'));
+    const what = '"content":"raid-heroic","targets":"aoe"';
+    expect(posted()).toEqual([
+      `post /simc {"cids":["${CID}"],${what}}`,
+      `post /simc {"cids":["${OTHER}"],${what},"replace":true}`,
+      `post /simc {"cids":"raid",${what}}`,
+    ]);
+  });
+
+  test('Team: a waiting Mythic sim leaves a Sim button for Heroic', async () => {
+    simc = { ...officer, queue: [mine({ targets: 'st' })] };
+    const view = await open('team');
+    await byPlayer(view);
+    expect(view.queryByLabelText('Sim Minechar')).toBeNull();
+    await choose(view, 'Difficulty to sim', 'Heroic');
+    expect(view.getByLabelText('Sim Minechar')).toBeTruthy();
+    expect(view.getByLabelText('Cancel the sim for Minechar')).toBeTruthy();
+  });
+
+  test('Team: the lines say Heroic and the targets', async () => {
+    simc = {
+      ...officer,
+      running: {
+        ...mine({ content: 'raid-heroic', targets: 'st' }),
+        stage: 1,
+        stages: 3,
+      },
+      queue: [{ ...job('jwaiting1', OTHER), targets: '2t' }],
+      failed: [
+        {
+          id: 'jfailed01',
+          cid: OTHER,
+          content: 'raid-heroic',
+          targets: 'aoe',
+          message: 'No.',
+        },
+        {
+          id: 'jfailed02',
+          cid: OTHER,
+          content: 'raid-myth',
+          targets: 'st',
+          message: 'Gone.',
+        },
+      ],
+    };
+    const view = await open('team');
+    const panel = view.getByRole('region', { name: 'Our sims' });
+    expect(within(panel).getByRole('status').textContent).toBe(
+      'Simming Minechar (Heroic), 1 of 3 · 1 waiting (2 targets)',
+    );
+    expect(
+      [...panel.querySelectorAll('li')].map((li) => li.textContent),
+    ).toEqual(['Otherchar: No. (Heroic, 5 targets)', 'Otherchar: Gone.']);
+    await byPlayer(view);
+    expect(view.container.textContent).toContain('Simming (Heroic)');
+    expect(view.container.textContent).toContain('Waiting (2 targets)');
+  });
+
+  test('Settings: the raider switch', async () => {
+    const view = await open('settings');
+    const toggle = view.getByLabelText('Raiders can sim themselves');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(view.container.textContent).toContain(
+      '3 waiting and 6 a day, and never around raid time',
+    );
+    await click(toggle);
+    expect(JSON.stringify(server.posts)).toContain(
+      '{"op":"set","path":["sims","raiders"],"value":true}',
+    );
+  });
+
+  test('Settings: Heroic levels leave the Mythic ones alone', async () => {
+    server.docs['loot/settings'] = {
+      version: 1,
+      data: {
+        v: 1,
+        contents: {},
+        seasons: {},
+        responses: {},
+        simLevels: { 1320: { ilvl: 700 } },
+      },
+    };
+    sims = {
+      [CID]: {
+        'raid-heroic.63.st': record({
+          content: 'raid-heroic',
+          items: {
+            '5': {
+              journalEncounterId: 1,
+              encounterId: 1,
+              instanceId: 1320,
+              slot: 'head',
+              ilvl: 697,
+              gain: 1,
+              pct: 1,
+            },
+          },
+        }),
+      },
+    };
+    const view = await open('settings');
+    const field = view.getByLabelText('Heroic item level, Second Boss');
+    expect(
+      view
+        .getByLabelText('Heroic item level, First Boss')
+        .getAttribute('placeholder'),
+    ).toBe('697 from sims');
+    // The Heroic sim says nothing about Mythic.
+    expect(
+      view.getByLabelText('Item level, First Boss').getAttribute('placeholder'),
+    ).toBeNull();
+    expect(view.container.textContent).toContain(
+      'No Heroic item level yet for: Second Boss. These are not simmed on Heroic.',
+    );
+    fireEvent.change(field, { target: { value: '710' } });
+    fireEvent.blur(field);
+    await settle();
+    const ops = JSON.stringify(server.posts);
+    expect(ops).toContain(
+      '{"op":"set","path":["simLevelsHeroic","1320"],"value":{"bosses":{"2":710}}}',
+    );
+    expect(ops).not.toContain('["simLevels",');
+    expect(
+      (
+        view.getByLabelText(
+          'Item level, All of Fixture Raid',
+        ) as HTMLInputElement
+      ).value,
+    ).toBe('700');
   });
 });
 

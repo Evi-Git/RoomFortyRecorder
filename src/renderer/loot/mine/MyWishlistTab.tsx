@@ -61,7 +61,14 @@ import {
   unmappedSimItems,
 } from './derive';
 import SyncLine from '../SyncLine';
-import { OMNIUM_NOTE, ownSimTitle, simSourceLabel } from '../sims/derive';
+import {
+  OMNIUM_NOTE,
+  ownSimTitle,
+  SIM_CONTENT_CHOICES,
+  SimPick,
+  simSourceLabel,
+} from '../sims/derive';
+import SimMine from '../sims/SimMine';
 import OldRanks from './OldRanks';
 import SimImportBox from './SimImportBox';
 import WishlistItemRow from './WishlistItemRow';
@@ -77,7 +84,7 @@ const WANT_OPTIONS: { value: WantMode; label: string }[] = [
 ];
 
 const MyWishlistTab = () => {
-  const { team, settings, table, me } = useLootContext();
+  const { team, settings, table, me, active } = useLootContext();
   const sid = useScopedIds();
   const wishlist = useWishlistDoc(me.pid);
   const rosterReport = useRosterReport();
@@ -192,6 +199,13 @@ const MyWishlistTab = () => {
   const activeContent: LootContent = enabledContents.includes(content)
     ? content
     : (enabledContents[0] ?? 'raid-myth');
+
+  // Show what was just asked for, so its results are on screen when done.
+  const showSim = (what: SimPick) => {
+    setContent(what.content);
+    setTargets(what.targets);
+    setSelectedSpec(0);
+  };
 
   const charSims = activeCid ? simsByCid[activeCid] : undefined;
   const isOld = (sim: SimRecord) =>
@@ -602,6 +616,24 @@ const MyWishlistTab = () => {
           </label>
         </div>
       </div>
+
+      {/* Our own sims of this character, when the server lets me ask */}
+      {activeCid && activeChar && (
+        <SimMine
+          key={viewer}
+          cid={activeCid}
+          name={activeChar.name}
+          spec={activeChar.spec}
+          contents={SIM_CONTENT_CHOICES.filter((c) =>
+            enabledContents.includes(c.key),
+          )}
+          officer={me.lootEdit}
+          enabled={me.lootView}
+          active={active}
+          raiders={settings.data.sims?.raiders === true}
+          onSent={showSim}
+        />
+      )}
 
       {/* Active sim status + age + re-sim hint */}
       {activeSim && (
