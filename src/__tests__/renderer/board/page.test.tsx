@@ -232,10 +232,16 @@ test('after picking a boss the arrow keys turn pages', () => {
   twoGuides();
   render(<BoardPage />);
   boss().focus();
+  fireEvent(boss(), new MouseEvent('pointerdown', { bubbles: true }));
   fireEvent.change(boss(), { target: { value: '9002' } });
   expect(document.activeElement).toBe(document.body);
   press('ArrowRight', document.body);
   expect(heading()).toContain('Soak');
+  // With the keys the picker keeps the focus: the next press picks on.
+  boss().focus();
+  press('ArrowDown', boss());
+  fireEvent.change(boss(), { target: { value: '9001' } });
+  expect(document.activeElement).toBe(boss());
 });
 
 test('a guide stays open when another one is shared or saved by another tab', () => {
