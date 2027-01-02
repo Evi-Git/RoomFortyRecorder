@@ -35,12 +35,12 @@ export const LIMITS = {
   label: 40,
   groupName: 30,
   picBytes: 3 * 1024 * 1024,
+  /** Pixels along a side: 3 MB of a flat color could otherwise need gigabytes to draw. */
+  picSide: 4096,
   maxTime: 1800,
 };
 /** Pictures kept at most; a picture no guide uses goes after this many days. */
 export const MAX_PICS = 1000;
-/** Pixels along a side: 3 MB of a flat color could otherwise need gigabytes to draw. */
-export const MAX_PIC_SIDE = 4096;
 export const PIC_KEEP_DAYS = 30;
 
 export const COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'white', 'gray', 'black'];
@@ -284,7 +284,6 @@ const makeAuthorize = (hasPic) => async (person, op, doc, ctx) => {
     // A thing keeps being on a page or shared: to change that, set it whole.
     if (!fits && !((field === 'page' || field === 'phase') && Object.hasOwn(existing, field))) return MSG.shape;
   }
-  if (next.kind === 'group' && own(existing, 'gid') !== next.gid && own(data.groups, next.gid) === undefined) return GONE.groups;
   const moved = existing === undefined || own(existing, 'page') !== own(next, 'page') || own(existing, 'phase') !== own(next, 'phase');
   if (moved) {
     if (Object.hasOwn(next, 'page') && own(data.pages, next.page) === undefined) return GONE.pages;
@@ -556,7 +555,7 @@ export const createBoards = ({ storage, collab, hub = null, members = null, seas
       if (!bytes) return fail(res, 413, 'A map picture can be at most 3 MB');
       const info = pictureInfo(bytes);
       if (!info) return fail(res, 415, 'A map picture must be a PNG, JPEG or WebP');
-      if (Math.max(info.width, info.height) > MAX_PIC_SIDE) return fail(res, 413, `A map picture can be at most ${MAX_PIC_SIDE} pixels wide or high`);
+      if (Math.max(info.width, info.height) > LIMITS.picSide) return fail(res, 413, `A map picture can be at most ${LIMITS.picSide} pixels wide or high`);
       const saved = await pics.save(bytes, info.ext);
       return saved ? json(res, 200, { pic: saved }) : fail(res, 507, 'The guild server has too many map pictures');
     }

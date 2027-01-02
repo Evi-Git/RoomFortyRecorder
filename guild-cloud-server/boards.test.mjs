@@ -2,6 +2,7 @@ import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createCollab } from './collab.mjs';
 import { createLiveHub } from './live.mjs';
 import { registerRosterTypes } from './roster.mjs';
-import { BOARD_TYPE, COLORS, KINDS, LIMITS, MAX_PIC_SIDE, createBoardPics, createBoards, parseBoardId, pictureInfo, validateBoardOp } from './boards.mjs';
+import { BOARD_TYPE, COLORS, KINDS, LIMITS, createBoardPics, createBoards, parseBoardId, pictureInfo, validateBoardOp } from './boards.mjs';
 
 // Made-up fixtures only: no real raiders, plans or pictures.
 const CONTRACT = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../tools/board/board-contract.json'), 'utf8'));
@@ -43,7 +44,7 @@ let opCounter = 0;
 const setup = ({ now = Date.now, hub = null, seasonBosses, log = () => {}, slow = 0 } = {}) => {
   const storage = tmp();
   const can = async (person, key) => {
-    if (slow) await new Promise((resolve) => setTimeout(resolve, slow));
+    if (slow && person.userName === 'raider') await new Promise((resolve) => setTimeout(resolve, slow));
     return caps[person.userName].includes(key);
   };
   const collab = createCollab({ storage, hub, can, now, sweepMs: 3600000, log });
@@ -170,10 +171,11 @@ test('a field needs its thing and its kind; a thing needs its page', async () =>
   assert.equal((await post('officer', id, [set(['items', 'iabc1234', 'phase'], 'Intermission')])).status, 200, 'its phase renamed');
   assert.deepEqual((await get('officer', id)).body.data.items.iabc1234, { ...rest, phase: 'Intermission' });
   const chip = { page: 'pabc1234', kind: 'group', x: 0.5, y: 0.5, z: 1, gid: 'gabc1234' };
-  assert.equal((await post('officer', id, [set(['items', 'ichip123'], chip)])).body.error, "That group isn't there any more");
   assert.equal((await post('officer', id, [set(['groups', 'gabc1234'], { name: 'A', color: 'red', who: [] }), set(['items', 'ichip123'], chip)])).status, 200);
   await post('officer', id, [del(['groups', 'gabc1234'])]);
-  assert.equal((await post('officer', id, [set(['items', 'ichip123', 'x'], 0.2)])).status, 200, 'a chip whose group went can still move');
+  // Undoing a deleted page brings a chip back whose group went meanwhile.
+  assert.equal((await post('officer', id, [del(['items', 'ichip123'])])).status, 200);
+  assert.equal((await post('officer', id, [set(['items', 'ichip123'], chip)])).status, 200);
   // Taking something off a guide nobody made doesn't make one.
   assert.equal((await post('officer', '555-16', [del(['items', 'iabc1234'])])).status, 403);
   assert.deepEqual(await collab.listIds(BOARD_TYPE), [id]);
@@ -233,8 +235,8 @@ test('pictures: PNG, JPEG and WebP by their first bytes, 3 MB, officers only, se
   const big = Buffer.concat([PNG, Buffer.alloc(LIMITS.picBytes)]);
   assert.equal((await call('officer', 'POST', ['pic'], big)).status, 413);
   assert.equal((await call('officer', 'POST', ['pic'], PNG, { 'content-length': String(big.length) })).status, 413);
-  assert.equal((await call('officer', 'POST', ['pic'], png(MAX_PIC_SIDE + 1, 10))).status, 413);
-  assert.equal((await call('officer', 'POST', ['pic'], png(10, MAX_PIC_SIDE))).status, 200);
+  assert.equal((await call('officer', 'POST', ['pic'], png(LIMITS.picSide + 1, 10))).status, 413);
+  assert.equal((await call('officer', 'POST', ['pic'], png(10, LIMITS.picSide))).status, 200);
   // Files that are there: the router decodes %2F before the name gets here.
   fs.writeFileSync(path.join(storage, 'state.json'), '{}');
   fs.writeFileSync(path.join(storage, 'board-pics', 'notes.txt'), 'mine');
@@ -290,19 +292,24 @@ test('the picture store keeps its hands off other files', async () => {
   assert.deepEqual(fs.readdirSync(path.join(storage, 'board-pics')), ['notes.txt']);
 });
 
-test('the picture store: a limit, and a picture used while the clean-up runs stays', async () => {
+test('the picture store: a limit, and touch is true while the clean-up runs', async (t) => {
   let at = Date.now();
   const pics = createBoardPics({ storage: tmp(), now: () => at, max: 2 });
   const names = [await pics.save(PNG, 'png'), await pics.save(JPG, 'jpg')];
   assert.equal(await pics.save(WEBP, 'webp'), null);
   assert.equal(await pics.save(PNG, 'png'), names[0], 'one that is here is no new one');
   at += 31 * DAY;
-  for (let i = 0; i < 40; i += 1) {
-    const [, there] = await Promise.all([pics.clean(new Set()), pics.touch(names[0])]);
-    assert.equal(there, (await pics.names()).includes(names[0]), 'what touch says is true after the clean-up');
-    await pics.save(PNG, 'png');
-    at += 31 * DAY;
-  }
+  // An officer uses it again right after the clean-up looked how old it is.
+  const { stat } = fsp;
+  let there = null;
+  t.mock.method(fsp, 'stat', async (...args) => {
+    const found = await stat(...args);
+    there ??= pics.touch(names[0]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return found;
+  });
+  await pics.clean(new Set());
+  assert.equal(await there, (await pics.names()).includes(names[0]), 'what touch says is true after the clean-up');
 });
 
 test('names come from the roster: a rename shows, someone who left is missing, mine are marked', async () => {

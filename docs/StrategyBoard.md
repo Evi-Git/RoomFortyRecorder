@@ -70,9 +70,13 @@ the shade.
 - **Ops:** `set` / `del` a page, thing or group whole, `set` one field of it, `del` an
   optional field, `set` `shown`. No `inc`. One refused op refuses the whole batch.
 - `kind` never changes. Going from a page to shared, or back, sets the whole thing.
-- A thing needs its page, a group on the map its group, and a field its thing. Deleting a page deletes its
-  things in the same batch; one someone else added in that moment stays in the file,
-  unseen. A map chip of a group that was deleted isn't drawn.
+- A thing needs its page, and a field needs its thing. Deleting a page deletes its
+  things in the same batch, things first (undo turns the order around, so the page is
+  back before they are). A thing someone else added in that moment stays in the file,
+  unseen.
+- Deleting a group deletes its chips on the map the same way, chips first. One that
+  stays isn't drawn, but the server takes it: refusing would also refuse the rest of a
+  batch, such as the undo of a deleted page.
 - **Limits:** 40 pages, 40 groups of at most 60, 150 things on a page, 150 shared
   things in a phase, 2 MB in all.
 - **Who:** every change needs `planEditAll`. Reading needs `planView`, and `shown` on
