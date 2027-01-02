@@ -160,7 +160,9 @@ export const lengthHint = (rule: AuraRule, seen: SeenDebuffs) => {
     longest
       ? `Our pulls saw it last up to ${longest} s, mostly ${mostly} s.`
       : "Our pulls don't tell how long it lasts.",
-    renewed && 'It was renewed while it was on, so each one may be shorter.',
+    longest > 0 &&
+      renewed &&
+      'It was renewed while it was on, so each one may be shorter.',
     'Use the length in its tooltip. If it has no length, leave the length empty.',
   ]
     .filter(Boolean)

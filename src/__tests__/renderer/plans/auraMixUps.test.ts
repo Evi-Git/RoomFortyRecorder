@@ -13,7 +13,11 @@ import {
   Look,
   PICTURE_LIMITS,
 } from '../../../renderer/plans/auras/model';
-import { DISPELS, PICTURES } from '../../../renderer/plans/auras/pictures';
+import {
+  DISPELS,
+  PICTURES,
+  setSound,
+} from '../../../renderer/plans/auras/pictures';
 
 const debuff = (
   id: number,
@@ -275,6 +279,20 @@ test('one that was renewed while it was on is shorter than what we saw', () => {
   expect(lengthHint(rule({ boss: true }), seen)).toBe(
     'Our pulls saw it last up to 16 s, mostly 16 s. It was renewed while it was on, so each one may be shorter. Use the length in its tooltip. If it has no length, leave the length empty.',
   );
+});
+
+test('renewed, but never seen to end: nothing it could be shorter than', () => {
+  const seen = new Map([
+    [16, [debuff(900101, 'Synthetic Brand', 0, { refreshed: true })]],
+  ]);
+  expect(lengthHint(rule({ boss: true }), seen)).not.toMatch(/renewed/);
+});
+
+test('the sound stays when the server would not take the picture alone', () => {
+  const both = rule({ maxDur: 8 }, { sound: 'Horn' });
+  expect(setSound('u1', both, null)).toHaveLength(2);
+  expect(setSound('u1', { ...both, unit: 'boss' }, null)).toEqual([]);
+  expect(setSound('u1', { ...both, look: undefined }, null)).toEqual([]);
 });
 
 test("the debuff's own length: a picture too short for it", () => {

@@ -98,7 +98,7 @@ const PictureFields = ({
 
   const seen = found?.status === 'ready' ? found.seen : null;
   let others: string;
-  if (!found || seen) others = mixUpText(rule, seen);
+  if (!found || seen) others = mixUpText({ ...rule, name }, seen);
   else if (found.status === 'loading') others = 'Comparing with our pulls…';
   else
     others =

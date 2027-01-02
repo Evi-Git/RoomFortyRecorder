@@ -69,7 +69,8 @@ restored it also fails every bundle. The server log names it.
 ## Bundle
 
 `auraRules: { "<always|encounterId>": [ { id, spellId, name, on, unit, sound?, show?, look?, who?, diffs?, every? } ] }`,
-both sections in one list sorted by id, `off` rules and empty documents left out.
+both sections in one list sorted by id, `off` rules and empty documents left out, and
+a rule that has neither a sound nor a picture that fits.
 Addons up to 0.2.14 skip a rule without `sound`. Without `planView`
 it is `{}`. An older server sends no `auraRules`; read that as none. A document
 that can't be read fails the bundle, so the Toolkit keeps its `Data.lua`.
@@ -98,7 +99,9 @@ read and play; `planEditAll` edits, live between officers, with Undo (Ctrl+Z).
   times may have no length of its own, and then never shows with a length set. "Boss
   debuffs only" is not ticked on top: a debuff from an add or the ground may not count
   as one, and would never show (the card says so while it is ticked). Without a steady
-  length it is what a picture starts with.
+  length it is what a picture starts with. Only the rule's own difficulties count, and
+  a debuff renewed while it was on never has a steady length: each one is shorter than
+  what we saw.
 - **Who else it shows for** (`plans/auras/mixUps.ts`): the page names the boss's
   other debuffs that fit too, for each of the rule's difficulties. One that ends after
   the same time again and again counts as that long, another as long as its longest. A
