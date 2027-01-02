@@ -913,6 +913,9 @@ How it works, and what to keep when changing it:
   one is moved when raid frames are sorted. Nothing is parented to a raid frame or
   written to it. A row whose button has another raider's name stays off until the fight
   is over.
+- The game can hide names in a fight. Then everyone keeps their seat. When the group's
+  size changes meanwhile, `raidN` can be someone else: glows stay (they go by the number),
+  rows are off until names can be read, and who joins gets a glow only then.
 - In a fight nobody changes place: who leaves leaves a gap and gets it back on returning,
   who comes goes to the end.
 

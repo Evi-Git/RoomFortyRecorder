@@ -303,6 +303,153 @@ test("aura healers: in a fight numbers move, people keep their place and name", 
   end)
 end)
 
+-- As in a restricted fight: no name can be read, and no class when `class` is given.
+local function hideNames(G, class)
+  local name, unitClass = _G.UnitName, _G.UnitClass
+  _G.issecretvalue = function(v) return v == "SECRET" end
+  _G.UnitName = function() return "SECRET", "SECRET" end
+  if class then _G.UnitClass = function() return "SECRET", "SECRET" end end
+  return function() _G.UnitName, _G.UnitClass, _G.issecretvalue = name, unitClass, nil end
+end
+
+test("aura healers: with names hidden in a fight everyone keeps glow and row (#410 A1)", function()
+  healer(6, function(G)
+    G.both()
+    local before, places = {}, {}
+    for i = 1, 6 do before[i] = seat(G, "raid" .. i); places[i] = place(before[i]) end
+    G.fight()
+    local show = hideNames(G, true)
+    for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }) do G.fire(event) end
+    G.set("auras.overviewWhich", "all")
+    for i = 1, 6 do
+      assertEqual(seat(G, "raid" .. i), before[i])
+      assertEqual(glowsOn(before[i]), G.frames[i])
+      assertTrue(before[i].slots.row.enabled and row(before[i]):IsShown())
+      assertEqual(place(before[i]), places[i])
+      assertEqual(nameOn(before[i]), i == 1 and "Me" or string.format("P%02d", i))
+    end
+    G.frameState[2].unit, G.frameState[3].unit = "raid3", "raid2"
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(glowsOn(before[2]), G.frames[3], "raid frames still can be sorted")
+    show()
+    G.peace()
+    assertEqual(#G.containers, 6)
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: someone leaves while names are hidden: glows by number, no row with a wrong name (#410 A1)", function()
+  healer(6, function(G)
+    G.both()
+    local before = {}
+    for i = 1, 6 do before[i] = seat(G, "raid" .. i) end
+    G.fight()
+    local show = hideNames(G)
+    local gone = table.remove(G.roster, 3)
+    G.frameState[6].hidden = true
+    local updates = before[4].updates
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertFalse(before[6].enabled)
+    assertTrue(before[4].updates > updates, "raid4 is another player now")
+    for i = 1, 5 do
+      assertEqual(glowsOn(before[i]), G.frames[i])
+      assertFalse(before[i].slots.row.enabled or row(before[i]):IsShown(), "whose row is it?")
+    end
+    -- The same size again says nothing about who it is.
+    G.roster[6] = gone
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertFalse(before[4].slots.row.enabled)
+    -- Names come back: everyone is right again, with nobody at the wrong number.
+    show()
+    G.peace()
+    for i, name in ipairs({ "Me", "P02", "P04", "P05", "P06", "P03" }) do
+      local c = seat(G, "raid" .. i)
+      assertEqual(nameOn(c), name)
+      assertTrue(c.slots.row.enabled and row(c):IsShown(), name)
+    end
+    assertEqual(#G.chat, 0)
+  end)
+end)
+
+test("aura healers: with names hidden, another `raidN` is read again, and after a break no row is trusted (#410 A1)", function()
+  healer(4, function(G)
+    G.set("auras.glow", true) -- alone: nothing else makes the container read
+    G.on()
+    local c = seat(G, "raid2")
+    local show = hideNames(G)
+    table.remove(G.roster, 2)
+    local updates = c.updates
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(c.updates, updates + 1)
+    show()
+    G.set("auras.overview", true)
+    c = seat(G, "raid2")
+    assertTrue(c.slots.row.enabled)
+    G.instance = nil
+    G.fire("PLAYER_ENTERING_WORLD")
+    show = hideNames(G)
+    G.instance = "raid"
+    G.fire("PLAYER_ENTERING_WORLD") -- three people again, maybe others
+    c = seat(G, "raid2")
+    assertTrue(c.slots.glow.enabled)
+    assertFalse(c.slots.row.enabled or row(c):IsShown())
+    show()
+  end)
+end)
+
+test("aura healers: a /reload with names hidden waits for them, a group of another kind too (#410 A1)", function()
+  healer(3, function(G)
+    local show = hideNames(G)
+    G.secret = true
+    G.both()
+    assertEqual(#G.containers, 0)
+    assertTrue(G.RF.Auras.Healers.IsPending())
+    show()
+    G.peace()
+    assertEqual(nameOn(seat(G, "raid3")), "P03")
+    show = hideNames(G)
+    G.set("auras.where", "everywhere")
+    G.party = true
+    G.fire("GROUP_ROSTER_UPDATE")
+    for _, c in ipairs(G.containers) do assertFalse(c.enabled) end
+    show()
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(nameOn(seat(G, "party2")), "P03")
+    G.roster = { G.roster[1] }
+    _G.GetNumGroupMembers = function() return 0 end -- alone
+    G.fire("GROUP_ROSTER_UPDATE")
+    show = hideNames(G)
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertTrue(seat(G, "player").slots.row.enabled)
+    show()
+  end)
+end)
+
+test("aura healers: a class the game hides or learns late takes no row away (#410 A2)", function()
+  healer(4, function(G)
+    local class, role = _G.UnitClass, _G.UnitGroupRolesAssigned
+    _G.UnitClass = function(unit) if unit ~= "raid4" then return class(unit) end end
+    G.both()
+    local c, late = seat(G, "raid2"), seat(G, "raid4")
+    local at = place(c)
+    G.fight()
+    _G.UnitClass = class
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertTrue(late.slots.row.enabled, "its name is right, only white")
+    _G.UnitClass = function() end
+    _G.UnitGroupRolesAssigned = function(unit) if unit == "player" then return role(unit) end end
+    G.fire("GROUP_ROSTER_UPDATE")
+    assertEqual(seat(G, "raid2"), c)
+    assertTrue(c.slots.row.enabled)
+    local color = G.RF.Theme.CLASS_COLORS.MAGE
+    assertEqual(row(c).name._color[1], color[1])
+    G.peace()
+    assertEqual(place(c), at, "still the tank")
+    assertEqual(#G.containers, 4)
+    _G.UnitClass, _G.UnitGroupRolesAssigned = class, role
+  end)
+end)
+
 test("aura healers: the same number can be another player", function()
   healer(3, function(G)
     G.both()
@@ -556,6 +703,12 @@ test("aura healers: the glow stands above its raid frame, whatever layer that is
     G.peace()
     assertEqual(three.strata, "DIALOG")
     assertEqual(two.strata, "HIGH")
+    -- The same frame lifted just before a fight, with the buttons locked already (#410 A3).
+    G.frameState[3].strata, G.secret = "DIALOG", true
+    G.fire("PLAYER_REGEN_DISABLED")
+    assertEqual(two.strata, "HIGH")
+    G.peace()
+    assertEqual(two.strata, "DIALOG")
     assertEqual(#G.chat, 0)
   end)
 end)
@@ -896,10 +1049,18 @@ test("aura healers: outside a raid they rest, and a new raid uses the same seats
     G.both()
     G.instance = nil
     G.fire("PLAYER_ENTERING_WORLD")
-    for _, c in ipairs(G.containers) do
+    local updates = {}
+    for i, c in ipairs(G.containers) do
       assertFalse(c.enabled)
       assertFalse(row(c):IsShown())
+      assertEqual(c.slots.glow.button.all._allPointsTarget, nil, "on nobody's frame (#410 A4)")
+      updates[i] = c.updates
     end
+    G.instance = "raid"
+    G.fire("PLAYER_ENTERING_WORLD")
+    for i, c in ipairs(G.containers) do assertTrue(c.updates > updates[i], "read again (#410 A4)") end
+    G.instance = nil
+    G.fire("PLAYER_ENTERING_WORLD")
     G.fire("GROUP_ROSTER_UPDATE")
     G.roster = raid(4)
     for i = 2, 4 do G.roster[i][1] = "New" .. i end
@@ -966,6 +1127,12 @@ test("aura healers: Move on screen puts a sample glow on my own raid frame", fun
     local f = sample()
     assertTrue(f ~= nil)
     assertEqual(f.edges[1]._h, 5)
+    G.set("auras.glowWidth", 7)
+    assertEqual(f.edges[1]._h, 7, "at once (#410 A5)")
+    G.set("auras.glow", false)
+    assertEqual(sample(), nil)
+    G.set("auras.glow", true)
+    assertTrue(sample() ~= nil)
     G.RF.Preview.Exit()
     assertEqual(sample(), nil)
     G.frameState[1].hidden = true -- alone in town, for example

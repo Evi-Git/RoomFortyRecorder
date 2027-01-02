@@ -39,6 +39,8 @@ local pictures, buttons = {}, 0 -- the guild's glows for now, and how many butto
 local NOTHING = { maxDuration = 0 } -- filters that no aura passes
 local previewing, pending, soon = false, false, false
 local tries, waiting, respec, turn = 0, false, false, 0
+local known = {} -- by name, as last read: a class or role the game hides in a fight is this
+local sat = { size = 0, raid = false, sure = false } -- the group the seats are for; `sure`: whose is whose
 local owed = false -- one more look: some raid-frame addons sort a moment after the event
 
 -- A game call's answers, or nil when it fails or they are hidden.
@@ -108,22 +110,34 @@ function Healers.Choose(people, max)
   return out
 end
 
--- The group, and whether someone's name isn't known yet: they get no seat until it is.
+local function isHidden(unit)
+  if type(UnitName) ~= "function" then return false end
+  local ok, short, realm = pcall(UnitName, unit)
+  return ok and (RF.IsSecret(short) or RF.IsSecret(realm))
+end
+
+-- The group; whether someone's name isn't known yet (no seat until it is); and whether
+-- the game hides names now, so that nobody can be told from anybody.
 local function readGroup()
-  local people, unknown = {}, false
+  local people, unknown, hidden = {}, false, false
   local function add(unit, group)
+    if hidden or isHidden(unit) then
+      hidden = true
+      return
+    end
     local short, realm = ask(UnitName, unit)
     if not short or short == (UNKNOWNOBJECT or "Unknown") then
       unknown = true
       return
     end
+    local name = realm and realm ~= "" and short .. "-" .. realm or short
     local _, class = ask(UnitClass, unit)
-    people[#people + 1] = { unit = unit, short = short, class = class, group = group or 1,
-      name = realm and realm ~= "" and short .. "-" .. realm or short,
-      role = ask(UnitGroupRolesAssigned, unit) }
+    local before = known[name] or {}
+    people[#people + 1] = { unit = unit, short = short, name = name, class = class or before.class,
+      group = group or before.group or 1, role = ask(UnitGroupRolesAssigned, unit) or before.role }
   end
-  local size = ask(GetNumGroupMembers) or 0
-  if ask(IsInRaid) then
+  local size, raid = ask(GetNumGroupMembers) or 0, ask(IsInRaid) == true
+  if raid then
     for i = 1, size do
       local _, _, group = ask(GetRaidRosterInfo, i)
       add("raid" .. i, group)
@@ -132,7 +146,11 @@ local function readGroup()
     add("player")
     for i = 1, size - 1 do add("party" .. i) end
   end
-  return people, unknown
+  if not hidden then
+    known = {}
+    for _, person in ipairs(people) do known[person.name] = person end
+  end
+  return people, unknown, hidden, size, raid
 end
 
 local function isForMe()
@@ -245,6 +263,11 @@ local function findFrame(seat)
   return ok and frame or nil
 end
 
+-- Where a raid frame stands, to see that it was lifted.
+local function layerOf(frame)
+  return tostring(ask(frame.GetFrameStrata, frame)) .. tostring(ask(frame.GetFrameLevel, frame))
+end
+
 local function addSlot(seat, key, filter, candidates, feature, build)
   seat.slots[key] = true -- once: a second one of the same name throws
   seat.container:AddAuraSlot(key, filter, {
@@ -294,6 +317,7 @@ local function buildGlow(seat, key, i)
   seat.holder = seat.holder or CreateFrame("Frame", nil, root)
   addSlot(seat, key, i and "HARMFUL" or GLOW_FILTER, i and NOTHING or nil, i and PICTURE or GLOW, function(button)
     seat.above = seat.above or findFrame(seat)
+    seat.layer = seat.layer or seat.above and layerOf(seat.above)
     RF.Glow.RaiseAbove(button, seat.above or root)
     button:SetAllPoints(seat.holder)
     local glow = Healers.MakeGlow(button)
@@ -313,14 +337,15 @@ local function labelOf(person)
   return person.short .. "|" .. tostring(person.class)
 end
 
--- The name on a locked button can't change, so a row stays off until it is right.
+-- The name on a locked button can't change, so a row stays off until it is right. One in
+-- white, as the class wasn't known yet, is right.
 local function nameBar(seat, locked)
   local label = labelOf(seat.person)
   if seat.label ~= label and not locked then
     Healers.PaintName(seat.parts.name, seat.person)
     seat.label = label
   end
-  return seat.label == label
+  return seat.label == label or seat.label == seat.person.short .. "|nil"
 end
 
 local function buildBar(seat)
@@ -401,6 +426,26 @@ local function sit(people, locked)
   end
 end
 
+-- Names are hidden: everyone keeps their seat. With someone gone or new, `raidN` may be
+-- another player. Glows are still right, they go by the number. Rows have a name on them,
+-- and no row beats a wrong name.
+local function stay(size, raid)
+  local people, last = {}, raid and size or math.max(size - 1, 0)
+  local moved = size ~= sat.size or raid ~= sat.raid
+  if moved then sat.sure = false end
+  for _, seat in ipairs(seats) do
+    local person = seat.person
+    if person and (raid ~= sat.raid or (tonumber(string.match(person.unit, "%d+$")) or 0) > last) then
+      leave(seat)
+    elseif person then
+      people[#people + 1] = person
+      seat.moved = seat.moved or moved
+    end
+  end
+  sat.size, sat.raid = size, raid
+  return people
+end
+
 -- ---- Raid frames ---------------------------------------------------------------
 
 -- A picture's button gets its filters before it is switched on. When the game refuses them,
@@ -430,9 +475,10 @@ local function switchPictures(seat, locked)
   end
 end
 
--- Hang each glow on its raid frame. True when one wasn't found.
+-- Hang each glow on its raid frame. True when one wasn't found; then, true when one
+-- couldn't be lifted above its frame.
 local function hangGlows()
-  local missing, locked = false, isLocked()
+  local missing, low, locked = false, false, isLocked()
   for _, seat in ipairs(seats) do
     if seat.person and seat.holder and not seat.broken then
       local frame = findFrame(seat)
@@ -440,16 +486,21 @@ local function hangGlows()
         seat.holder:ClearAllPoints()
         seat.target = frame and pcall(seat.holder.SetAllPoints, seat.holder, frame) and frame or nil
       end
-      if frame and seat.above ~= frame and seat.button and seat.button:CanBeAccessedInContext() then
-        for _, glow in pairs(seat.glows) do guard(seat, GLOW, RF.Glow.RaiseAbove, glow.button, frame) end
-        seat.above = frame
+      local layer = frame and layerOf(frame)
+      if frame and seat.button and (seat.above ~= frame or seat.layer ~= layer) then
+        if seat.button:CanBeAccessedInContext() then
+          for _, glow in pairs(seat.glows) do guard(seat, GLOW, RF.Glow.RaiseAbove, glow.button, frame) end
+          seat.above, seat.layer = frame, layer
+        else
+          low = true
+        end
       end
       guard(seat, GLOW, show, seat, "glow", glowOn and seat.target ~= nil)
       missing = missing or not seat.target
     end
     switchPictures(seat, locked)
   end
-  return missing
+  return missing, low
 end
 
 -- ---- Applying ------------------------------------------------------------------
@@ -525,7 +576,7 @@ local function setBar(seat, locked)
   if not listOn then return show(seat, "row", false) end
   if not seat.slots.row then buildBar(seat) end
   applyFilter(seat)
-  show(seat, "row", seat.bar ~= nil and nameBar(seat, locked))
+  show(seat, "row", seat.bar ~= nil and sat.sure and nameBar(seat, locked))
 end
 
 local function placeRows(people, locked)
@@ -545,7 +596,7 @@ local function placeRows(people, locked)
       seat.row:ClearAllPoints()
       seat.row:SetPoint("TOPLEFT", list, "TOPLEFT", x, y)
       Healers.PaintName(seat.row.name, seat.person)
-      seat.row:SetShown(listLook.dim)
+      seat.row:SetShown(listLook.dim and sat.sure)
     end
   end
 end
@@ -560,7 +611,13 @@ end
 local function rest()
   pending, pictures, buttons = false, {}, 0
   hideRows()
-  for _, seat in ipairs(seats) do pcall(seat.container.SetEnabled, seat.container, false) end
+  -- Nothing stays on someone else's frame, and whoever comes back is read again.
+  sat.sure = false
+  for _, seat in ipairs(seats) do
+    seat.target, seat.moved = nil, true
+    if seat.holder then seat.holder:ClearAllPoints() end
+    pcall(seat.container.SetEnabled, seat.container, false)
+  end
 end
 
 local function makeList()
@@ -583,9 +640,14 @@ local function apply()
   if listOn and not list then makeList() end
   local locked = isLocked()
   local waits = applyLooks(locked)
-  local group, unknown = readGroup()
+  local group, unknown, hidden, size, raid = readGroup()
+  if hidden then
+    group = stay(size, raid)
+  else
+    sat.size, sat.raid, sat.sure = size, raid, true
+  end
   local people = Healers.Choose(group, Healers.Room())
-  sit(people, locked)
+  if not hidden then sit(people, locked) end
   for _, seat in ipairs(seats) do
     if seat.person then
       guard(seat, BOTH, setUnit, seat)
@@ -604,7 +666,7 @@ local function apply()
     for _, seat in ipairs(seats) do switchPictures(seat, locked) end -- one can be on from before
   end
   -- After a fight once more: sorted, renamed, and with the raid frames made by then.
-  pending = waits or missing or isLocked()
+  pending = waits or missing or hidden or isLocked()
   return missing or unknown
 end
 
@@ -635,6 +697,7 @@ function Healers.Update(active)
     or Auras.Pictures ~= nil and Auras.Pictures.AnyOnRaid())
   changed()
   update()
+  if previewing then Healers.SetPreviewing(true) end -- the sample glow looks the new way
 end
 
 --- The group, a role or my spec changed. Next frame: raid-frame addons use the same
@@ -656,7 +719,9 @@ end
 
 --- A fight starts: the last moment to catch a raid frame that was moved or remade.
 function Healers.OnFightStart()
-  if (glowOn or buttons > 0) and hangGlows() then pending = true end
+  if not glowOn and buttons == 0 then return end
+  local missing, low = hangGlows()
+  pending = pending or missing or low
 end
 
 --- A boss fight starts or ends: other pictures show.
@@ -688,6 +753,7 @@ local function showSample(on)
   for _, person in ipairs((readGroup())) do
     if person.unit == "player" or ask(UnitIsUnit, person.unit, "player") then
       frame = RF.Glow.FindFrame(person.unit)
+      break
     end
   end
   if not frame then return end
