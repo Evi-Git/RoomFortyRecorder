@@ -11,6 +11,7 @@ import { TabContext } from '../tabs/tabs';
 import { BoardMap, BoardMapHandle, ZoomButtons } from './BoardMap';
 import { Editing, isWriting, Tool } from './editing';
 import Groups from './Groups';
+import KeysHelp from './KeysHelp';
 import { BOARD_LIMITS, BoardData, BoardPeople, itemsOn, Mine } from './model';
 import {
   addItems,
@@ -29,6 +30,7 @@ import Palette from './Palette';
 import { pictureFrom } from './picture';
 import PictureButtons, { usePictureUpload } from './PictureButtons';
 import Properties from './Properties';
+import { thingName } from './Things';
 import { useCanvas } from './useCanvas';
 
 /** Things copied with Ctrl+C, also for another page or guide. */
@@ -114,6 +116,19 @@ const BoardEditor = ({
     setShort(copies.ids.length < selected.length ? pageId : '');
   };
 
+  /** Picked with a key: what was in hand is put away. */
+  const pickByKey = (ids: string[]) => {
+    setTool(null);
+    select(ids);
+  };
+  /** The next thing on the map (or the one before), bottom to top. */
+  const pickNext = (by: number) => {
+    const ids = [...here];
+    if (!ids.length) return;
+    const at = selected.length ? ids.indexOf(selected[0]) : by > 0 ? -1 : 0;
+    pickByKey([ids[(at + by + ids.length) % ids.length]]);
+  };
+
   const onKey = (e: KeyboardEvent) => {
     if (!active || isWriting(e.target) || hasModalDialog()) return;
     const arrow = ARROWS[e.key];
@@ -128,7 +143,7 @@ const BoardEditor = ({
       if (key === 'z') act(e.shiftKey ? doc.redo : doc.undo);
       else if (key === 'y') act(doc.redo);
       else if (key === 'd') act(duplicate);
-      else if (key === 'a') act(() => select([...here]));
+      else if (key === 'a') act(() => pickByKey([...here]));
       return;
     }
     if (e.key === 'Escape') {
@@ -137,6 +152,14 @@ const BoardEditor = ({
       if (canvas.letGo()) e.preventDefault();
       else if (tool) act(() => setTool(null));
       else if (selected.length) act(() => select([]));
+      return;
+    }
+    if (!e.altKey && key === 'n') {
+      act(() => pickNext(e.shiftKey ? -1 : 1));
+      return;
+    }
+    if (!e.altKey && key === 'p' && tool) {
+      act(canvas.putInMiddle);
       return;
     }
     if (!selected.length) return;
@@ -248,6 +271,14 @@ const BoardEditor = ({
             <Magnet size={16} />
           </Button>
           <ZoomButtons map={map} />
+          <KeysHelp />
+          <span role="status" className="sr-only">
+            {selected.length === 1
+              ? `Picked: ${thingName(data.items[selected[0]], people, data.groups)}`
+              : selected.length > 1
+                ? `${selected.length} things picked`
+                : ''}
+          </span>
           <span className="flex-1" />
           <PictureButtons
             data={data}

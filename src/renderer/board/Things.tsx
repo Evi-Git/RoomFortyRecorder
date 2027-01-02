@@ -277,7 +277,7 @@ const Token = ({
       {label && (
         <Words
           x={x}
-          y={y + below + (name ? font * 0.95 : 0)}
+          y={y + below + (name ? font * 1.2 : 0)}
           size={Math.max(22, font * 0.8)}
           fill={NAME_INK}
         >
@@ -314,7 +314,7 @@ const circlePath = (x: number, y: number, r: number) =>
 
 const ZoneLabel = ({ x, y, label }: { x: number; y: number; label: string }) =>
   label ? (
-    <Words x={x} y={y} size={24} fill={BOARD_INK.white} halo={BOARD_HALO.dark}>
+    <Words x={x} y={y} size={24} fill={NAME_INK}>
       {label}
     </Words>
   ) : null;

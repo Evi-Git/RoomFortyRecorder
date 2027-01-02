@@ -6045,3 +6045,58 @@ scenes.push(
     },
   },
 );
+
+// What a raider sees when there is nothing to read, and what goes wrong.
+const BOARD_RAIDER = {
+  'pullDesk:permissionsMe': { ok: true, data: { owner: false, viewAs: null, roles: ['raider'], can: { planView: true, planEditAll: false } } },
+};
+const boardAnswers = (answers) => ({ answers: { ...BOARD_INIT.answers, ...answers } });
+const openBoardSoon = (t, text) =>
+  openBoard(t, { seed: false, wait: null }).then(() => t.text(text));
+
+scenes.push(
+  {
+    name: 'board-none',
+    shows: 'Strategy as a raider: no guide is shared yet',
+    init: boardAnswers({ ...BOARD_RAIDER, 'pullDesk:boardsList': { ok: true, data: { guides: [], bosses: [] } } }),
+    steps: (t) => openBoardSoon(t, /No strategy guides yet/),
+  },
+  {
+    name: 'board-old',
+    shows: 'Strategy on a guild server from before it: says it needs an update',
+    init: boardAnswers({ 'pullDesk:boardsList': { ok: false, status: 404, error: 'Unknown API route' } }),
+    steps: (t) => openBoardSoon(t, /needs an update/),
+  },
+  {
+    name: 'board-failed',
+    shows: 'Strategy when the guild server does not answer: the error with Try again',
+    init: boardAnswers({ 'pullDesk:boardsList': { ok: false, error: 'connect ECONNREFUSED' } }),
+    steps: (t) => openBoardSoon(t, "Couldn't load the strategy guides"),
+  },
+  {
+    name: 'board-raider',
+    shows: 'Strategy as a raider at 1280x720: reading only, no Edit button',
+    init: boardAnswers(BOARD_RAIDER),
+    viewport: { width: 1280, height: 720 },
+    steps: async (t) => {
+      await openBoard(t);
+      if (await t.page.getByRole('button', { name: 'Edit', exact: true }).count())
+        throw new Error('harness: a raider got the Edit button');
+    },
+  },
+  {
+    name: 'board-keys',
+    shows: 'Strategy: editing with the keyboard only, and the list of keys',
+    init: BOARD_INIT,
+    steps: async (t) => {
+      await openBoard(t);
+      await t.page.getByRole('button', { name: 'Edit', exact: true }).focus();
+      await t.page.keyboard.press('Enter');
+      await t.page.keyboard.press('n');
+      await t.page.getByRole('button', { name: 'Keys', exact: true }).focus();
+      await t.page.keyboard.press('Enter');
+      await t.text('Undo or redo my own changes');
+      await t.settle(400);
+    },
+  },
+);

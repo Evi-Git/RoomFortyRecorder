@@ -345,6 +345,11 @@ export const useCanvas = (
       putDown(placed(tool, snapped(at, false)), false);
   };
 
+  /** Without a mouse: what is in hand goes to the middle of the map. */
+  const putInMiddle = () => {
+    if (tool) putDown(placed(tool, { x: MAP_W / 2, y: MAP_H / 2 }), false);
+  };
+
   const shown = draft?.patches ? withPatches(data, draft.patches) : data;
   return {
     /** The guide as it looks during a drag. */
@@ -363,6 +368,7 @@ export const useCanvas = (
     onThingDown,
     onHandleDown,
     dropAt,
+    putInMiddle,
     nudge,
     settle,
     letGo,

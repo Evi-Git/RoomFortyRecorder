@@ -363,6 +363,19 @@ test('a nudge is saved before the next key does its work', async () => {
   expect(mockServer.data.items.iboss1234.y).toBe(0.5);
 });
 
+test('a boss without a guide: nothing is saved yet, so no line about it', async () => {
+  await open(START);
+  await other([{ op: 'del', path: ['pages', 'pone12345'] } as CollabOp]);
+  expect(screen.queryByTestId('board-sync')).toBeNull();
+});
+
+test('the line about saving shows while editing, not while reading', async () => {
+  await open(START);
+  expect(screen.getByTestId('board-sync')).toBeTruthy();
+  await click('Edit');
+  expect(screen.queryByTestId('board-sync')).toBeNull();
+});
+
 const TEXT = ['pages', 'pone12345', 'text'];
 const save = async (value: string) => {
   fireEvent.change(text(), { target: { value } });
