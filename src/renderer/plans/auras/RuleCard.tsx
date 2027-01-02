@@ -33,6 +33,7 @@ import {
 } from './model';
 import PictureFields from './PictureFields';
 import {
+  canStandAlone,
   isMisfit,
   PICTURE_LABEL,
   picturesFor,
@@ -186,7 +187,7 @@ const RuleCard = ({
               disabled={!canEdit}
               onPick={(v) => send(setSound(id, rule, v))}
               onNone={
-                hasSound && shows
+                hasSound && shows && canStandAlone(rule)
                   ? () => send(setSound(id, rule, null))
                   : undefined
               }
@@ -259,7 +260,7 @@ const RuleCard = ({
                     rule,
                     e.target.value || null,
                     firstLook(
-                      rule.spellId,
+                      rule,
                       found?.status === 'ready' ? found.seen : null,
                     ),
                   ),
@@ -289,6 +290,7 @@ const RuleCard = ({
         <PictureFields
           id={id}
           rule={rule}
+          name={name}
           found={found}
           canEdit={canEdit}
           send={send}

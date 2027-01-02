@@ -110,18 +110,27 @@ export const mixUpText = (rule: AuraRule, seen: SeenDebuffs | null) => {
 /**
  * A debuff's own length in our pulls. `steady`: it ended after the same time
  * again and again, so that is its real length. Otherwise it was dispelled or
- * soaked at times, or has no length at all and goes when the boss says so.
+ * soaked at times, or has no length at all and goes when the boss says so. One
+ * that was renewed while it was on is never `steady`: each is shorter than what
+ * we saw.
  */
-const lengthOf = (spellId: number, seen: SeenDebuffs) => {
-  const same = [...seen.values()].flat().filter((d) => d.id === spellId);
+const lengthOf = (
+  rule: Pick<AuraRule, 'spellId' | 'diffs'>,
+  seen: SeenDebuffs,
+) => {
+  const same = listsFor(rule, seen)
+    .flat()
+    .filter((d) => d.id === rule.spellId);
   const longest = Math.max(0, ...same.map((d) => d.seconds));
   const mostly = Math.max(0, ...same.map((d) => d.typical));
   const often =
     same.length > 1 || same.some((d) => d.pulls > 1 || d.people > 1);
+  const renewed = same.some((d) => d.refreshed);
   return {
     longest,
     mostly,
-    steady: longest > 0 && often && longest - mostly <= STEADY,
+    renewed,
+    steady: longest > 0 && often && !renewed && longest - mostly <= STEADY,
   };
 };
 
@@ -131,8 +140,11 @@ const lengthOf = (spellId: number, seen: SeenDebuffs) => {
  * top: one from an add or the ground may not count as such, and would never
  * show. Without a length, that is all there is.
  */
-export const firstLook = (spellId: number, seen: SeenDebuffs | null): Look => {
-  const { mostly, steady } = lengthOf(spellId, seen ?? new Map());
+export const firstLook = (
+  rule: Pick<AuraRule, 'spellId' | 'diffs'>,
+  seen: SeenDebuffs | null,
+): Look => {
+  const { mostly, steady } = lengthOf(rule, seen ?? new Map());
   const [min, max] = PICTURE_LIMITS.maxDur;
   const maxDur = Math.max(min, Math.ceil(mostly - SLACK));
   return steady && maxDur <= max ? { maxDur } : { boss: true };
@@ -140,7 +152,7 @@ export const firstLook = (spellId: number, seen: SeenDebuffs | null): Look => {
 
 /** What our pulls say about the debuff's own length, for under the boxes. */
 export const lengthHint = (rule: AuraRule, seen: SeenDebuffs) => {
-  const { longest, mostly, steady } = lengthOf(rule.spellId, seen);
+  const { longest, mostly, renewed, steady } = lengthOf(rule, seen);
   // The boss may also end one without a length after the same time again and again.
   if (steady)
     return `Our pulls saw it last ${mostly} s. If its tooltip has no length, leave the length empty.`;
@@ -148,6 +160,9 @@ export const lengthHint = (rule: AuraRule, seen: SeenDebuffs) => {
     longest
       ? `Our pulls saw it last up to ${longest} s, mostly ${mostly} s.`
       : "Our pulls don't tell how long it lasts.",
+    renewed && 'It was renewed while it was on, so each one may be shorter.',
     'Use the length in its tooltip. If it has no length, leave the length empty.',
-  ].join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 };

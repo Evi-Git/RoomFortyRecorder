@@ -1259,6 +1259,10 @@ test.each([
       ),
     ).toBeTruthy();
     expect(screen.queryByTestId('mix-ups')).toBeNull();
+    // The server takes no such picture on its own.
+    openPicker();
+    expect(screen.queryByText('No sound, only the picture')).toBeNull();
+    openPicker();
     const box = card().getByLabelText('Picture') as HTMLSelectElement;
     expect(box.disabled).toBe(false);
     expect([...box.options].map((o) => o.textContent)).toEqual(kinds);
@@ -1301,6 +1305,39 @@ test('a server from before pictures: none offered, and it says so', async () => 
     rules: { uaaa000001: { ...RULE, ...PICTURE, on: 'fade', unit: 'raid' } },
     pictures: { uaaa000002: { show: { as: 'icon' } } },
   });
+});
+
+test('a server from before pictures: no word about too many of them', async () => {
+  docs['3182'] = {
+    version: 1,
+    data: {
+      rules: Object.fromEntries(
+        Array.from({ length: 31 }, (_, i) => [
+          `ue${String(i).padStart(8, '0')}`,
+          { ...RULE, ...PICTURE },
+        ]),
+      ),
+    },
+  };
+  await open();
+  expect(screen.queryByText(/some may not show/)).toBeNull();
+});
+
+test('a spell added before its name was known has it in every place', async () => {
+  const unnamed = { ...RULE, spellId: 900000, name: 'Spell 900000' };
+  await openPictures(
+    {
+      rules: {
+        uaaa000001: { ...unnamed, show: { as: 'text' }, look: { maxDur: 2 } },
+      },
+    },
+    [debuff(900000, 'Looked up 900000', { seconds: 9 })],
+  );
+  const named = card('Looked up 900000');
+  expect((named.getByLabelText('Text') as HTMLInputElement).placeholder).toBe(
+    'Looked up 900000',
+  );
+  expect(named.getByText(/^Looked up 900000 lasted longer/)).toBeTruthy();
 });
 
 test("the list of bosses didn't load: rules with only a picture are still shown", async () => {

@@ -315,7 +315,7 @@ const AuraSounds = ({
         </p>
       )}
 
-      {shown > PICTURE_LIMITS.perBoss && (
+      {pictures && shown > PICTURE_LIMITS.perBoss && (
         <p role="status" className="m-0 text-[13px] text-warning">
           {encounterId === null ? 'A boss' : 'This boss'} can have {shown}{' '}
           pictures on at once, the ones for every boss included. The addon shows{' '}

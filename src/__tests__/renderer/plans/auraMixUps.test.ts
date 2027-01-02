@@ -74,7 +74,7 @@ test('a steady one is as long as it mostly was, not as its longest', () => {
   const own = new Map([
     [16, [debuff(900101, 'Synthetic Brand', 8.5, { typical: 8 })]],
   ]);
-  expect(firstLook(900101, own)).toEqual({ maxDur: 8 });
+  expect(firstLook(rule({}), own)).toEqual({ maxDur: 8 });
   expect(mixUps(rule({ maxDur: 8 }), own).own).toBe('yes');
   expect(lengthHint(rule({ maxDur: 8 }), own)).toMatch(
     /^Our pulls saw it last 8 s\./,
@@ -203,7 +203,7 @@ test('nothing to compare with: it says so', () => {
 test('a picture starts with the length our pulls saw, longest difficulty first', () => {
   const of = (...seconds: number[]) =>
     firstLook(
-      900101,
+      rule({}),
       new Map(
         seconds.map((s, i) => [14 + i, [debuff(900101, 'Synthetic Brand', s)]]),
       ),
@@ -216,7 +216,7 @@ test('a picture starts with the length our pulls saw, longest difficulty first',
   // No length, or one the server doesn't take.
   expect(of(0)).toEqual({ boss: true });
   expect(of(700)).toEqual({ boss: true });
-  expect(firstLook(900101, null)).toEqual({ boss: true });
+  expect(firstLook(rule({}), null)).toEqual({ boss: true });
   // It shows for the debuff it was made for.
   for (const s of [0.2, 5.9, 8.2, 8.4, 600.2])
     expect(
@@ -233,7 +233,7 @@ test('a length that changes, or was seen once, is not taken for the real one', (
       [16, [debuff(900101, 'Synthetic Brand', 77.4, extra)]],
     ]);
     return [
-      firstLook(900101, seen),
+      firstLook(rule({}), seen),
       lengthHint(rule({ boss: true }), seen),
     ] as const;
   };
@@ -252,6 +252,28 @@ test('a length that changes, or was seen once, is not taken for the real one', (
   ]);
   expect(lengthHint(rule({ boss: true }), new Map())).toBe(
     `Our pulls don't tell how long it lasts.${tooltip}`,
+  );
+});
+
+test("only the rule's own difficulties say how long it lasts", () => {
+  const seen = new Map([
+    [15, [debuff(900101, 'Synthetic Brand', 6)]],
+    [16, [debuff(900101, 'Synthetic Brand', 10)]],
+  ]);
+  const heroic = rule({}, { diffs: [15] });
+  expect(firstLook(heroic, seen)).toEqual({ maxDur: 6 });
+  expect(lengthHint(heroic, seen)).toMatch(/^Our pulls saw it last 6 s\./);
+  expect(firstLook(rule({}), seen)).toEqual({ maxDur: 10 });
+  expect(firstLook(rule({}, { diffs: [14] }), seen)).toEqual({ boss: true });
+});
+
+test('one that was renewed while it was on is shorter than what we saw', () => {
+  const seen = new Map([
+    [16, [debuff(900101, 'Synthetic Brand', 16, { refreshed: true })]],
+  ]);
+  expect(firstLook(rule({}), seen)).toEqual({ boss: true });
+  expect(lengthHint(rule({ boss: true }), seen)).toBe(
+    'Our pulls saw it last up to 16 s, mostly 16 s. It was renewed while it was on, so each one may be shorter. Use the length in its tooltip. If it has no length, leave the length empty.',
   );
 });
 
