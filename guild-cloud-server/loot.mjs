@@ -196,9 +196,12 @@ export const settingsWithDefaults = (data) => {
     contents,
     seasons: isPlain(d.seasons) ? d.seasons : {},
     responses: isPlain(d.responses) ? d.responses : DEFAULT_RESPONSES,
-    // Our own sims: the weekly run (off until turned on) and Mythic item levels.
+    // Our own sims: the weekly run and sims for raiders (both off until turned
+    // on), and the item levels for Mythic and Heroic.
     simWeekly: own(d.sims, 'weekly') === true,
+    simRaiders: own(d.sims, 'raiders') === true,
     simLevels: isPlain(d.simLevels) ? d.simLevels : {},
+    simLevelsHeroic: isPlain(d.simLevelsHeroic) ? d.simLevelsHeroic : {},
   };
 };
 
@@ -387,8 +390,8 @@ const checkSeason = (v) =>
 
 /**
  * Paths: contents/<content> (bool), seasons/<sid> (set | del),
- * responses/<responseKey> (kind | del), sims/weekly (bool),
- * simLevels/<journalInstanceId> (set | del).
+ * responses/<responseKey> (kind | del), sims/weekly|raiders (bool),
+ * simLevels|simLevelsHeroic/<journalInstanceId> (set | del).
  */
 export const validateSettingsOp = (op) => {
   if (!isPlain(op) || !Array.isArray(op.path) || op.path.length !== 2) return SETTINGS_MSG.notSettings;
@@ -399,10 +402,10 @@ export const validateSettingsOp = (op) => {
     return typeof op.value === 'boolean' ? true : SETTINGS_MSG.bool;
   }
   if (section === 'sims') {
-    if (key !== 'weekly' || op.op !== 'set') return SETTINGS_MSG.notSettings;
+    if ((key !== 'weekly' && key !== 'raiders') || op.op !== 'set') return SETTINGS_MSG.notSettings;
     return typeof op.value === 'boolean' ? true : SETTINGS_MSG.bool;
   }
-  if (section === 'simLevels') {
+  if (section === 'simLevels' || section === 'simLevelsHeroic') {
     if (!ENCOUNTER_ID.test(key)) return SETTINGS_MSG.notSettings;
     return op.op === 'del' || checkLevels(op.value) ? true : SETTINGS_MSG.level;
   }
@@ -425,7 +428,7 @@ export const authorizeSettingsOp = async (person, op, doc, ctx) => {
   if (op.op === 'set' && section === 'seasons' && own(data.seasons, key) === undefined && countOf(data.seasons) + 1 > LIMITS.seasons) {
     return SETTINGS_MSG.full;
   }
-  if (op.op === 'set' && section === 'simLevels' && own(data.simLevels, key) === undefined && countOf(data.simLevels) + 1 > LIMITS.seasons * LIMITS.raidsPerSeason) {
+  if (op.op === 'set' && (section === 'simLevels' || section === 'simLevelsHeroic') && own(data[section], key) === undefined && countOf(data[section]) + 1 > LIMITS.seasons * LIMITS.raidsPerSeason) {
     return SETTINGS_MSG.full;
   }
   if (op.op === 'set' && section === 'responses' && own(data.responses, key) === undefined && countOf(data.responses) + 1 > LIMITS.responses) {

@@ -73,8 +73,16 @@ const world = async ({ sims = {}, levels = { ilvl: 700 }, env = {}, config = nul
   ]);
   if (config) await write('calendar', 'config', config);
   const events = [];
-  const hub = { connections: () => [{ discordId: OFFICER.discordId }], sendTo: (id, event, data) => events.push([event, data]) };
-  const loot = createLoot({ storage, collab, hub, canUser: async () => true, pullDesk: () => ({ lootJournal }), now: () => clock.at, log: () => {} });
+  const sent = []; // who got which event
+  const online = [OFFICER.discordId];
+  const hub = {
+    connections: () => online.map((discordId) => ({ discordId })),
+    sendTo: (id, event, data) => {
+      sent.push([id, event, data]);
+      return events.push([event, data]);
+    },
+  };
+  const loot = createLoot({ storage, collab, hub, canUser: async (id) => id === OFFICER.discordId, pullDesk: () => ({ lootJournal }), now: () => clock.at, log: () => {} });
 
   const fake = fakeSimc();
   const armory = { sim: character(66, gear()), at: NOON, refreshed: [] };
@@ -130,7 +138,7 @@ const world = async ({ sims = {}, levels = { ilvl: 700 }, env = {}, config = nul
       await new Promise((r) => setTimeout(r, 20));
     }
   };
-  return { who, storage, clock, write, loot, fake, armory, desk, queue, make, call, post, get, pull, run, stored, started, events, logs };
+  return { who, storage, clock, write, loot, fake, armory, desk, queue, make, call, post, get, pull, run, stored, started, events, sent, online, logs };
 };
 
 const pasted = (more = {}) => ({
@@ -933,4 +941,289 @@ test('the weekly run sims the same gear again when there is something new to sim
   api.season(2116);
   await w.write('loot', 'settings', [set(['seasons', 'smid3'], { label: 'Season 3', startAt: w.clock.at + 1, raids: [1327] })]);
   assert.deepEqual((await week())[1], ['212301']);
+});
+
+// ---- Sims for raiders, Heroic, more targets -------------------------------------------
+
+const RAIDER = { discordId: '20000000002', userName: 'raider', owner: false };
+const OTHER = { discordId: '20000000003', userName: 'other', owner: false };
+const viewOnly = (key) => key === 'lootView';
+
+/**
+ * raidWorld(): the raider's card has haaaaaa1 and hbbbbbb1, another member's
+ * has hdddddd1. Raiders may sim, and both difficulties have item levels.
+ */
+const raidWorld = async ({ on = true, ...more } = {}) => {
+  const w = await world(more);
+  await w.write('roster', 'team', [
+    set(['players', 'pteam002'], { name: 'O', role: 'tank', discordId: OTHER.discordId, note: '', order: 2 }),
+    set(['chars', 'hdddddd1'], { player: 'pteam002', name: 'Ddd', realm: 'Area 52', class: 'PALADIN', spec: 66, status: 'alt' }),
+  ]);
+  await w.write('loot', 'settings', [set(['sims', 'raiders'], on), set(['simLevelsHeroic', '1320'], { ilvl: 690 })]);
+  const as = async (person, method, rest = [], body = null, can = viewOnly) => {
+    w.who.current = person;
+    const answer = w.call(w.queue, method, rest, body, can);
+    w.who.current = OFFICER;
+    return answer;
+  };
+  const ask = (cids, extra = {}, person = RAIDER) => as(person, 'POST', [], { cids, content: 'raid-myth', ...extra });
+  const see = async (person = RAIDER) => (await as(person, 'GET')).body;
+  // The file is written a second after a change; flush writes it now.
+  const saved = async () => {
+    await w.queue.flush();
+    return JSON.parse(fs.readFileSync(path.join(w.storage, 'loot', 'simc-queue.json'), 'utf8'));
+  };
+  const sims = async (cid = 'haaaaaa1') => (await w.loot.sims.simsOf([cid]))[cid] ?? {};
+  return { ...w, as, ask, see, saved, sims };
+};
+
+test('switched off, a raider sees nothing and changes nothing', async () => {
+  const w = await raidWorld({ on: false });
+  w.desk.busy = 'x';
+  const [id] = (await w.post(['haaaaaa1'])).body.queued;
+  assert.deepEqual(await w.see(), { v: 2, available: false, own: true });
+  for (const answer of [await w.ask(['haaaaaa1']), await w.as(RAIDER, 'DELETE', [id])]) {
+    assert.deepEqual([answer.status, answer.body.error], [403, 'Only officers can sim for now']);
+  }
+  assert.equal((await w.as(RAIDER, 'DELETE')).status, 403);
+  assert.equal((await w.get()).queue.length, 1);
+});
+
+test('without lootView there is nothing, also with the switch on', async () => {
+  const w = await raidWorld();
+  for (const [method, rest] of [['GET', []], ['POST', []], ['DELETE', []], ['DELETE', ['jabcdef12']]]) {
+    assert.equal((await w.as(RAIDER, method, rest, { cids: ['haaaaaa1'], content: 'raid-myth' }, () => false)).status, 403);
+  }
+  assert.deepEqual((await w.get()).queue, []);
+});
+
+test('SimC not set up: available is false for raiders too', async () => {
+  const w = await raidWorld({ env: { GUILD_CLOUD_SIMC_PATH: '' } });
+  assert.deepEqual(await w.see(), { available: false });
+});
+
+test("a raider sims their own characters only, and sees nobody else's", async () => {
+  const w = await raidWorld();
+  w.desk.busy = 'x';
+  for (const cids of ['raid', ['hdddddd1'], ['haaaaaa1', 'hdddddd1'], ['hzzzzzz1']]) {
+    const answer = await w.ask(cids);
+    assert.deepEqual([answer.status, answer.body.error], [403, 'You can only sim your own characters'], String(cids));
+  }
+  const stranger = await w.ask(['haaaaaa1'], {}, { discordId: '20000000009', userName: 'stranger' });
+  assert.equal(stranger.status, 403);
+  assert.deepEqual((await w.get()).queue, []);
+
+  const [theirs] = (await w.post(['hdddddd1'])).body.queued;
+  const mine = (await w.ask(['haaaaaa1'])).body.queued[0];
+  const state = await w.see();
+  assert.deepEqual([state.v, state.own, state.available], [2, true, true]);
+  assert.deepEqual(state.queue.map((j) => [j.id, j.cid, j.targets, j.ahead]), [[mine, 'haaaaaa1', 'st', 1]]);
+  assert.doesNotMatch(JSON.stringify(state), new RegExp(`${theirs}|hdddddd1`));
+
+  // A guessed id answers like one that doesn't exist.
+  for (const id of [theirs, 'jzzzzzzzz', '../x']) {
+    assert.deepEqual((await w.as(RAIDER, 'DELETE', [id])).body, { deleted: false }, id);
+  }
+  assert.equal((await w.as(RAIDER, 'DELETE')).status, 403);
+  assert.deepEqual((await w.get()).queue.map((j) => j.cid), ['hdddddd1', 'haaaaaa1']);
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [mine])).body, { deleted: true });
+  assert.deepEqual((await w.get()).queue.map((j) => j.cid), ['hdddddd1']);
+});
+
+test("a raider can't cancel what an officer asked for, also by joining it", async () => {
+  const w = await raidWorld();
+  w.desk.busy = 'x';
+  const [id] = (await w.post(['haaaaaa1'])).body.queued;
+  assert.deepEqual((await w.ask(['haaaaaa1'])).body.queued, [id]);
+  assert.equal((await w.saved()).jobs[0].by, OFFICER.discordId);
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [id])).body, { deleted: false });
+  assert.equal((await w.see()).queue.length, 1, 'still shown: it is their character');
+});
+
+test('a failure is shown to and dismissed by the owner only', async () => {
+  const w = await raidWorld();
+  w.fake.mode({ crash: true });
+  await w.post(['hdddddd1']);
+  await w.run();
+  await w.post(['haaaaaa1']);
+  await w.run();
+  const failed = (await w.get()).failed;
+  assert.deepEqual(failed.map((f) => f.cid), ['hdddddd1', 'haaaaaa1']);
+  assert.deepEqual((await w.see()).failed.map((f) => [f.cid, f.targets]), [['haaaaaa1', 'st']]);
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [failed[0].id])).body, { deleted: false });
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [failed[1].id])).body, { deleted: true });
+  assert.deepEqual((await w.get()).failed.map((f) => f.cid), ['hdddddd1']);
+});
+
+test('losing the character takes the right away at once', async () => {
+  const w = await raidWorld();
+  w.desk.busy = 'x';
+  const [id] = (await w.ask(['haaaaaa1'])).body.queued;
+  await w.write('roster', 'team', [set(['chars', 'haaaaaa1', 'player'], 'pteam002')]);
+  assert.deepEqual((await w.see()).queue, []);
+  assert.deepEqual((await w.as(RAIDER, 'DELETE', [id])).body, { deleted: false });
+  assert.equal((await w.ask(['haaaaaa1'])).status, 403);
+  assert.equal((await w.get()).queue.length, 1, 'what waited may finish');
+});
+
+test('at most 3 waiting, also when asked at once; refused and joined sims are not counted', async () => {
+  const w = await raidWorld();
+  w.desk.busy = 'x';
+  const asks = [['raid-myth', 'st'], ['raid-myth', '2t'], ['raid-myth', 'aoe'], ['raid-heroic', 'st'], ['raid-heroic', '2t']];
+  const answers = await Promise.all(asks.map(([content, targets]) => w.ask(['haaaaaa1'], { content, targets })));
+  assert.deepEqual(answers.map((a) => a.status).sort(), [200, 200, 200, 429, 429]);
+  assert.equal(answers.find((a) => a.status === 429).body.error, 'You have 3 sims waiting. Wait for one to finish.');
+  assert.equal((await w.saved()).jobs.length, 3);
+  assert.equal((await w.saved()).starts[RAIDER.discordId].length, 3);
+  assert.deepEqual((await w.see()).left, { waiting: 0, today: 3 });
+
+  const again = await w.ask(['haaaaaa1']);
+  assert.deepEqual([again.status, again.body.queued.length], [200, 1]);
+  assert.equal((await w.saved()).starts[RAIDER.discordId].length, 3);
+  // Officers have no limit, and theirs don't fill the raider's.
+  assert.equal((await w.post(['haaaaaa1', 'hbbbbbb1', 'hdddddd1'], { targets: 'aoe', content: 'raid-heroic' })).status, 200);
+  assert.deepEqual((await w.see()).left, { waiting: 0, today: 3 });
+});
+
+test('at most 6 in 24 hours, all or none', async () => {
+  const w = await raidWorld();
+  w.desk.busy = 'x';
+  const both = ['haaaaaa1', 'hbbbbbb1'];
+  const dropMine = async () => {
+    for (const job of (await w.see()).queue) {
+      // eslint-disable-next-line no-await-in-loop
+      await w.as(RAIDER, 'DELETE', [job.id]);
+    }
+  };
+  for (const targets of ['st', '2t']) {
+    assert.equal((await w.ask(both, { targets })).status, 200);
+    await dropMine();
+  }
+  assert.equal((await w.ask(['haaaaaa1'], { targets: 'aoe' })).status, 200);
+  await dropMine();
+  const over = await w.ask(both, { targets: 'aoe' });
+  assert.deepEqual([over.status, over.body.error], [429, 'That was your 6th sim today. Try again tomorrow.']);
+  assert.deepEqual((await w.see()).queue, [], 'none of the two');
+  assert.deepEqual((await w.see()).left, { waiting: 3, today: 1 });
+  assert.equal((await w.ask(['haaaaaa1'], { targets: 'aoe' })).status, 200);
+  assert.equal((await w.ask(['hbbbbbb1'], { targets: 'aoe' })).status, 429);
+  w.clock.at += 24 * HOUR;
+  assert.equal((await w.see()).left.today, 6);
+  assert.equal((await w.ask(['hbbbbbb1'], { targets: 'aoe' })).status, 200);
+  assert.equal((await w.saved()).starts[RAIDER.discordId].length, 1, 'old times are pruned');
+});
+
+test('each target count is its own job, sim and failure', async () => {
+  const w = await raidWorld({ sims: { haaaaaa1: { 'raid-myth.66.st': pasted() } } });
+  w.desk.busy = 'x';
+  // The pasted one-target sim keeps neither.
+  const two = (await w.post(['haaaaaa1'], { targets: '2t' })).body;
+  const one = (await w.post(['haaaaaa1'], { replace: true })).body;
+  const five = (await w.post(['haaaaaa1'], { targets: 'aoe' })).body;
+  assert.deepEqual([two.kept, five.kept], [[], []]);
+  assert.equal(new Set([...one.queued, ...two.queued, ...five.queued]).size, 3);
+  assert.deepEqual((await w.get()).queue.map((j) => j.targets), ['2t', 'st', 'aoe']);
+  w.desk.busy = null;
+  await w.run();
+  await w.run();
+  await w.run();
+  const saved = await w.sims();
+  assert.deepEqual(Object.keys(saved).sort(), ['raid-myth.66.2t', 'raid-myth.66.aoe', 'raid-myth.66.st']);
+  assert.deepEqual(['st', '2t', 'aoe'].map((t) => saved[`raid-myth.66.${t}`].source), ['simc', 'simc', 'simc']);
+  const enemies = new Set(w.fake.calls().map((c) => /^desired_targets=(\d+)$/m.exec(c.input)[1]));
+  assert.deepEqual([...enemies], ['2', '1', '5']);
+  // A 2 target sim is now our own: asking again keeps nothing.
+  assert.deepEqual((await w.post(['haaaaaa1'], { targets: '2t' })).body.kept, []);
+});
+
+test('a failure of one target count leaves the other, and old entries without one', async () => {
+  const w = await raidWorld();
+  w.desk.busy = 'x';
+  fs.mkdirSync(path.join(w.storage, 'loot'), { recursive: true });
+  const job = { id: 'jabcdef12', cid: 'haaaaaa1', content: 'raid-myth', specId: 66, targets: 1, reason: 'person', at: NOON };
+  const old = { id: 'jold123456', cid: 'haaaaaa1', content: 'raid-myth', at: NOON, message: 'old' };
+  fs.writeFileSync(path.join(w.storage, 'loot', 'simc-queue.json'), JSON.stringify({ v: 1, jobs: [job], failed: [old] }));
+  const state = await w.get();
+  assert.deepEqual([state.queue[0].targets, state.failed[0].targets], ['st', 'st']);
+  await w.post(['haaaaaa1'], { targets: '2t' });
+  assert.equal((await w.get()).failed.length, 1, 'a 2 target sim leaves it');
+  w.desk.busy = null;
+  w.fake.mode({ crash: true });
+  await w.run();
+  w.clock.at += 1;
+  await w.run();
+  assert.deepEqual((await w.get()).failed.map((f) => f.targets).sort(), ['2t', 'st']);
+  assert.ok(!(await w.get()).failed.some((f) => f.message === 'old'), 'the one target sim took its place');
+});
+
+test('the weekly run sims Mythic, one target', async () => {
+  const w = await raidWorld();
+  await w.write('loot', 'settings', [set(['sims', 'weekly'], true)]);
+  await w.run();
+  w.desk.busy = 'x';
+  w.clock.at = Date.parse('2026-12-15T17:00:00Z');
+  await w.run();
+  assert.deepEqual((await w.get()).queue.map((j) => [j.cid, j.content, j.targets]), [['haaaaaa1', 'raid-myth', 'st']]);
+});
+
+test('Heroic uses its own item levels and pasted sims', async () => {
+  const w = await raidWorld({ levels: { ilvl: 723 } });
+  await w.ask(['haaaaaa1'], { content: 'raid-heroic' });
+  await w.queue.idle();
+  await w.run();
+  const record = (await w.sims())['raid-heroic.66.st'];
+  assert.equal(record.items['201'].ilvl, 690);
+  assert.equal((await w.sims())['raid-myth.66.st'], undefined);
+
+  const table = { raids: [{ id: 1320, name: 'Test Vault', bosses: [{ journalId: 500, name: 'Warden' }] }] };
+  const paste = (content, ilvl) => pasted({ content, items: { 1: { instanceId: 1320, journalEncounterId: 500, ilvl, slot: 'neck' } } });
+  const heroic = simContent({
+    table,
+    sims: { haaaaaa1: { a: paste('raid-myth', 720) }, hbbbbbb1: { a: paste('raid-heroic', 707) } },
+    settings: { simLevels: { 1320: { ilvl: 723 } } },
+    content: 'raid-heroic',
+  });
+  assert.deepEqual(heroic.content.bossIlvl, { 500: 707 });
+  const none = simContent({ table, sims: {}, settings: { simLevels: { 1320: { ilvl: 723 } } }, content: 'raid-heroic' });
+  assert.match(none.error, /No Heroic item level for Test Vault/);
+});
+
+test('unknown content or targets are refused with a sentence', async () => {
+  const w = await raidWorld();
+  for (const [more, message] of [
+    [{ content: 'mplus' }, 'Only Mythic and Heroic raid can be simmed'],
+    [{ targets: '3t' }, 'Pick 1, 2 or 5 targets'],
+    [{ targets: 2 }, 'Pick 1, 2 or 5 targets'],
+    [{ targets: 'constructor' }, 'Pick 1, 2 or 5 targets'],
+  ]) {
+    const answer = await w.ask(['haaaaaa1'], more);
+    assert.deepEqual([answer.status, answer.body.error], [400, message]);
+  }
+});
+
+test('the owner hears of their sim only while raiders may sim', async () => {
+  const w = await raidWorld();
+  w.online.push(RAIDER.discordId, OTHER.discordId);
+  w.desk.busy = 'x';
+  const heard = () => w.sent.filter(([, event]) => event === 'lootSimQueue').map(([id, , data]) => `${id} ${data.cid}`);
+  await w.post(['haaaaaa1', 'hdddddd1']);
+  await until(() => heard().includes(`${RAIDER.discordId} haaaaaa1`) && heard().includes(`${OTHER.discordId} hdddddd1`), 'both owners');
+  assert.ok(!heard().includes(`${RAIDER.discordId} hdddddd1`));
+  assert.ok(!heard().includes(`${OTHER.discordId} haaaaaa1`));
+
+  await w.write('loot', 'settings', [set(['sims', 'raiders'], false)]);
+  w.sent.length = 0;
+  await w.post(['haaaaaa1'], { targets: '2t' });
+  await until(() => heard().length, 'the officer');
+  assert.deepEqual(heard(), [`${OFFICER.discordId} haaaaaa1`]);
+});
+
+test('a restart keeps Heroic and multi-target jobs', async () => {
+  const w = await raidWorld();
+  fs.mkdirSync(path.join(w.storage, 'loot'), { recursive: true });
+  const job = (id, content, targets) => ({ id, cid: 'haaaaaa1', content, specId: 66, targets, reason: 'person', at: NOON });
+  const jobs = [job('jabcdef12', 'raid-myth', 2), job('jabcdef34', 'raid-heroic', 5)];
+  fs.writeFileSync(path.join(w.storage, 'loot', 'simc-queue.json'), JSON.stringify({ v: 1, jobs }));
+  w.desk.busy = 'x';
+  assert.deepEqual((await w.get()).queue.map((j) => [j.content, j.targets]), [['raid-myth', '2t'], ['raid-heroic', 'aoe']]);
 });

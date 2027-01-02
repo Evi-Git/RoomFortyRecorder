@@ -23,6 +23,7 @@ import {
   kindOf,
   seasonAt,
   settingsWithDefaults,
+  authorizeSettingsOp,
   validateWishlistOp,
   validateSettingsOp,
   DEFAULT_RESPONSES,
@@ -170,6 +171,27 @@ test('wishlist op shapes', () => {
   assert.notEqual(validateWishlistOp({ op: 'inc', path: ['chars', 'hevi0001', 'items', '1', 'rank'], value: 1 }), true);
   const tooMany = Object.fromEntries(Array.from({ length: LIMITS.itemsPerChar + 1 }, (_, i) => [String(i + 1), entry(1)]));
   assert.notEqual(validateWishlistOp(set(['chars', 'hevi0001', 'items'], tooMany)), true);
+});
+
+test('settings: sims for raiders and Heroic item levels', async () => {
+  assert.equal(settingsWithDefaults(undefined).simRaiders, false);
+  assert.deepEqual(settingsWithDefaults(undefined).simLevelsHeroic, {});
+  const saved = settingsWithDefaults({ sims: { raiders: true }, simLevelsHeroic: { 1320: { ilvl: 690 } } });
+  assert.deepEqual([saved.simRaiders, saved.simWeekly, saved.simLevels, saved.simLevelsHeroic], [true, false, {}, { 1320: { ilvl: 690 } }]);
+
+  assert.equal(validateSettingsOp(set(['sims', 'raiders'], true)), true);
+  assert.notEqual(validateSettingsOp(set(['sims', 'raiders'], 'yes')), true);
+  assert.notEqual(validateSettingsOp(del(['sims', 'raiders'])), true);
+  assert.equal(validateSettingsOp(set(['simLevelsHeroic', '1320'], { ilvl: 690, bosses: { 2895: 694 } })), true);
+  assert.equal(validateSettingsOp(del(['simLevelsHeroic', '1320'])), true);
+  assert.notEqual(validateSettingsOp(set(['simLevelsHeroic', '1320'], { ilvl: 'high' })), true);
+  assert.notEqual(validateSettingsOp(set(['simLevelsHeroic', 'x'], { ilvl: 690 })), true);
+
+  const full = Object.fromEntries(Array.from({ length: LIMITS.seasons * LIMITS.raidsPerSeason }, (_, i) => [i + 1, { ilvl: 1 }]));
+  const may = (key) =>
+    authorizeSettingsOp({}, set(['simLevelsHeroic', key], { ilvl: 1 }), { id: SETTINGS_ID, data: { simLevelsHeroic: full } }, { can: async () => true });
+  assert.equal(await may('9999'), 'Too many entries');
+  assert.equal(await may('1'), true);
 });
 
 test('settings op shapes', () => {
