@@ -60,6 +60,11 @@ test('every capability that gates a route exists, and the messages stay what the
 
 // ---- matchRoute -----------------------------------------------------------------
 
+test('raiders reach the sim routes, but not the one that empties the queue', () => {
+  const access = (method, p) => matchRoute(method, `/api/guild/g/loot/simc${p}`).route.access;
+  assert.deepEqual([access('GET', ''), access('POST', ''), access('DELETE', '/j1'), access('DELETE', '')], ['lootView', 'lootView', 'lootView', 'lootEdit']);
+});
+
 test('matchRoute fills params from decoded parts', () => {
   const hit = matchRoute('GET', '/api/guild/Room%20Forty/pulldesk/pulls/abc');
   assert.equal(hit.route.path, '/api/guild/:guild/pulldesk/pulls/:id');

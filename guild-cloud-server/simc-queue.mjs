@@ -2,10 +2,14 @@
 // One sim at a time, what a person asked for before the weekly run, saved in
 // <storage>/loot/simc-queue.json so a restart goes on with it.
 //
-//   GET    /loot/simc          available, running, queue, blocked, failed (lootEdit)
-//   POST   /loot/simc          { cids | 'raid', content, replace? } (lootEdit)
-//   DELETE /loot/simc/:job     (lootEdit)
+//   GET    /loot/simc          available, running, queue, blocked, failed
+//   POST   /loot/simc          { cids | 'raid', content, targets?, replace? }
+//   DELETE /loot/simc/:job
+//   DELETE /loot/simc          every waiting job (lootEdit)
 //   POST   /pulldesk/pulling   { state: 'start' | 'end', encounterId } (member)
+//
+// lootEdit does all of it. With the Loot setting sims.raiders on, a lootView
+// member gets their own characters only, within the limits below.
 //
 // Off unless GUILD_CLOUD_SIMC_PATH points to a file. It never runs from an
 // hour before a raid night to an hour after it, nor around a pull.
@@ -16,7 +20,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { CALENDAR_TYPE, CONFIG_ID, nightsBetween } from './calendar.mjs';
-import { charIdOk } from './loot.mjs';
+import { charIdOk, simKey, targetsOf } from './loot.mjs';
 import { characterKey } from './members.mjs';
 import { weekOf } from './plans.mjs';
 import { readJsonSafe, writeFileAtomic } from './safe-json.mjs';
@@ -43,8 +47,17 @@ const MAX_FAILED = 40;
 const TIMEOUT_MINUTES = 30;
 // Tuesday's reset (15:00 UTC) and two hours.
 const WEEKLY_AFTER_MS = 17 * HOUR;
-// Mythic only for now.
-const CONTENTS = new Set(['raid-myth']);
+const CONTENTS = new Set(['raid-myth', 'raid-heroic']);
+// Enemies per target bucket. Jobs keep the number.
+const ENEMIES = { st: 1, '2t': 2, aoe: 5 };
+// A raider's limits: sims of theirs waiting, and started within 24 hours.
+const MAX_WAITING = 3;
+const MAX_DAILY = 6;
+const DAY = 24 * HOUR;
+const WEEKLY_NAME = 'Weekly run';
+const NOT_YOURS = 'You can only sim your own characters';
+const OFFICERS_ONLY = 'Only officers can sim for now';
+const NO_ACCESS = "Only officers can see or change other people's loot";
 const JOB_ID = /^j[a-z0-9]{6,30}$/;
 const TIER_KEY = { head: 'HEAD', shoulder: 'SHOULDER', chest: 'CHEST', hands: 'HAND', legs: 'LEGS' };
 const DIDNT_FINISH = "The sim didn't finish, so nothing changed. The server log says why.";
@@ -64,11 +77,12 @@ class Later extends Error {
 const isText = (v) => typeof v === 'string';
 const jobOk = (j) =>
   isPlain(j) && isText(j.id) && JOB_ID.test(j.id) && charIdOk(j.cid) && CONTENTS.has(j.content) &&
-  Number.isInteger(j.specId) && j.targets === 1 && (j.reason === 'person' || j.reason === 'weekly');
+  Number.isInteger(j.specId) && Object.values(ENEMIES).includes(j.targets) && (j.reason === 'person' || j.reason === 'weekly');
 const queueOk = (q) =>
   isPlain(q) && q.v === 1 && Array.isArray(q.jobs) && q.jobs.every(jobOk) &&
   (q.failed === undefined || (Array.isArray(q.failed) && q.failed.every(isPlain))) &&
-  (q.gear === undefined || isPlain(q.gear)) && (q.weekly === undefined || isText(q.weekly));
+  (q.gear === undefined || isPlain(q.gear)) && (q.weekly === undefined || isText(q.weekly)) &&
+  (q.starts === undefined || isPlain(q.starts));
 
 /**
  * What itemRows needs, from data only: each boss's item level from the newest
@@ -109,11 +123,12 @@ export const simContent = ({ table, sims, settings, content, known = {} }) => {
     }
   }
 
+  const difficulty = content === 'raid-heroic' ? 'Heroic' : 'Mythic';
   const missing = [];
   const missingRaids = [];
   const raids = [];
   for (const raid of table?.raids ?? []) {
-    const set = own(settings?.simLevels, String(raid.id));
+    const set = own(settings?.[content === 'raid-heroic' ? 'simLevelsHeroic' : 'simLevels'], String(raid.id));
     const bosses = (raid.bosses ?? []).filter((boss) => {
       // An officer's level for the boss, then what pasted sims show, then the raid's.
       bossIlvl[boss.journalId] = own(set?.bosses, String(boss.journalId)) ?? bossIlvl[boss.journalId] ?? set?.ilvl;
@@ -126,12 +141,12 @@ export const simContent = ({ table, sims, settings, content, known = {} }) => {
   }
   const error =
     !raids.length && missingRaids.length
-      ? `No Mythic item level for ${missingRaids.join(', ')}. Set it in Loot settings, or paste a Raidbots sim of that raid.`
+      ? `No ${difficulty} item level for ${missingRaids.join(', ')}. Set it in Loot settings, or paste a Raidbots sim of that raid.`
       : null;
   return {
     table: { ...table, raids },
     content: { difficulty: content, bossIlvl, tierSets, pastRaids: [...past] },
-    warnings: missing.length ? [`Not simmed, no Mythic item level for: ${missing.join(', ')}`] : [],
+    warnings: missing.length ? [`Not simmed, no ${difficulty} item level for: ${missing.join(', ')}`] : [],
     error,
   };
 };
@@ -184,7 +199,7 @@ export const createSimQueue = ({
   const exe = String(env.GUILD_CLOUD_SIMC_PATH ?? '').trim();
   const minutes = Number.parseFloat(env.GUILD_CLOUD_SIMC_TIMEOUT_MINUTES);
   const limitMs = timeoutMs ?? (minutes > 0 ? minutes : TIMEOUT_MINUTES) * MINUTE;
-  const fresh = () => ({ v: 1, jobs: [], failed: [], weekly: '', weeklyOn: false, gear: {} });
+  const fresh = () => ({ v: 1, jobs: [], failed: [], weekly: '', weeklyOn: false, gear: {}, starts: {} });
   const file = path.join(context.dir, 'simc-queue.json');
   const store = context.createJsonStore('simc-queue.json', fresh);
   let checked = null;
@@ -238,8 +253,21 @@ export const createSimQueue = ({
     }
   };
 
-  /** Ids only, to lootEdit holders. */
-  const changed = (cid) => context.notify('lootSimQueue', { cid }, []).catch(() => {});
+  /** Ids only, to lootEdit holders and, while raiders may sim, to each character's owner. */
+  const changed = async (...cids) => {
+    try {
+      const on = (await context.settings()).simRaiders;
+      const team = on ? await context.team() : null;
+      const owners = new Map();
+      for (const cid of cids) {
+        const id = own(own(team?.players, own(own(team?.chars, cid), 'player')), 'discordId');
+        if (id) owners.set(String(id), { cid });
+      }
+      await context.notify('lootSimQueue', { cid: cids[0] }, owners);
+    } catch {
+      // The app asks again on its own.
+    }
+  };
 
   const pullBlock = () => {
     for (const [key, pull] of pulls) if (now() - pull.at >= PULL_MS) pulls.delete(key);
@@ -308,7 +336,7 @@ export const createSimQueue = ({
     }
     specOf(sim.specId);
     const character = { ...sim, class: sim.class || char.class };
-    const key = `${job.content}.${sim.specId}.st`;
+    const key = simKey({ content: job.content, specId: sim.specId, targets: targetsOf(job.targets) });
     const sims = await loot.sims.simsOf();
     const existing = own(own(sims, job.cid), key);
     const printKey = `${job.cid}|${key}`;
@@ -363,7 +391,9 @@ export const createSimQueue = ({
     return null;
   };
 
-  const withoutFailure = (failed, job) => failed.filter((f) => f.cid !== job.cid || f.content !== job.content);
+  // Failures from before there were target counts were all one target.
+  const withoutFailure = (failed, job) =>
+    failed.filter((f) => f.cid !== job.cid || f.content !== job.content || (f.targets ?? 1) !== job.targets);
 
   /** Take the job off the queue, with why nothing changed (null: it worked). */
   const finish = (id, message) =>
@@ -372,7 +402,7 @@ export const createSimQueue = ({
       if (!job) return {};
       const failed = withoutFailure(data.failed, job);
       kept.delete(id);
-      if (message) failed.push({ id, cid: job.cid, content: job.content, at: now(), message });
+      if (message) failed.push({ id, cid: job.cid, content: job.content, targets: job.targets, at: now(), message });
       return { jobs: data.jobs.filter((j) => j.id !== id), failed: failed.slice(-MAX_FAILED) };
     });
 
@@ -384,7 +414,7 @@ export const createSimQueue = ({
       try {
         const message = await runJob(job, controller.signal, (progress) => {
           current.progress = progress;
-          changed(job.cid);
+          void changed(job.cid);
         });
         await finish(job.id, message);
       } catch (error) {
@@ -407,44 +437,73 @@ export const createSimQueue = ({
       .catch((error) => log(`[simc] ${error?.message || error}`))
       .finally(() => {
         if (running === current) running = null;
-        changed(job.cid);
+        void changed(job.cid);
       });
-    changed(job.cid);
+    void changed(job.cid);
   };
 
   // ---- The queue ---------------------------------------------------------------------
 
-  /** Add jobs; the same character, content, spec and target count joins the one waiting. */
-  const enqueue = async (wanted) => {
+  // A start from the future is from a clock that was wrong: it doesn't count.
+  const lastDay = (times) =>
+    Array.isArray(times) ? times.filter((at) => now() - at < DAY && at - now() < 5 * MINUTE) : [];
+  const waitingOf = (jobs, member) =>
+    jobs.filter((j) => j.id !== running?.id && j.reason === 'person' && j.by === member).length;
+
+  /**
+   * Add jobs; the same character, content, spec and target count joins the one
+   * waiting. For a `raider` all or none are added, within their limits:
+   * `refused` says which. Checked in the same update, so two requests can't both pass.
+   */
+  const enqueue = async (wanted, raider = null) => {
     const ids = [];
+    let refused = null;
     await change((data) => {
       const jobs = [...data.jobs];
       let { failed } = data;
+      let added = 0;
       for (const job of wanted) {
         const at = jobs.findIndex(
           (j) => j.cid === job.cid && j.content === job.content && j.specId === job.specId && j.targets === job.targets,
         );
         if (at >= 0) {
-          // A person asking for a weekly job makes it theirs.
+          // A person asking for a weekly job makes it theirs, until they
+          // cancel it. Joining one that a person asked for doesn't.
           if (job.reason === 'person') {
+            const weekly = jobs[at].reason === 'weekly';
             jobs[at] = {
-              ...jobs[at], reason: 'person', by: job.by, byName: job.byName,
+              ...jobs[at], reason: 'person',
+              ...(weekly ? { by: job.by, byName: job.byName, weekly: true } : {}),
               ...(job.replace ? { replace: true, askedAt: now() } : {}),
-              // Asking again tries right away.
-              notBefore: undefined, tries: undefined,
+              // Asking again tries right away; a raider's waits its turn.
+              ...(raider === null ? { notBefore: undefined, tries: undefined } : {}),
             };
+            if (weekly) added += 1;
           }
           ids.push(jobs[at].id);
         } else if (jobs.length < MAX_JOBS) {
           const id = `j${now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
           jobs.push({ id, ...job, at: now() });
           ids.push(id);
+          added += 1;
         }
         failed = withoutFailure(failed, job);
       }
-      return { jobs, failed };
+      if (raider === null || !added) return { jobs, failed };
+      const used = lastDay(data.starts[raider]);
+      if (waitingOf(data.jobs, raider) + added > MAX_WAITING) {
+        refused = `You have ${MAX_WAITING} sims waiting. Wait for one to finish.`;
+      } else if (used.length + added > MAX_DAILY) {
+        refused = `That was your ${MAX_DAILY}th sim today. Try again tomorrow.`;
+      }
+      if (refused) return {};
+      const starts = Object.fromEntries(
+        Object.entries(data.starts).map(([id, times]) => [id, lastDay(times)]).filter(([, times]) => times.length),
+      );
+      starts[raider] = [...used, ...Array(added).fill(now())];
+      return { jobs, failed, starts };
     });
-    return ids;
+    return { ids: refused ? [] : ids, refused };
   };
 
   /** Roster characters by id, or the raid's mains, that SimC can sim: jobs and who is left out. */
@@ -482,7 +541,7 @@ export const createSimQueue = ({
     }
     if (!on || !due || data.weekly === week) return;
     const team = await context.team();
-    const { jobs } = jobsFor(team, mains(team), { reason: 'weekly', by: '', byName: 'Weekly run' });
+    const { jobs } = jobsFor(team, mains(team), { reason: 'weekly', by: '', byName: WEEKLY_NAME });
     await enqueue(jobs);
     await change(() => ({ weekly: week }));
   };
@@ -514,27 +573,62 @@ export const createSimQueue = ({
 
   // ---- Routes ------------------------------------------------------------------------
 
-  const state = async () => {
+  /** The roster characters on this member's own card. */
+  const ownCids = async (member) => {
+    const team = await context.team();
+    const pid = member ? context.playerOf(team, member) : null;
+    const chars = pid && isPlain(team?.chars) ? Object.entries(team.chars) : [];
+    return new Set(chars.filter(([cid, c]) => charIdOk(cid) && c?.player === pid).map(([cid]) => cid));
+  };
+
+  /** All of it, or with `raider` (their Discord id) only their own characters. */
+  const state = async (raider = null) => {
+    const mine = raider === null ? null : await ownCids(raider);
     const data = await read();
-    const view = ({ id, cid, content, specId, reason }) => ({ id, cid, content, specId, reason });
+    // `mine`: they asked for it themselves, so they may cancel it.
+    const view = ({ id, cid, content, specId, reason, targets, by }) => ({
+      id, cid, content, specId, reason, targets: targetsOf(targets),
+      ...(mine ? { mine: reason === 'person' && by === raider } : {}),
+    });
+    const shown = (entry) => !mine || mine.has(entry.cid);
     const job = running ? data.jobs.find((j) => j.id === running.id) : null;
+    const waiting = data.jobs.filter((j) => j !== job);
+    // As step() picks them: what a person asked for first.
+    const order = [...(job ? [job] : []), ...waiting.filter((j) => j.reason === 'person'), ...waiting.filter((j) => j.reason !== 'person')];
     return {
+      v: 2,
       available: true,
-      running: job ? { ...view(job), ...running.progress } : null,
-      queue: data.jobs.filter((j) => j !== job).map(view),
+      ...(mine ? { own: true } : {}),
+      running: job && shown(job) ? { ...view(job), ...running.progress } : null,
+      queue: waiting.filter(shown).map((j) => ({ ...view(j), ahead: order.indexOf(j) })),
       blocked: await blocked(),
-      failed: data.failed,
+      failed: data.failed.filter(shown).map((f) => ({ ...f, targets: targetsOf(f.targets) })),
+      ...(mine
+        ? {
+            left: {
+              waiting: Math.max(0, MAX_WAITING - waitingOf(data.jobs, raider)),
+              today: Math.max(0, MAX_DAILY - lastDay(data.starts[raider]).length),
+            },
+          }
+        : {}),
     };
   };
 
-  const add = async (req, res, io) => {
+  const add = async (req, res, io, raider) => {
     const body = await io.readBody(req, 16 * 1024);
-    if (!CONTENTS.has(body?.content)) return io.fail(res, 400, 'Only Mythic raid can be simmed');
+    if (!CONTENTS.has(body?.content)) return io.fail(res, 400, 'Only Mythic and Heroic raid can be simmed');
+    const targets = body.targets ?? 'st';
+    if (typeof targets !== 'string' || !Object.hasOwn(ENEMIES, targets)) return io.fail(res, 400, 'Pick 1, 2 or 5 targets');
     const team = await context.team();
     const all = body.cids === 'raid';
+    if (all && raider !== null) return io.fail(res, 403, NOT_YOURS);
     const cids = all ? mains(team) : body.cids;
     if (!Array.isArray(cids) || !cids.length || cids.length > MAX_JOBS || !cids.every(charIdOk)) {
       return io.fail(res, 400, 'Pick characters on the roster');
+    }
+    if (raider !== null) {
+      const mine = await ownCids(raider);
+      if (!cids.every((cid) => mine.has(cid))) return io.fail(res, 403, NOT_YOURS);
     }
     const table = await context.table();
     const sims = await loot.sims.simsOf();
@@ -542,27 +636,53 @@ export const createSimQueue = ({
     if (error) return io.fail(res, 400, error);
     const by = String(io.person.discordId ?? '');
     const byName = String(io.person.userName ?? '');
-    const { jobs, skipped } = jobsFor(team, [...new Set(cids)], { reason: 'person', by, byName, replace: body.replace === true });
+    const { jobs, skipped } = jobsFor(team, [...new Set(cids)], {
+      content: body.content, targets: ENEMIES[targets], reason: 'person', by, byName, replace: body.replace === true,
+    });
     // No point in running what may not be saved.
-    const stays = jobs.filter((job) => !mayReplace(own(own(sims, job.cid), `${job.content}.${job.specId}.st`), { ...job, askedAt: now() }));
-    const queued = await enqueue(jobs.filter((job) => !stays.includes(job)));
-    if (queued.length) changed(jobs.find((job) => !stays.includes(job)).cid);
+    const stays = jobs.filter((job) => {
+      const key = simKey({ content: job.content, specId: job.specId, targets });
+      return !mayReplace(own(own(sims, job.cid), key), { ...job, askedAt: now() });
+    });
+    const wanted = jobs.filter((job) => !stays.includes(job));
+    const { ids: queued, refused } = await enqueue(wanted, raider);
+    if (refused) return io.fail(res, 429, refused);
+    if (queued.length) void changed(...wanted.map((j) => j.cid));
     void tick();
     return io.json(res, 200, { queued, kept: stays.map((j) => j.cid), skipped });
   };
 
-  /** One job, waiting or running, or one `failed` entry. */
-  const remove = async (res, id, io) => {
-    const data = JOB_ID.test(id) ? await read() : null;
-    const job = data?.jobs.find((j) => j.id === id);
-    const failure = data?.failed.find((f) => f.id === id);
-    if (job) {
-      await finish(id, null);
+  /**
+   * One job, waiting or running, or one `failed` entry. A `raider` only gets a
+   * job they asked for on their own character, or a failure of one; anything
+   * else is answered like an id that doesn't exist.
+   */
+  const remove = async (res, id, io, raider) => {
+    if (!JOB_ID.test(id)) return io.json(res, 200, { deleted: false });
+    const mine = raider === null ? null : await ownCids(raider);
+    let job;
+    let failure;
+    let back = false;
+    await change((d) => {
+      job = d.jobs.find((j) => j.id === id && (!mine || (mine.has(j.cid) && j.reason === 'person' && j.by === raider)));
+      failure = d.failed.find((f) => f.id === id && (!mine || mine.has(f.cid)));
+      let { failed } = d;
+      if (job) failed = withoutFailure(failed, job);
+      if (failure) failed = failed.filter((f) => f.id !== id);
+      // The weekly run's sim stays when a raider takes back their wish for it.
+      back = mine !== null && job?.weekly === true;
+      const weekly = () => ({
+        ...job, reason: 'weekly', by: '', byName: WEEKLY_NAME, weekly: undefined, replace: undefined, askedAt: undefined,
+      });
+      const jobs = back ? d.jobs.map((j) => (j === job ? weekly() : j)) : d.jobs.filter((j) => j !== job);
+      return { jobs, failed };
+    });
+    if (job && !back) {
+      kept.delete(id);
       if (running?.id === id) running.controller.abort();
     }
-    if (failure) await change((d) => ({ failed: d.failed.filter((f) => f.id !== id) }));
     const gone = job ?? failure;
-    if (gone) changed(gone.cid);
+    if (gone) void changed(gone.cid);
     return io.json(res, 200, { deleted: Boolean(gone) });
   };
 
@@ -574,17 +694,26 @@ export const createSimQueue = ({
       return { jobs: d.jobs.filter((j) => j.id === running?.id) };
     });
     for (const job of waiting) kept.delete(job.id);
-    if (waiting.length) changed(waiting[0].cid);
+    if (waiting.length) void changed(...waiting.map((j) => j.cid));
     return io.json(res, 200, { deleted: waiting.length });
   };
 
   const handle = async (req, res, rest, io) => {
-    if ((await io.can('lootEdit')) !== true) return io.fail(res, 403, "Only officers can see or change other people's loot");
+    const officer = (await io.can('lootEdit')) === true;
+    if (!officer && (await io.can('lootView')) !== true) return io.fail(res, 403, NO_ACCESS);
+    const clearing = rest.length === 0 && req.method === 'DELETE';
+    if (clearing && !officer) return io.fail(res, 403, NO_ACCESS);
     if (!available()) return io.json(res, 200, { available: false });
-    if (rest.length === 0 && req.method === 'GET') return io.json(res, 200, await state());
-    if (rest.length === 0 && req.method === 'POST') return add(req, res, io);
-    if (rest.length === 0 && req.method === 'DELETE') return clear(res, io);
-    if (rest.length === 1 && req.method === 'DELETE') return remove(res, rest[0], io);
+    // null: an officer. Else whose own characters this is about.
+    const raider = officer ? null : String(io.person.discordId ?? '');
+    if (!officer && !(await context.settings()).simRaiders) {
+      if (req.method === 'GET') return io.json(res, 200, { v: 2, available: false, own: true });
+      return io.fail(res, 403, OFFICERS_ONLY);
+    }
+    if (rest.length === 0 && req.method === 'GET') return io.json(res, 200, await state(raider));
+    if (rest.length === 0 && req.method === 'POST') return add(req, res, io, raider);
+    if (clearing) return clear(res, io);
+    if (rest.length === 1 && req.method === 'DELETE') return remove(res, rest[0], io, raider);
     return io.fail(res, 404, 'Unknown API route');
   };
 

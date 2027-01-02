@@ -80,12 +80,15 @@ Read by `lootView`, changed by `lootEdit`. Defaults until first saved.
   "contents": { "raid-myth": true, "raid-heroic": true, "mplus": true },
   "seasons": { "<sid>": { "label": "Midnight S2", "startAt": 1765000000000, "raids": [1320, 1317, 1324] } },
   "responses": { "<responseKey>": "<kind>" },
-  "sims": { "weekly": false },
-  "simLevels": { "1320": { "ilvl": 700, "bosses": { "2895": 710 } } } }
+  "sims": { "weekly": false, "raiders": false },
+  "simLevels": { "1320": { "ilvl": 700, "bosses": { "2895": 710 } } },
+  "simLevelsHeroic": { "1320": { "ilvl": 690 } } }
 ```
 
 - `sid`: `s` + 2-20 of `a-z0-9`. At most 12 seasons, 6 raids each (journal
   instance ids, in order).
+- `sims.raiders`: raiders may sim their own characters. `simLevels` and
+  `simLevelsHeroic`: our own sims' item levels for Mythic and Heroic.
 - `responses`: `responseKey(text)` (lower case, runs of other characters → `-`;
   "OS/M+" → `os-m`) → kind. At most 60.
 
@@ -189,7 +192,9 @@ main spec, `st`; boss total = sum over seats. Tooltip lists the items.
 ## Our own sims (in progress)
 
 SimulationCraft run by the server, stored as a `SimRecord` with
-`source: 'simc'` and `simcVersion`. Mythic raid, one target, officers only. Off
+`source: 'simc'` and `simcVersion`. Mythic or Heroic raid, on 1, 2 or 5 enemies
+(`st`, `2t`, `aoe`). Officers sim anyone; raiders their own characters when Loot
+settings `sims.raiders` is on. Off
 unless `GUILD_CLOUD_SIMC_PATH` points to SimC
 ([GuildCloudServer.md](GuildCloudServer.md)).
 
@@ -201,18 +206,43 @@ SimC off or an older server, only one line in Loot settings shows.
 
 | Route | Access | |
 | --- | --- | --- |
-| `GET /loot/simc` | lootEdit | `{ available, running, queue, blocked, failed }`. `running`: `{ id, cid, content, specId, reason, stage, stages, rows }` or null; `blocked`: `{ kind: raid \| pull \| busy \| calendar \| restart, why, until \| null }` or null; `failed`: `[{ id, cid, content, at, message }]`, newest last. |
-| `POST /loot/simc` | lootEdit | `{ cids \| 'raid', content: 'raid-myth', replace? }` → `{ queued: [jobId], kept: [cid], skipped: [{ cid, message }] }`. `'raid'` is the roster's mains. `kept`: a pasted sim stays. |
-| `DELETE /loot/simc/:job` | lootEdit | Out of the queue, stopped if running; or dismisses the `failed` entry with that `id`. → `{ deleted }` |
+| `GET /loot/simc` | lootView | lootEdit: `{ v: 2, available, running, queue, blocked, failed }`. `running`: `{ id, cid, content, specId, reason, targets, stage, stages, rows }` or null; `blocked`: `{ kind: raid \| pull \| busy \| calendar \| restart, why, until \| null }` or null; `queue` entries: the same without stages, plus `ahead` (how many run or wait before it); `failed`: `[{ id, cid, content, targets, at, message }]`, newest last. Without lootEdit: see below. |
+| `POST /loot/simc` | lootView | `{ cids \| 'raid', content: 'raid-myth' \| 'raid-heroic', targets?: 'st' \| '2t' \| 'aoe', replace? }` → `{ queued: [jobId], kept: [cid], skipped: [{ cid, message }] }`. No `targets` is `st`. `'raid'` is the roster's mains, lootEdit only. `kept`: a pasted sim stays. |
+| `DELETE /loot/simc/:job` | lootView | Out of the queue, stopped if running; or dismisses the `failed` entry with that `id`. → `{ deleted }` |
 | `DELETE /loot/simc` | lootEdit | Every waiting job; the running one goes on. → `{ deleted: count }` |
 | `POST /pulldesk/pulling` | member | `{ state: 'start' \| 'end', encounterId, encounterName, difficultyId }`, sent by the app as a raid pull starts and ends. LFR is left out. Kept in memory only. |
 
-Switched off, the `/loot/simc` routes answer `{ available: false }`. Changes
-send `lootSimQueue` `{ cid }` to `lootEdit` holders.
+With SimC not set up, the `/loot/simc` routes answer `{ available: false }`.
+Changes send `lootSimQueue` `{ cid }` to `lootEdit` holders and, while
+`sims.raiders` is on, to the character's owner.
+
+**Raiders** (`lootView` without `lootEdit`). Their characters are the ones on
+their own roster card, looked up on every request.
+
+- `sims.raiders` off: `GET` answers `{ v: 2, available: false, own: true }`,
+  `POST` and `DELETE` 403.
+- `GET`: `{ v: 2, available: true, own: true, running, queue, blocked, failed,
+  left }`, with their own characters' jobs and failures only. `running` and each
+  `queue` entry have `mine`: they asked for it, so they can cancel it. `left`:
+  `{ waiting, today }`.
+- `POST`: their own characters only (else 403), `replace` included.
+- `DELETE /loot/simc/:job`: a job they asked for on their own character, or a
+  failure of one of their characters. Anything else answers `{ deleted: false }`.
+  Joining a sim someone else asked for doesn't make it theirs, in either
+  direction. Joining the weekly run's does; cancelling gives it back to the run.
+- **Limits:** 3 sims waiting (the running one not counted) and 6 started in 24
+  hours, else 429. A request over a limit adds nothing. A sim that joins
+  one a person asked for isn't counted; one that joins the weekly run's is.
+  Officers have no limit.
+- Losing the character, `lootView` or the switch takes the right away at once;
+  sims already waiting may finish.
 
 - **Queue** (`<storage>/loot/simc-queue.json`): one sim at a time, what a person
-  asked for before the weekly run, the same job joins. A restart goes on with it.
-  A file that isn't a queue is set aside and the queue starts empty.
+  asked for before the weekly run, the same job (character, content, spec and
+  target count) joins. A restart goes on with it. Raiders' starts of the last 24
+  hours are kept in it. A file that isn't a queue is set aside and the queue
+  starts empty. A server rolled back to 1.9.203 does that to a queue file with
+  Heroic or multi-target jobs.
 - **When:** not from 1 h before a calendar raid night to 1 h after it (nor while
   the calendar can't be read); not while a pull runs, a claimed pull waits for
   its log or a log is being uploaded or analyzed.
@@ -231,14 +261,16 @@ send `lootSimQueue` `{ cid }` to `lootEdit` holders.
   item level in gear newer than the paste (last login, and the refresh that
   first showed it).
 - **A failure** saves nothing and is listed in `failed` in one sentence.
-- **Weekly run** (`loot/settings` `sims.weekly`, off by default): Tuesday 17:00
+- **Weekly run** (`loot/settings` `sims.weekly`, off by default): Mythic, one
+  target, Tuesday 17:00
   UTC, or as soon after as the server runs; the first is the Tuesday after it is
   switched on. Mains without a sim, with changed gear, or with something new to
   try (drops, item levels, tier pieces). When pasted sims alternate between two
   levels, that is new each time, for everyone; only a level typed for the boss
   stops it.
-- **Item levels** (Mythic), from `loot/settings` `simLevels.<journalInstanceId>`
-  `{ ilvl?, bosses?: { <journalEncounterId>: ilvl } }` and pasted sims: the level
+- **Item levels**, from `loot/settings` `simLevels.<journalInstanceId>`
+  (Heroic: `simLevelsHeroic`) `{ ilvl?, bosses?: { <journalEncounterId>: ilvl } }`
+  and pasted sims of the same difficulty: the level
   typed for the boss, else the one in the newest pasted Raidbots sims of that
   raid, else the raid's own `ilvl`.
 - **Tier pieces:** from Blizzard's item sets (`tier-sets.mjs`), else from the

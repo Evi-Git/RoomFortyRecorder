@@ -43,7 +43,7 @@ if (mode.hang || mode.flood || input.includes(`target_error=${mode.hangStage}\n`
       JSON.stringify({
         version: '1210-01',
         sim: {
-          options: { fight_style: 'Patchwerk', max_time: 300, desired_targets: 1 },
+          options: { fight_style: 'Patchwerk', max_time: 300, desired_targets: Number(/^desired_targets=(\d+)$/m.exec(input)?.[1] ?? 1) },
           players: [{ gear: mode.seen ?? {}, collected_data: { dps: { mean: 1000, mean_std_dev: 1 } } }],
           profilesets: { results: names.map((name) => ({ name, mean: 1000 * gain(name.split('/')[3]), mean_error: 2 })) },
         },
