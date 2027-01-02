@@ -158,7 +158,7 @@ const SimMine = ({
             {job.waits && blocked && (
               <span className="text-warning">{blocked}</span>
             )}
-            {(officer || job.reason === 'person') && (
+            {(officer || job.mine === true) && (
               <Button
                 variant="ghost"
                 size="xs"

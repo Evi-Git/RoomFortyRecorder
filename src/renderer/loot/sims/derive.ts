@@ -113,7 +113,7 @@ export const queueLine = (
     const other = [...new Set(notes.filter(Boolean))].join('; ');
     const all = notes.every((n) => n === notes[0]);
     parts.push(
-      `${queue.queue.length} waiting${inBrackets(other && !all ? `some ${other}` : other)}`,
+      `${queue.queue.length} waiting${inBrackets(other && !all ? `incl. ${other}` : other)}`,
     );
   }
   return parts.length ? parts.join(' · ') : null;

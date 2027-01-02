@@ -436,6 +436,8 @@ export type SimJob = {
   reason: 'person' | 'weekly';
   /** Servers before v2 send none: one target. */
   targets?: SimTargets;
+  /** Running and waiting, raiders only: they asked, so they may cancel. */
+  mine?: boolean;
 };
 
 /**

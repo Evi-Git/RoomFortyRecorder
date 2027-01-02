@@ -1132,7 +1132,7 @@ describe('a raider on My wishlist', () => {
     const until = new Date(2026, 11, 31, 21, 0).getTime();
     simc = {
       ...raider,
-      queue: [mine({ ahead: 2, targets: 'st' })],
+      queue: [mine({ ahead: 2, targets: 'st', mine: true })],
       blocked: { kind: 'raid', why: 'Sims wait until raid is over', until },
     };
     const view = await open('mine');
@@ -1156,14 +1156,27 @@ describe('a raider on My wishlist', () => {
     expect(text()).toContain('Simming, 2 of 3 (Heroic, 2 targets)');
   });
 
-  test("no Cancel for the weekly run's, and says when one stays", async () => {
-    simc = { ...raider, queue: [mine({ reason: 'weekly', ahead: 0 })] };
+  test.each([
+    ['asked for by me', { mine: true }, true],
+    ["an officer's", { mine: false }, false],
+    ['without the flag', {}, false],
+    ['with a flag that is no boolean', { mine: 'yes' }, false],
+  ])('Cancel for a waiting or running sim %s: %#', async (_, flag, shown) => {
+    const cancel = () => view.queryByLabelText('Cancel the sim for Minechar');
+    simc = { ...raider, queue: [mine({ ahead: 0, ...flag })] };
     const view = await open('mine');
     expect(block(view)!.textContent).toContain('Yours is next');
-    expect(view.queryByLabelText('Cancel the sim for Minechar')).toBeNull();
-    simc = { ...raider, queue: [mine({ ahead: 0 })] };
+    expect(cancel() !== null).toBe(shown);
+    simc = { ...raider, running: { ...mine(flag), stage: 1, stages: 3 } };
     act(() => live('lootSimQueue', { cid: CID }));
     await settle();
+    expect(block(view)!.textContent).toContain('Simming, 1 of 3');
+    expect(cancel() !== null).toBe(shown);
+  });
+
+  test('says when a sim stays', async () => {
+    simc = { ...raider, queue: [mine({ ahead: 0, mine: true })] };
+    const view = await open('mine');
     const answer = server.loot;
     server.loot = async (path, body) =>
       path === '/simc/jmine001'
@@ -1346,6 +1359,21 @@ describe('officers with a server v2', () => {
     await byPlayer(view);
     expect(view.container.textContent).toContain('Simming (Heroic)');
     expect(view.container.textContent).toContain('Waiting (2 targets)');
+  });
+
+  test('Team: waiting sims of different kinds', async () => {
+    simc = {
+      ...officer,
+      queue: [
+        mine({ targets: 'st' }),
+        { ...job('jwaiting1', OTHER), content: 'raid-heroic', targets: 'st' },
+      ],
+    };
+    const view = await open('team');
+    expect(
+      within(view.getByRole('region', { name: 'Our sims' })).getByRole('status')
+        .textContent,
+    ).toBe('2 waiting (incl. Heroic)');
   });
 
   test('Settings: the raider switch', async () => {
