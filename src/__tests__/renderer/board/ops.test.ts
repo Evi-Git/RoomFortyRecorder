@@ -255,3 +255,23 @@ test('copies of every kind keep what makes them valid', () => {
     expect('z' in copy || 'page' in copy || 'phase' in copy).toBe(false);
   });
 });
+
+test('pasted text loses what the server refuses', () => {
+  const value = (list: CollabOp[]) => (list[0] as { value: unknown }).value;
+  const pasted = 'One\u0007\tTwo\r\nThree\u200b\u0085';
+  expect(value(ops.setPage('pone', 'text', pasted))).toBe(
+    'One\tTwo\nThree\u200b',
+  );
+  expect(value(ops.setPage('pone', 'title', pasted))).toBe(
+    'One Two Three\u200b',
+  );
+  expect(value(ops.addPage(GUIDE, 'pnew', null, { title: 'A\tB' }))).toEqual(
+    expect.objectContaining({ title: 'A B' }),
+  );
+  expect(
+    value(ops.addGroup('gnew', { name: 'A\nB', color: 'red', who: ['haaa'] })),
+  ).toEqual({ name: 'A B', color: 'red', who: ['haaa'] });
+  expect(value(ops.patchItem(GUIDE, 'iboss', { label: 'X\u0000\tY' }))).toBe(
+    'X Y',
+  );
+});

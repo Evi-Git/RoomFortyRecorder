@@ -11,10 +11,29 @@ import {
   sortedPages,
 } from './model';
 
+/**
+ * Pasted text can hold characters nobody sees and the server refuses. Only the
+ * fields called `text` have lines and tabs; elsewhere those become a space.
+ */
+const typed = (text: string, lines: boolean) => {
+  const kept = text.replace(/\r\n?/g, '\n');
+  return (lines ? kept : kept.replace(/[\t\n]+/g, ' ')).replace(
+    // eslint-disable-next-line no-control-regex -- exactly these are taken out
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,
+    '',
+  );
+};
+const tidy = (field: string, value: unknown): unknown => {
+  if (typeof value === 'string') return typed(value, field === 'text');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => [key, tidy(key, v)]),
+  );
+};
 const set = (path: string[], value: unknown): CollabOp => ({
   op: 'set',
   path,
-  value,
+  value: tidy(path[path.length - 1], value),
 });
 const del = (path: string[]): CollabOp => ({ op: 'del', path });
 

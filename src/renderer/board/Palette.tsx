@@ -284,6 +284,8 @@ const Icons = ({ tool, setTool }: Hold) => {
     name: string,
     src?: string,
     onPick?: () => void,
+    /** For two icons that look the same. */
+    word?: string,
   ) => (
     <Entry
       key={id}
@@ -293,22 +295,23 @@ const Icons = ({ tool, setTool }: Hold) => {
       onPick={onPick}
       aria-label={name}
       title={name}
-      className={SQUARE}
+      className={
+        word ? cn(PICK, 'flex h-9 items-center gap-1 px-1 text-xs') : SQUARE
+      }
     >
       <img src={src} alt="" className="h-6 w-6 rounded-full" />
+      {word}
     </Entry>
   );
 
   return (
     <Section title="Icons">
       <div className="flex flex-wrap gap-0.5">
-        {ROLES.map(({ role, src }) =>
-          icon(
-            `role:${role}`,
-            role.charAt(0).toUpperCase() + role.slice(1),
-            src(),
-          ),
-        )}
+        {ROLES.map(({ role, src }) => {
+          const name = role.charAt(0).toUpperCase() + role.slice(1);
+          const same = src() === roleImages.damage ? name : undefined;
+          return icon(`role:${role}`, name, src(), undefined, same);
+        })}
       </div>
       <div className="flex flex-wrap gap-0.5">
         {CLASS_TOKENS.map((token) =>
