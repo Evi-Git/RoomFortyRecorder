@@ -419,7 +419,7 @@ describe('formatDataLua personal section', () => {
 });
 
 describe('formatDataLua aura sounds', () => {
-  const { sample } = JSON.parse(
+  const { sample, pictures } = JSON.parse(
     fs.readFileSync(
       path.resolve(__dirname, '../../../tools/addon/aura-rules-contract.json'),
       'utf8',
@@ -452,6 +452,28 @@ describe('formatDataLua aura sounds', () => {
         `assert(r.id == "uaaa000001" and r.spellId == 900101 and r.on == "stack")\n` +
         `assert(r.who[1] == "tank" and r.diffs[2] == 16 and r.every == 2)\n` +
         `assert(RoomForty_Data.auraRules.always[1].sound == "Clear")\n`,
+    );
+    const r = spawnSync('lua5.1', [file]);
+    fs.rmSync(file, { force: true });
+    expect(r.stderr.toString()).toBe('');
+    expect(r.status).toBe(0);
+  });
+
+  (lua51.error ? test.skip : test)('pictures arrive whole in lua5.1', () => {
+    const file = path.join(
+      require('os').tmpdir(),
+      `rf-pictures-${process.pid}.lua`,
+    );
+    const auraRules = pictures.sample.auraRules;
+    fs.writeFileSync(
+      file,
+      `${formatDataLua({ ...bundle, auraRules })}\n` +
+        `local rules = RoomForty_Data.auraRules[3009]\n` +
+        `local bar, glow, word = rules[1], rules[2], rules[5]\n` +
+        `assert(bar.show.as == "bar" and bar.look.maxDur == 8 and bar.look.boss == true)\n` +
+        `assert(glow.sound == nil and glow.show.as == "glow" and glow.look.dispel == "Poison")\n` +
+        `assert(word.show.text == "Spread" and word.look.maxDur == 6.5)\n` +
+        `assert(RoomForty_Data.auraRules[3010][1].show.as == "ring")\n`,
     );
     const r = spawnSync('lua5.1', [file]);
     fs.rmSync(file, { force: true });
