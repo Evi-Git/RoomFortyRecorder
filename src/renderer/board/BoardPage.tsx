@@ -12,6 +12,7 @@ import {
   ErrorState,
   LoadingState,
 } from '../components/States/States';
+import { subscribeLive } from '../liveEvents';
 import { usePageTarget } from '../nav/targets';
 import { listBosses } from '../plans/api';
 import { hasModalDialog, isTyping } from '../plans/editor';
@@ -47,38 +48,70 @@ const usePulledBosses = () => {
   );
   React.useEffect(() => {
     let live = true;
-    listBosses().then((r) => {
-      if (live && r.ok)
-        setNames(
-          new Map(r.data.bosses.map((b) => [b.encounterId, b.encounterName])),
-        );
+    let failed = false;
+    const ask = () =>
+      listBosses().then((r) => {
+        if (!live) return;
+        failed = !r.ok;
+        if (r.ok)
+          setNames(
+            new Map(r.data.bosses.map((b) => [b.encounterId, b.encounterName])),
+          );
+      });
+    ask();
+    const stop = subscribeLive(({ event, data }) => {
+      const open = (data as { state?: string } | null)?.state === 'open';
+      if (failed && (event === 'resync' || (event === 'liveStatus' && open)))
+        ask();
     });
     return () => {
       live = false;
+      stop();
     };
   }, []);
   return names;
 };
 
+/** The last answer: one that doesn't come must not end someone's work. */
+const useKnownPermissions = () => {
+  const now = usePermissions();
+  const [known, setKnown] = React.useState(now);
+  if (now && now !== known) setKnown(now);
+  return now ?? known;
+};
+
 const BoardPage = () => {
-  const canEdit = allows(usePermissions(), 'planEditAll');
+  const permissions = useKnownPermissions();
+  // Until we know, as for a raider: nothing of a hidden guide is asked for.
+  const canEdit = permissions !== null && allows(permissions, 'planEditAll');
   const { active } = React.useContext(TabContext);
-  const list = useBoardList();
+  const list = useBoardList(permissions?.viewAs ?? '');
   const names = useBoardPeople();
   const { people } = names;
   const pulled = usePulledBosses();
 
   // ---- Which guide ------------------------------------------------------------------
+  // Read once: another tab may save another one.
+  const [saved] = React.useState(() => local.getString(PREF.boardGuide, ''));
   const [picked, setPicked] = React.useState<string | null>(null);
-  const saved = local.getString(PREF.boardGuide, '');
   const guides = list.guides.filter((g) => canEdit || g.shown);
-  const first = list.bosses[0];
+  // The season's bosses in raid order, then others with pulls or a guide.
+  const bosses = new Map<number, string>(
+    list.bosses.map((b) => [b.encounterId, b.name]),
+  );
+  pulled.forEach((name, id) => {
+    if (!bosses.has(id)) bosses.set(id, name);
+  });
+  const [first] = bosses.keys();
   const guideId =
     picked ??
     (canEdit && parseBoardId(saved) ? saved : undefined) ??
     guides.find((g) => g.id === saved)?.id ??
     guides[0]?.id ??
-    (canEdit && first ? boardId(first.encounterId, 16) : null);
+    (canEdit && first ? boardId(first, 16) : null);
+  // It stays open from here on, whatever else is changed or shared.
+  if (picked === null && guideId && permissions && list.status === 'ready')
+    setPicked(guideId);
   const guide = guides.find((g) => g.id === guideId);
   const at = guideId ? parseBoardId(guideId) : null;
   const pick = (id: string | null) => {
@@ -87,13 +120,6 @@ const BoardPage = () => {
     local.setString(PREF.boardGuide, id);
   };
 
-  // The season's bosses in raid order, then others with pulls or a guide.
-  const bosses = new Map<number, string>(
-    list.bosses.map((b) => [b.encounterId, b.name]),
-  );
-  pulled.forEach((name, id) => {
-    if (!bosses.has(id)) bosses.set(id, name);
-  });
   [...guides, ...(at ? [at] : [])].forEach(({ encounterId }) => {
     if (!bosses.has(encounterId))
       bosses.set(encounterId, `Boss ${encounterId}`);
@@ -352,8 +378,15 @@ const BoardPage = () => {
                 aria-label="Boss"
                 className="h-8 max-w-56 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter"
                 value={at.encounterId}
-                onChange={(e) => pickBoss(Number(e.target.value))}
+                onChange={(e) => {
+                  pickBoss(Number(e.target.value));
+                  // The arrow keys turn pages again.
+                  e.target.blur();
+                }}
               >
+                {!bossOptions.some(([id]) => id === at.encounterId) && (
+                  <option value={at.encounterId}>Pick a boss</option>
+                )}
                 {bossOptions.map(([id, name]) => (
                   <option key={id} value={id}>
                     {name}

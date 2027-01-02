@@ -6,14 +6,17 @@ import { Pages } from '../../../main/types';
 import BoardPage from '../../../renderer/board/BoardPage';
 import { BoardData, EMPTY_BOARD } from '../../../renderer/board/model';
 import { setPageTarget } from '../../../renderer/nav/targets';
+import { TabContext } from '../../../renderer/tabs/tabs';
 
 const mockState = {
+  permissions: null as unknown,
   canEdit: false,
   list: {} as Record<string, unknown>,
   people: {} as Record<string, unknown>,
   data: {} as unknown,
   doc: {} as Record<string, unknown>,
   asked: [] as (string | null)[],
+  pulled: [] as unknown[],
 };
 
 jest.mock('../../../renderer/images', () => ({
@@ -22,11 +25,18 @@ jest.mock('../../../renderer/images', () => ({
   specImages: {},
 }));
 jest.mock('../../../renderer/usePermissions', () => ({
-  usePermissions: () => null,
+  usePermissions: () => mockState.permissions,
   allows: () => mockState.canEdit,
 }));
+jest.mock('../../../renderer/liveEvents', () => ({
+  subscribeLive: () => () => {},
+}));
 jest.mock('../../../renderer/plans/api', () => ({
-  listBosses: () => new Promise(() => {}),
+  // Answers at once: a promise would need an act() in every test.
+  listBosses: () => ({
+    then: (done: (r: unknown) => void) =>
+      done({ ok: true, data: { bosses: mockState.pulled } }),
+  }),
 }));
 jest.mock('../../../renderer/plans/usePlanDoc', () => ({
   useSharedDoc: (_type: string, id: string | null) => {
@@ -106,7 +116,9 @@ const BOSSES = [
 beforeEach(() => {
   localStorage.clear();
   Object.assign(mockState, {
+    permissions: { viewAs: null },
     canEdit: false,
+    pulled: [],
     list: { guides: [entry('9001-16')], bosses: BOSSES },
     people: {},
     data: GUIDE,
@@ -204,4 +216,105 @@ test('names that are not there yet are no "no longer on the roster"', () => {
   render(<BoardPage />);
   expect(screen.queryByText('No longer on the roster')).toBeNull();
   expect(screen.getByText(/Loading the guide/)).toBeTruthy();
+});
+
+const twoGuides = () => {
+  mockState.list = {
+    guides: [entry('9001-16'), entry('9002-16')],
+    bosses: BOSSES,
+  };
+};
+const boss = () => screen.getByLabelText('Boss') as HTMLSelectElement;
+const press = (key: string, on: Element | Window = window) =>
+  fireEvent.keyDown(on, { key });
+
+test('after picking a boss the arrow keys turn pages', () => {
+  twoGuides();
+  render(<BoardPage />);
+  boss().focus();
+  fireEvent.change(boss(), { target: { value: '9002' } });
+  expect(document.activeElement).toBe(document.body);
+  press('ArrowRight', document.body);
+  expect(heading()).toContain('Soak');
+});
+
+test('a guide stays open when another one is shared or saved by another tab', () => {
+  const { rerender } = render(<BoardPage />);
+  press('ArrowRight');
+  // The one changed last comes first.
+  mockState.list = {
+    guides: [entry('9002-16'), entry('9001-16')],
+    bosses: BOSSES,
+  };
+  localStorage.setItem('rf-board-guide', '9002-16');
+  rerender(<BoardPage />);
+  expect(lastAsked()).toBe('9001-16');
+  expect(heading()).toContain('Soak');
+});
+
+test('when the open guide is hidden, the one that is left can be picked', () => {
+  twoGuides();
+  const { rerender } = render(<BoardPage />);
+  fireEvent.change(boss(), { target: { value: '9002' } });
+  mockState.list = { guides: [entry('9001-16')], bosses: BOSSES };
+  rerender(<BoardPage />);
+  expect(screen.getByText(/isn't ready yet/)).toBeTruthy();
+  expect(boss().selectedOptions[0].textContent).toBe('Pick a boss');
+  fireEvent.change(boss(), { target: { value: '9001' } });
+  expect(lastAsked()).toBe('9001-16');
+});
+
+test('without the season list an officer starts from a pulled boss', () => {
+  mockState.canEdit = true;
+  mockState.list = { guides: [], bosses: [] };
+  mockState.pulled = [{ encounterId: 777, encounterName: 'Pulled Boss' }];
+  render(<BoardPage />);
+  expect(options()).toEqual(['Pulled Boss']);
+  expect(lastAsked()).toBe('777-16');
+});
+
+test('no officer until the server says so, and still one when it does not answer', () => {
+  mockState.canEdit = true;
+  mockState.permissions = null;
+  mockState.list = { guides: [entry('9001-16', false)], bosses: BOSSES };
+  localStorage.setItem('rf-board-guide', '9001-16');
+  const { rerender } = render(<BoardPage />);
+  expect(mockState.asked).not.toContain('9001-16');
+  mockState.permissions = { viewAs: null };
+  rerender(<BoardPage />);
+  expect(lastAsked()).toBe('9001-16');
+  mockState.permissions = null;
+  rerender(<BoardPage />);
+  expect(lastAsked()).toBe('9001-16');
+});
+
+test('each guide keeps its own page', () => {
+  twoGuides();
+  render(<BoardPage />);
+  press('ArrowRight');
+  fireEvent.change(boss(), { target: { value: '9002' } });
+  expect(heading()).toContain('Pull');
+});
+
+test('keys turn no pages in a hidden tab, a text field or behind a dialog', () => {
+  const page = (active: boolean) => (
+    <TabContext.Provider value={{ active } as never}>
+      <BoardPage />
+      <input aria-label="Field" />
+    </TabContext.Provider>
+  );
+  const { rerender } = render(page(false));
+  press('ArrowRight');
+  expect(heading()).toContain('Pull');
+  rerender(page(true));
+  press('ArrowRight', screen.getByLabelText('Field'));
+  expect(heading()).toContain('Pull');
+  const dialog = document.createElement('div');
+  dialog.setAttribute('aria-modal', 'true');
+  document.body.append(dialog);
+  press('ArrowRight');
+  expect(heading()).toContain('Pull');
+  dialog.remove();
+  press('ArrowRight');
+  expect(heading()).toContain('Soak');
 });

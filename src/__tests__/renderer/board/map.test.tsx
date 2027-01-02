@@ -221,4 +221,40 @@ describe('the board map', () => {
     expect(onThingDown).toHaveBeenCalledTimes(1);
     expect(onMapDown).toHaveBeenCalledTimes(1);
   });
+
+  it('pans with the left button for a reader, the map following the hand', () => {
+    const ref = React.createRef<BoardMapHandle>();
+    render(map(guide({}), { ref }));
+    const svg = screen.getByRole('group');
+    svg.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 800, height: 450 }) as DOMRect;
+    act(() => ref.current?.zoom(2));
+    expect(viewBox()).toBe('400 225 800 450');
+    fireEvent(svg, pointer('pointerdown', { button: 0, clientX: 100 }));
+    fireEvent(svg, pointer('pointermove', { clientX: 150, clientY: 20 }));
+    expect(viewBox()).toBe('350 205 800 450');
+    fireEvent(svg, pointer('pointerup', {}));
+    fireEvent(svg, pointer('pointermove', { clientX: 300 }));
+    expect(viewBox()).toBe('350 205 800 450');
+  });
+
+  it('draws zones under everyone, and turns what has a direction', () => {
+    const { container } = render(
+      map(
+        guide({
+          i1: { ...at, kind: 'boss', rot: 90 },
+          i2: { ...at, z: 9, kind: 'circle', w: 0.5 },
+          i3: { ...at, z: 2, kind: 'rect', w: 0.1, h: 0.1, rot: 45 },
+        }),
+      ),
+    );
+    const order = [...container.querySelectorAll('[data-thing]')].map((el) =>
+      el.getAttribute('data-thing'),
+    );
+    expect(order).toEqual(['i3', 'i2', 'i1']);
+    expect(
+      container.querySelector('[data-facing]')?.getAttribute('transform'),
+    ).toBe('rotate(90 800 450)');
+    expect(thing(container, 'i3')?.innerHTML).toContain('rotate(45 800 450)');
+  });
 });

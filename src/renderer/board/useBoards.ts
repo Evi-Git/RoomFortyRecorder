@@ -32,7 +32,10 @@ const LOADING: BoardList = {
   error: null,
 };
 
-export const useBoardList = (): BoardList & { reload: () => void } => {
+/** `viewAs`: whose eyes the owner looks through; another one, another list. */
+export const useBoardList = (
+  viewAs = '',
+): BoardList & { reload: () => void } => {
   const [list, setList] = React.useState<BoardList>(LOADING);
   // Only the newest ask counts; unmounting makes all of them old.
   const newest = React.useRef(0);
@@ -78,7 +81,7 @@ export const useBoardList = (): BoardList & { reload: () => void } => {
       stop();
       newest.current += 1;
     };
-  }, [ask]);
+  }, [ask, viewAs]);
 
   const reload = React.useCallback(() => {
     setList((was) => (was.status === 'failed' ? LOADING : was));
@@ -95,12 +98,14 @@ export const useBoardPeople = () => {
     failed: boolean;
   }>({ people: {}, loaded: false, failed: false });
   const newest = React.useRef(0);
+  const failed = React.useRef(false);
 
   const ask = React.useCallback(() => {
     newest.current += 1;
     const mine = newest.current;
     listPeople().then((r) => {
       if (mine !== newest.current) return;
+      failed.current = !r.ok;
       setState((was) =>
         r.ok
           ? { people: r.data.people, loaded: true, failed: false }
@@ -111,8 +116,16 @@ export const useBoardPeople = () => {
 
   React.useEffect(() => {
     ask();
-    const stop = subscribeLive(({ event }) => {
-      if (event === 'resync' || event === 'permissions') ask();
+    const stop = subscribeLive(({ event, data }) => {
+      const open =
+        event === 'liveStatus' &&
+        (data as { state?: string } | null)?.state === 'open';
+      if (
+        event === 'resync' ||
+        event === 'permissions' ||
+        (open && failed.current)
+      )
+        ask();
     });
     return () => {
       stop();
@@ -149,11 +162,6 @@ const keep = (name: string, url: string) => {
 };
 
 const loadPicture = async (name: string) => {
-  const kept = pictures.get(name);
-  if (kept) {
-    keep(name, kept);
-    return kept;
-  }
   const r = await getPicture(name);
   if (!r.ok) return null;
   keep(name, r.data);
@@ -171,8 +179,15 @@ export const usePicture = (name: string | undefined) => {
     url: string | null;
   } | null>(null);
 
-  React.useEffect(() => {
+  // Before the browser paints: a picture we have shows with its page at once.
+  React.useLayoutEffect(() => {
     if (!name) return undefined;
+    const kept = pictures.get(name);
+    if (kept) {
+      keep(name, kept);
+      setGot({ name, attempt, url: kept });
+      return undefined;
+    }
     let live = true;
     loadPicture(name).then((url) => {
       if (live) setGot({ name, attempt, url });

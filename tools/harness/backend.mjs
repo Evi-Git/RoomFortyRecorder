@@ -36,9 +36,7 @@ export const SECRET = 'harness-secret';
 //   seed is unchanged.
 export const serverEnv = (shiftDates = false) => ({
   GUILD_CLOUD_PULLDESK_LOG_DAYS: '0',
-  ...(shiftDates
-    ? { GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic,heroic,normal,lfr' }
-    : {}),
+  ...(shiftDates ? { GUILD_CLOUD_PULLDESK_DIFFICULTIES: 'mythic,heroic,normal,lfr' } : {}),
 });
 
 export const USER = { id: '100000000000000001', name: 'Harness Raider' };
@@ -66,10 +64,7 @@ export const sessionToken = (secret = SECRET) => {
       exp: now + 30 * 24 * 3600,
     }),
   ).toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', secret)
-    .update(body)
-    .digest('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(body).digest('base64url');
   return `${body}.${sig}`;
 };
 
@@ -108,8 +103,7 @@ const STAMP = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?=\s+\d)/;
 const DAY = 86400000;
 const dayOf = (m, d, y) => Date.UTC(y, m - 1, d) / DAY;
 export const makeDateShifter = (daysAgo, today = new Date()) => {
-  const target =
-    dayOf(today.getMonth() + 1, today.getDate(), today.getFullYear()) - daysAgo;
+  const target = dayOf(today.getMonth() + 1, today.getDate(), today.getFullYear()) - daysAgo;
   let delta = null;
   return (line) => {
     const m = STAMP.exec(line);
@@ -152,39 +146,26 @@ export const startBackend = async ({
   if (keep && !reseed && fs.existsSync(marker)) {
     const m = JSON.parse(fs.readFileSync(marker, 'utf8'));
     // Shifted dates go stale (the 120-day window): seed again after 10 days.
-    seeded =
-      m.key === key && (!shiftDates || Date.now() - (m.at ?? 0) < 10 * DAY);
+    seeded = m.key === key && (!shiftDates || Date.now() - (m.at ?? 0) < 10 * DAY);
   }
   if (keep && !seeded) await fsp.rm(root, { recursive: true, force: true });
   const storage = path.join(root, 'server');
   const userData = path.join(root, 'userdata');
   const logDir = path.join(root, 'wowlogs');
-  for (const d of [storage, userData, logDir])
-    await fsp.mkdir(d, { recursive: true });
+  for (const d of [storage, userData, logDir]) await fsp.mkdir(d, { recursive: true });
 
   // People who have signed in, for the Admin page's Members list (the
   // harness user's own token is minted, not a real sign-in). Written before
   // the server starts; an existing list is left alone.
   const stateFile = path.join(storage, 'state.json');
-  const saved = fs.existsSync(stateFile)
-    ? JSON.parse(fs.readFileSync(stateFile, 'utf8'))
-    : {};
+  const saved = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : {};
   if (!saved.knownUsers || !Object.keys(saved.knownUsers).length) {
     const now = Math.floor(Date.now() / 1000);
     saved.knownUsers = {
       [USER.id]: { userName: USER.name, lastLogin: now - 600 },
-      '100000000000000002': {
-        userName: 'Fixture Raider',
-        lastLogin: now - 3 * 3600,
-      },
-      '100000000000000003': {
-        userName: 'Fixture Healer',
-        lastLogin: now - 5 * 86400,
-      },
-      '100000000000000004': {
-        userName: 'Fixture Trial',
-        lastLogin: now - 9 * 86400,
-      },
+      '100000000000000002': { userName: 'Fixture Raider', lastLogin: now - 3 * 3600 },
+      '100000000000000003': { userName: 'Fixture Healer', lastLogin: now - 5 * 86400 },
+      '100000000000000004': { userName: 'Fixture Trial', lastLogin: now - 9 * 86400 },
     };
     saved.revokedUsers = { '100000000000000004': now - 86400 };
     fs.writeFileSync(stateFile, JSON.stringify(saved));
@@ -206,11 +187,7 @@ export const startBackend = async ({
   };
   const child = spawn(
     process.execPath,
-    [
-      '--import',
-      pathToFileURL(path.join(here, 'aws-stub.mjs')).href,
-      path.join(repo, 'guild-cloud-server/server.mjs'),
-    ],
+    ['--import', pathToFileURL(path.join(here, 'aws-stub.mjs')).href, path.join(repo, 'guild-cloud-server/server.mjs')],
     { env, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   const serverLog = [];
@@ -224,9 +201,7 @@ export const startBackend = async ({
 
   // The app's PullDesk, pointed at this server.
   process.env.WCR_CLOUD_API_URL = `${base}/api`;
-  const mod = await import(
-    `${pathToFileURL(path.join(out, 'node/pulldesk.mjs')).href}?${Date.now()}`
-  );
+  const mod = await import(`${pathToFileURL(path.join(out, 'node/pulldesk.mjs')).href}?${Date.now()}`);
   const st = mod.state();
   Object.assign(st, {
     apiUrl: `${base}/api`,
@@ -272,15 +247,12 @@ const seed = async (backend, logsDir, files, logDir, shiftDates) => {
     if (shiftDates) {
       const shift = makeDateShifter(i * 2 + 1);
       const rl = readline.createInterface({
-        input: fs
-          .createReadStream(path.join(logsDir, f.name))
-          .pipe(zlib.createGunzip()),
+        input: fs.createReadStream(path.join(logsDir, f.name)).pipe(zlib.createGunzip()),
         crlfDelay: Infinity,
       });
       const outFile = fs.createWriteStream(path.join(logDir, name));
       for await (const line of rl) {
-        if (!outFile.write(`${shift(line)}\n`))
-          await new Promise((r) => outFile.once('drain', r));
+        if (!outFile.write(`${shift(line)}\n`)) await new Promise((r) => outFile.once('drain', r));
       }
       await new Promise((r) => outFile.end(r));
     } else {
@@ -293,12 +265,7 @@ const seed = async (backend, logsDir, files, logDir, shiftDates) => {
     const scan = await handle({ action: 'scanLog', file: name });
     if (!scan.ok) throw new Error(`scanLog ${name}: ${scan.error}`);
     const bosses = scan.data.map((b) => `${b.encounterId}:${b.difficultyId}`);
-    const start = await handle({
-      action: 'backfillLog',
-      file: name,
-      bosses,
-      hints: [],
-    });
+    const start = await handle({ action: 'backfillLog', file: name, bosses, hints: [] });
     if (!start.ok) throw new Error(`backfillLog ${name}: ${start.error}`);
     for (;;) {
       await new Promise((r) => setTimeout(r, 500));
@@ -327,7 +294,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     reseed: process.argv.includes('--reseed'),
     shiftDates: process.argv.includes('--shift-dates'),
   });
-  console.log(
-    `guild server on ${b.base} (storage ${b.storage}); Ctrl+C to stop`,
-  );
+  console.log(`guild server on ${b.base} (storage ${b.storage}); Ctrl+C to stop`);
 }

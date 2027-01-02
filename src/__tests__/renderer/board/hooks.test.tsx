@@ -203,4 +203,47 @@ describe('usePicture', () => {
     expect(result.current.failed).toBe(false);
     expect(result.current.url).toBe('data:a');
   });
+
+  it('keeps the last 12', async () => {
+    mocked.getPicture.mockImplementation(async (name) => url(name));
+    const { result, rerender } = renderHook(({ name }) => usePicture(name), {
+      initialProps: { name: 'p0' },
+    });
+    const show = async (name: string) => {
+      rerender({ name });
+      await settle();
+      expect(result.current.url).toBe(`data:${name}`);
+    };
+    for (let i = 0; i < 13; i += 1) await show(`p${i}`);
+    mocked.getPicture.mockClear();
+    await show('p1');
+    expect(mocked.getPicture).not.toHaveBeenCalled();
+    await show('p0');
+    expect(mocked.getPicture).toHaveBeenCalledTimes(1);
+  });
+});
+
+test('another "view as", another list', async () => {
+  mocked.listBoards.mockResolvedValue(boards('1-16'));
+  const { rerender } = renderHook(({ as }) => useBoardList(as), {
+    initialProps: { as: '' },
+  });
+  await settle();
+  const before = mocked.listBoards.mock.calls.length;
+  rerender({ as: 'raider' });
+  await settle();
+  expect(mocked.listBoards).toHaveBeenCalledTimes(before + 1);
+});
+
+test('names that failed come with the connection', async () => {
+  mocked.listPeople.mockResolvedValueOnce(no());
+  const { result } = renderHook(() => useBoardPeople());
+  await settle();
+  expect(result.current.failed).toBe(true);
+  mocked.listPeople.mockResolvedValue(names('Fixture'));
+  await emit('liveStatus', { state: 'open' });
+  expect(result.current.loaded).toBe(true);
+  const asked = mocked.listPeople.mock.calls.length;
+  await emit('liveStatus', { state: 'open' });
+  expect(mocked.listPeople).toHaveBeenCalledTimes(asked);
 });
