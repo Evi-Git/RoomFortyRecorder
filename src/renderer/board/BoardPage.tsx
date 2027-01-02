@@ -1,0 +1,403 @@
+// [RoomFortyRecorder] Strategy board: one guide per boss and difficulty, made
+// of pages with a map and a text. This is the shell: which guide and page,
+// "My jobs" and the keys. The map is BoardMap.tsx; docs/StrategyBoard.md.
+import React from 'react';
+import { ChevronLeft, ChevronRight, UserRoundCheck } from 'lucide-react';
+import { Pages } from 'main/types';
+import { Button } from '../components/Button/Button';
+import { PageHeader } from '../components/PageHeader/PageHeader';
+import { Segmented } from '../components/Segmented/Segmented';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '../components/States/States';
+import { usePageTarget } from '../nav/targets';
+import { listBosses } from '../plans/api';
+import { hasModalDialog, isTyping } from '../plans/editor';
+import SyncStatus from '../plans/SyncStatus';
+import { useSharedDoc } from '../plans/usePlanDoc';
+import { local, PREF } from '../prefs';
+import { TabContext } from '../tabs/tabs';
+import { allows, usePermissions } from '../usePermissions';
+import { BoardMap, BoardMapHandle, ZoomButtons } from './BoardMap';
+import {
+  BOARD_TYPE,
+  BoardData,
+  boardId,
+  DIFFICULTIES,
+  DIFFICULTY_LABEL,
+  EMPTY_BOARD,
+  mineOf,
+  myPages,
+  parseBoardId,
+  sortedPages,
+} from './model';
+import PageList from './PageList';
+import RichText from './RichText';
+import { useBoardList, useBoardPeople, usePicture } from './useBoards';
+
+const OLD =
+  'The guild server needs an update for strategy guides. Ask the owner to run the server update.';
+
+/** Names of the bosses the guild has pulled, for ones outside the season's list. */
+const usePulledBosses = () => {
+  const [names, setNames] = React.useState<ReadonlyMap<number, string>>(
+    new Map(),
+  );
+  React.useEffect(() => {
+    let live = true;
+    listBosses().then((r) => {
+      if (live && r.ok)
+        setNames(
+          new Map(r.data.bosses.map((b) => [b.encounterId, b.encounterName])),
+        );
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return names;
+};
+
+const BoardPage = () => {
+  const canEdit = allows(usePermissions(), 'planEditAll');
+  const { active } = React.useContext(TabContext);
+  const list = useBoardList();
+  const names = useBoardPeople();
+  const { people } = names;
+  const pulled = usePulledBosses();
+
+  // ---- Which guide ------------------------------------------------------------------
+  const [picked, setPicked] = React.useState<string | null>(null);
+  const saved = local.getString(PREF.boardGuide, '');
+  const guides = list.guides.filter((g) => canEdit || g.shown);
+  const first = list.bosses[0];
+  const guideId =
+    picked ??
+    (canEdit && parseBoardId(saved) ? saved : undefined) ??
+    guides.find((g) => g.id === saved)?.id ??
+    guides[0]?.id ??
+    (canEdit && first ? boardId(first.encounterId, 16) : null);
+  const guide = guides.find((g) => g.id === guideId);
+  const at = guideId ? parseBoardId(guideId) : null;
+  const pick = (id: string | null) => {
+    if (!id) return;
+    setPicked(id);
+    local.setString(PREF.boardGuide, id);
+  };
+
+  // The season's bosses in raid order, then others with pulls or a guide.
+  const bosses = new Map<number, string>(
+    list.bosses.map((b) => [b.encounterId, b.name]),
+  );
+  pulled.forEach((name, id) => {
+    if (!bosses.has(id)) bosses.set(id, name);
+  });
+  [...guides, ...(at ? [at] : [])].forEach(({ encounterId }) => {
+    if (!bosses.has(encounterId))
+      bosses.set(encounterId, `Boss ${encounterId}`);
+  });
+  const hasGuide = (encounterId: number, difficultyId?: number) =>
+    guides.some(
+      (g) =>
+        g.encounterId === encounterId &&
+        (difficultyId === undefined || g.difficultyId === difficultyId),
+    );
+  const bossOptions = [...bosses].filter(([id]) => canEdit || hasGuide(id));
+  const difficulties = DIFFICULTIES.filter((d) =>
+    at && canEdit && d !== 17 ? true : at && hasGuide(at.encounterId, d),
+  );
+  const pickBoss = (encounterId: number) => {
+    const same = at && boardId(encounterId, at.difficultyId);
+    const other = guides.find((g) => g.encounterId === encounterId)?.id;
+    pick(
+      same && (canEdit || hasGuide(encounterId, at.difficultyId))
+        ? same
+        : (other ?? null),
+    );
+  };
+
+  // Raiders only ask for a guide they may open: the list says which.
+  const openId = list.status === 'ready' && (canEdit || guide) ? guideId : null;
+  const doc = useSharedDoc<BoardData>(BOARD_TYPE, openId, EMPTY_BOARD);
+  const data = doc.data;
+
+  // ---- Which page -------------------------------------------------------------------
+  const [onlyMine, setOnlyMineState] = React.useState(() =>
+    local.getFlag(PREF.boardMine, false),
+  );
+  const setOnlyMine = (on: boolean) => {
+    setOnlyMineState(on);
+    local.setFlag(PREF.boardMine, on);
+  };
+  const mine = React.useMemo(() => mineOf(data, people), [data, people]);
+  const marked = React.useMemo(() => myPages(data, mine), [data, mine]);
+  const pages = sortedPages(data);
+  const visible = pages.filter(([id]) => !onlyMine || marked.has(id));
+  const [pagePick, setPagePick] = React.useState<{
+    guide: string;
+    page: string;
+  } | null>(null);
+  const wanted = pagePick?.guide === guideId ? pagePick.page : null;
+  const current =
+    visible.find(([id]) => id === wanted)?.[0] ?? visible[0]?.[0] ?? null;
+  const page = current ? data.pages[current] : undefined;
+  const pickPage = (id: string) => {
+    if (guideId) setPagePick({ guide: guideId, page: id });
+  };
+  const index = visible.findIndex(([id]) => id === current);
+  const step = (by: number) => {
+    const next = visible[index + by];
+    if (next) pickPage(next[0]);
+  };
+  const picture = usePicture(page?.pic);
+  const map = React.useRef<BoardMapHandle>(null);
+
+  usePageTarget(Pages.Board, (target) => {
+    const id = boardId(target.encounterId, target.difficultyId);
+    pick(id);
+    if (id && target.pageId) setPagePick({ guide: id, page: target.pageId });
+    if (target.mine !== undefined) setOnlyMine(target.mine);
+  });
+
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!active || e.defaultPrevented || isTyping(e.target)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || hasModalDialog()) return;
+      const by = {
+        ArrowLeft: -1,
+        ArrowUp: -1,
+        PageUp: -1,
+        ArrowRight: 1,
+        ArrowDown: 1,
+        PageDown: 1,
+      }[e.key];
+      if (!by || !visible.length) return;
+      e.preventDefault();
+      step(by);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // ---- Render -------------------------------------------------------------------------
+  const ready = doc.status === 'ready' && openId !== null;
+  const myGroups = [...mine.gids].map((gid) => `@{${gid}}`).join(' ');
+
+  let body: React.ReactNode;
+  if (list.status === 'old') body = <EmptyState>{OLD}</EmptyState>;
+  else if (list.status === 'failed')
+    body = (
+      <ErrorState
+        error={list.error ?? ''}
+        what="Couldn't load the strategy guides"
+        onRetry={list.reload}
+      />
+    );
+  else if (list.status === 'loading')
+    body = <LoadingState label="Loading the strategy guides…" />;
+  else if (!guideId || (!canEdit && !guide))
+    body = (
+      <EmptyState>
+        {canEdit
+          ? "No bosses yet. They come from Warcraft Logs' raid list, or from a first pull."
+          : guides.length
+            ? "This guide isn't ready yet. Pick another boss above."
+            : 'No strategy guides yet. A guide shows up here when an officer shares it.'}
+      </EmptyState>
+    );
+  else if (doc.status === 'failed')
+    body = (
+      <ErrorState
+        error={doc.error ?? ''}
+        what="Couldn't load this guide"
+        onRetry={doc.reload}
+      />
+    );
+  else if (!names.loaded && names.failed)
+    // Without them everyone would be "no longer on the roster".
+    body = (
+      <ErrorState
+        error=""
+        what="Couldn't load the raiders' names"
+        onRetry={names.reload}
+      />
+    );
+  else if (!ready || !names.loaded)
+    body = <LoadingState label="Loading the guide…" />;
+  else if (!pages.length)
+    body = (
+      <EmptyState>
+        {canEdit
+          ? 'No guide for this boss yet.'
+          : 'This guide has no pages yet.'}
+      </EmptyState>
+    );
+  else
+    body = (
+      <div className="flex min-h-0 flex-1 gap-4">
+        <div className="w-48 shrink-0 overflow-y-auto">
+          <PageList
+            data={data}
+            current={current}
+            onPick={pickPage}
+            marked={marked}
+            only={onlyMine}
+          />
+        </div>
+        {page && current ? (
+          <section
+            aria-label={page.title || 'Page'}
+            className="flex min-w-0 flex-1 flex-col gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <h2 className="m-0 min-w-0 flex-1 truncate font-display text-lg font-semibold text-foreground-lighter">
+                {page.title ||
+                  `Page ${pages.findIndex(([id]) => id === current) + 1}`}
+                {page.phase && (
+                  <span className="ml-2 text-sm font-normal text-foreground">
+                    {page.phase}
+                  </span>
+                )}
+              </h2>
+              <ZoomButtons map={map} />
+              <span aria-hidden="true" className="h-4 w-px bg-panel-line" />
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-label="Previous page"
+                title="Previous page (left arrow)"
+                disabled={index <= 0}
+                onClick={() => step(-1)}
+              >
+                <ChevronLeft size={16} />
+              </Button>
+              <span className="num text-xs text-foreground">
+                {index + 1} / {visible.length}
+              </span>
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-label="Next page"
+                title="Next page (right arrow)"
+                disabled={index >= visible.length - 1}
+                onClick={() => step(1)}
+              >
+                <ChevronRight size={16} />
+              </Button>
+            </div>
+            {page.pic && picture.failed && (
+              <p role="alert" className="m-0 text-[13px] text-warning">
+                The map picture didn&apos;t load.{' '}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={picture.retry}
+                >
+                  Try again
+                </button>
+              </p>
+            )}
+            <div className="min-h-0 flex-1">
+              <BoardMap
+                ref={map}
+                data={data}
+                pageId={current}
+                people={people}
+                mine={mine}
+                lit={onlyMine}
+                picture={picture.url}
+                label={`Map of ${page.title || 'this page'}`}
+              />
+            </div>
+            {page.text && (
+              <RichText
+                className="max-h-[32%] shrink-0 overflow-y-auto rounded-md border border-panel-line bg-panel px-3 py-2 text-sm leading-6 text-foreground-lighter"
+                text={page.text}
+                people={people}
+                groups={data.groups}
+                mine={mine}
+              />
+            )}
+          </section>
+        ) : (
+          <div className="flex-1">
+            <EmptyState>
+              {mine.cids.size === 0
+                ? 'None of your characters are on the roster, so your jobs can’t be found. Ask an officer to add you.'
+                : 'No page of this guide has a job for you.'}
+            </EmptyState>
+          </div>
+        )}
+      </div>
+    );
+
+  return (
+    <main
+      aria-label="Strategy"
+      className="flex h-full w-full flex-col gap-y-3 overflow-hidden px-7 pb-5 pt-5 text-foreground-lighter"
+    >
+      <PageHeader
+        title="Strategy"
+        actions={
+          list.status === 'ready' &&
+          at &&
+          bossOptions.length > 0 && (
+            <>
+              {(canEdit || doc.offline) && (
+                <SyncStatus doc={doc} testId="board-sync" />
+              )}
+              <select
+                aria-label="Boss"
+                className="h-8 max-w-56 rounded-md border border-panel-line bg-panel px-2 text-sm text-foreground-lighter"
+                value={at.encounterId}
+                onChange={(e) => pickBoss(Number(e.target.value))}
+              >
+                {bossOptions.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                    {canEdit && hasGuide(id) ? ' •' : ''}
+                  </option>
+                ))}
+              </select>
+              <Segmented
+                label="Difficulty"
+                size="sm"
+                items={difficulties.map((d) => ({
+                  key: String(d),
+                  label: DIFFICULTY_LABEL[d],
+                }))}
+                value={String(at.difficultyId)}
+                onChange={(d) => pick(boardId(at.encounterId, Number(d)))}
+              />
+              <Button
+                variant={onlyMine ? 'default' : 'outline'}
+                size="sm"
+                aria-pressed={onlyMine}
+                onClick={() => setOnlyMine(!onlyMine)}
+              >
+                <UserRoundCheck size={16} className="mr-1.5" />
+                My jobs
+              </Button>
+            </>
+          )
+        }
+      />
+      {ready && names.loaded && onlyMine && myGroups && (
+        <div className="flex items-center gap-2 text-[13px] text-foreground">
+          You are in
+          <RichText
+            text={myGroups}
+            people={people}
+            groups={data.groups}
+            mine={mine}
+          />
+        </div>
+      )}
+      {body}
+    </main>
+  );
+};
+
+export default BoardPage;

@@ -136,6 +136,22 @@ describe('useSharedDoc', () => {
     expect(result.current.data).toEqual({ a: 2 });
   });
 
+  it('follows a strategy guide again when one is hidden or shown', async () => {
+    const guide = renderHook(() => useSharedDoc('boards', 'x', EMPTY));
+    await waitFor(() => expect(guide.result.current.status).toBe('ready'));
+    mocked.subscribeDocs.mockClear();
+    mocked.docOpsSince.mockClear();
+    await act(async () => emit('boards'));
+    expect(mocked.subscribeDocs).toHaveBeenCalledTimes(1);
+    expect(mocked.docOpsSince).toHaveBeenCalledTimes(1);
+    guide.unmount();
+    const plan = renderHook(() => useSharedDoc('plan', 'x', EMPTY));
+    await waitFor(() => expect(plan.result.current.status).toBe('ready'));
+    mocked.subscribeDocs.mockClear();
+    await act(async () => emit('boards'));
+    expect(mocked.subscribeDocs).not.toHaveBeenCalled();
+  });
+
   it('does not load or subscribe without a document id', () => {
     renderHook(() => useSharedDoc('roster', null, EMPTY));
     expect(mocked.getDoc).not.toHaveBeenCalled();

@@ -145,6 +145,11 @@ const WHOLE_ITEMS: Record<string, readonly (readonly string[])[]> = {
     ['rules', '*'],
     ['pictures', '*'],
   ],
+  boards: [
+    ['pages', '*'],
+    ['items', '*'],
+    ['groups', '*'],
+  ],
   wishlist: [
     ['chars', '*'],
     ['chars', '*', 'items', '*'],

@@ -166,7 +166,13 @@ const topRankings = (req) => {
       retrying: rows.filter((r) => r.attempt > 1).length,
     },
     waiting: count('waiting')
-      ? { resumesAt: RESUMES_AT, reason: mode === 'member' ? 'Your hourly Top logs limit' : 'Warcraft Logs hourly limit' }
+      ? {
+          resumesAt: RESUMES_AT,
+          reason:
+            mode === 'member'
+              ? 'Your hourly Top logs limit'
+              : 'Warcraft Logs hourly limit',
+        }
       : null,
     cooldowns: COOLDOWNS,
   };
@@ -305,7 +311,13 @@ const talentTree = (req) => ({
       type: i % 3 === 0 ? 'single' : 'PASSIVE',
       maxRank: 1 + (i % 2),
       next: i % 5 < 4 ? [1001 + i + 1] : [],
-      entries: [{ entryId: 2001 + i, spellId: 990001 + i, name: i ? `Fixture Talent ${i}` : 'Fixture Resilience' }],
+      entries: [
+        {
+          entryId: 2001 + i,
+          spellId: 990001 + i,
+          name: i ? `Fixture Talent ${i}` : 'Fixture Resilience',
+        },
+      ],
     })),
     spec: Array.from({ length: 9 }, (_, i) => ({
       id: 3001 + i,
@@ -314,7 +326,13 @@ const talentTree = (req) => ({
       type: 'single',
       maxRank: 1,
       next: [],
-      entries: [{ entryId: 4001 + i, spellId: 991001 + i, name: `Fixture Spec Talent ${i}` }],
+      entries: [
+        {
+          entryId: 4001 + i,
+          spellId: 991001 + i,
+          name: `Fixture Spec Talent ${i}`,
+        },
+      ],
     })),
     hero: [],
   },

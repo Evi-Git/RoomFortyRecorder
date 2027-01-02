@@ -9,7 +9,10 @@ export const makeHelpers = (page) => {
     /** Click the first visible element with exactly this text. */
     async click(text, opts = {}) {
       const root = opts.in ? page.locator(opts.in) : page;
-      const loc = typeof text === 'string' ? root.getByText(text, { exact: opts.exact ?? true }) : root.getByText(text);
+      const loc =
+        typeof text === 'string'
+          ? root.getByText(text, { exact: opts.exact ?? true })
+          : root.getByText(text);
       await loc.nth(opts.nth ?? 0).click({ timeout: opts.timeout ?? T });
       await h.settle();
     },
@@ -17,18 +20,30 @@ export const makeHelpers = (page) => {
     async nav(text) {
       // Menu items are role=button; their name can carry a badge ("Raids 7").
       const esc = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      await sidebar().getByRole('button', { name: new RegExp(`^${esc}( |$)`) }).first().click({ timeout: T });
+      await sidebar()
+        .getByRole('button', { name: new RegExp(`^${esc}( |$)`) })
+        .first()
+        .click({ timeout: T });
       await h.settle();
     },
     async role(role, name, opts = {}) {
-      await page.getByRole(role, { name, exact: opts.exact ?? true }).nth(opts.nth ?? 0).click({ timeout: T });
+      await page
+        .getByRole(role, { name, exact: opts.exact ?? true })
+        .nth(opts.nth ?? 0)
+        .click({ timeout: T });
       await h.settle();
     },
     async text(text, opts = {}) {
-      await page.getByText(text, { exact: opts.exact ?? false }).first().waitFor({ timeout: opts.timeout ?? T });
+      await page
+        .getByText(text, { exact: opts.exact ?? false })
+        .first()
+        .waitFor({ timeout: opts.timeout ?? T });
     },
     async gone(text, opts = {}) {
-      await page.getByText(text, { exact: false }).first().waitFor({ state: 'hidden', timeout: opts.timeout ?? T });
+      await page
+        .getByText(text, { exact: false })
+        .first()
+        .waitFor({ state: 'hidden', timeout: opts.timeout ?? T });
     },
     /** Wait until nothing is loading, then let the layout settle. */
     async settle(ms = 350) {
@@ -37,10 +52,14 @@ export const makeHelpers = (page) => {
       // the Dashboard with no pulls said "Still analyzing" for ever), so say
       // so instead of only being slow.
       const loading = page.locator('[data-state="loading"]:visible').first();
-      await loading.waitFor({ state: 'hidden', timeout: 120000 }).catch(async () => {
-        const label = await loading.innerText().catch(() => '');
-        console.warn(`[harness] still loading after 120 s: ${label.slice(0, 80) || '(no text)'}`);
-      });
+      await loading
+        .waitFor({ state: 'hidden', timeout: 120000 })
+        .catch(async () => {
+          const label = await loading.innerText().catch(() => '');
+          console.warn(
+            `[harness] still loading after 120 s: ${label.slice(0, 80) || '(no text)'}`,
+          );
+        });
       await page.waitForTimeout(ms);
     },
     /** Wait for the Logs explorer to finish loading a pull. */
@@ -48,7 +67,10 @@ export const makeHelpers = (page) => {
       await h.settle(100);
       // A table, or an empty/failed state; some tabs show neither (charts).
       await page
-        .waitForSelector('table tbody tr, [data-state="failed"], [data-state="empty"]', { timeout: 8000 })
+        .waitForSelector(
+          'table tbody tr, [data-state="failed"], [data-state="empty"]',
+          { timeout: 8000 },
+        )
         .catch(() => {});
       await page.waitForTimeout(500);
     },
@@ -90,8 +112,8 @@ export const makeHelpers = (page) => {
       }
       const cap = 8 * 1024 * 1024;
       const fits = full.filter((p) => (p.fullBytes ?? 0) <= cap);
-      const target = (fits.length ? fits : full).sort(
-        (a, b) => (fits.length ? b.fullBytes - a.fullBytes : a.fullBytes - b.fullBytes),
+      const target = (fits.length ? fits : full).sort((a, b) =>
+        fits.length ? b.fullBytes - a.fullBytes : a.fullBytes - b.fullBytes,
       )[0];
       const label = (iso) =>
         new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', {
@@ -117,15 +139,29 @@ export const makeHelpers = (page) => {
         await prev.click();
         await h.settle(150);
       }
-      if ((await night()) !== want) throw new Error(`harness: could not reach the night ${want} in the Logs page`);
-      const diff = { 14: 'Normal', 15: 'Heroic', 16: 'Mythic', 17: 'LFR', 233: 'Mythic' }[target.difficultyId];
-      const diffBtn = page.getByRole('button', { name: diff, exact: false }).filter({ hasText: new RegExp(`^${diff}$`) });
+      if ((await night()) !== want)
+        throw new Error(
+          `harness: could not reach the night ${want} in the Logs page`,
+        );
+      const diff = {
+        14: 'Normal',
+        15: 'Heroic',
+        16: 'Mythic',
+        17: 'LFR',
+        233: 'Mythic',
+      }[target.difficultyId];
+      const diffBtn = page
+        .getByRole('button', { name: diff, exact: false })
+        .filter({ hasText: new RegExp(`^${diff}$`) });
       if (await diffBtn.count()) {
         await diffBtn.first().click();
         await h.settle(150);
       }
       // The boss strip's buttons are titled "<boss> — <result> · N pulls".
-      await page.locator(`button[title^="${target.encounterName} —"]`).first().click({ timeout: T });
+      await page
+        .locator(`button[title^="${target.encounterName} —"]`)
+        .first()
+        .click({ timeout: T });
       await h.settle(150);
       // The boss's first pull is opened on its own (its tab title shows it).
       await h.logsLoaded();
@@ -134,17 +170,37 @@ export const makeHelpers = (page) => {
     /** Throws when the Logs table on screen has no rows. */
     async expectRows(what) {
       const rows = await page.locator('table tbody tr').count();
-      if (!rows) throw new Error(`harness: ${what} shows no table rows (does the seeded pull's full log have this data?)`);
+      if (!rows)
+        throw new Error(
+          `harness: ${what} shows no table rows (does the seeded pull's full log have this data?)`,
+        );
       return rows;
     },
     /** Pick a night in the (open or closed) calendar popover: 'YYYY-MM-DD'. */
     async pickNight(iso, trigger) {
       const [y, m, d] = iso.split('-').map(Number);
-      await page.getByText(trigger, { exact: false }).first().click({ timeout: T });
-      const month = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+      await page
+        .getByText(trigger, { exact: false })
+        .first()
+        .click({ timeout: T });
+      const month = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', {
+        month: 'long',
+        timeZone: 'UTC',
+      });
       for (let i = 0; i < 24; i++) {
-        if (await page.getByText(`${month} ${y}`, { exact: true }).first().isVisible().catch(() => false)) break;
-        const shown = await page.locator('[role="dialog"]').locator('text=/^[A-Z][a-z]+ \\d{4}$/').first().innerText();
+        if (
+          await page
+            .getByText(`${month} ${y}`, { exact: true })
+            .first()
+            .isVisible()
+            .catch(() => false)
+        )
+          break;
+        const shown = await page
+          .locator('[role="dialog"]')
+          .locator('text=/^[A-Z][a-z]+ \\d{4}$/')
+          .first()
+          .innerText();
         const cur = new Date(`${shown} 1 UTC`);
         const back = cur.getTime() > Date.UTC(y, m - 1, 1);
         // The month arrows flank the heading: first and second buttons in the popover.
@@ -152,7 +208,10 @@ export const makeHelpers = (page) => {
         await arrows.nth(back ? 0 : 1).click();
         await page.waitForTimeout(100);
       }
-      await page.locator(`[role="dialog"] >> text=/^${d}$/`).first().click({ timeout: T });
+      await page
+        .locator(`[role="dialog"] >> text=/^${d}$/`)
+        .first()
+        .click({ timeout: T });
       await page.waitForTimeout(500);
     },
     async key(k) {
@@ -160,9 +219,14 @@ export const makeHelpers = (page) => {
       await h.settle(200);
     },
     /** Push a state change as the main process would. */
-    emit: (channel, ...args) => page.evaluate(([c, a]) => window.__harness.emit(c, ...a), [channel, args]),
+    emit: (channel, ...args) =>
+      page.evaluate(
+        ([c, a]) => window.__harness.emit(c, ...a),
+        [channel, args],
+      ),
     /** Override a mock answer with a JSON value (channel or 'pullDesk:action'). */
-    answer: (key, value) => page.evaluate(([k, v]) => window.__harness.answer(k, v), [key, value]),
+    answer: (key, value) =>
+      page.evaluate(([k, v]) => window.__harness.answer(k, v), [key, value]),
   };
   return h;
 };

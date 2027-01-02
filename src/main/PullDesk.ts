@@ -268,6 +268,10 @@ export type PullDeskRequest =
   | { action: 'planBosses' }
   | { action: 'planDebuffs'; encounterId: number; difficultyId: number }
   | { action: 'auraList' }
+  | { action: 'boardsList' }
+  | { action: 'boardPeople' }
+  | { action: 'boardPic'; name: string }
+  | { action: 'boardPicUpload'; data: string }
   | { action: 'planItems'; ids: number[] }
   | { action: 'planRoster'; encounterId: number; difficultyId: number }
   | { action: 'rosterReport' }
@@ -314,6 +318,10 @@ export type PullDeskResponse =
   | { ok: true; data: unknown }
   // `status`: the guild server's HTTP status, when it answered (wave 2b).
   | { ok: false; error: string; signedOut?: boolean; status?: number };
+
+/** A map picture's name on the guild server, and the biggest it takes. */
+const BOARD_PIC_NAME = /^[a-f0-9]{64}\.(png|jpg|webp)$/;
+const BOARD_PIC_BYTES = 3 * 1024 * 1024;
 
 export default class PullDesk {
   private static instance: PullDesk;
@@ -1360,6 +1368,20 @@ export default class PullDesk {
     }
   }
 
+  /** A strategy board map picture as a data: URL; kept nowhere on disk. */
+  private async boardPicture(client: CloudClient, name: string) {
+    const ext = BOARD_PIC_NAME.exec(name)?.[1];
+    if (!ext) throw new Error('Not a map picture');
+    const data = await client.pullDeskRequest<ArrayBuffer>(
+      'get',
+      `/pic/${name}`,
+      undefined,
+      { area: 'boards', responseType: 'arraybuffer', timeout: 60000 },
+    );
+    const type = ext === 'jpg' ? 'jpeg' : ext;
+    return `data:image/${type};base64,${Buffer.from(data).toString('base64')}`;
+  }
+
   /**
    * Coaching clip: cut 5 s before the moment to 25 s after, upload it, and
    * have the bot post it with the note and a preview frame.
@@ -1834,6 +1856,27 @@ export default class PullDesk {
       // documents (docGet/docOps with type 'auras').
       case 'auraList':
         return client.pullDeskRequest('get', '', undefined, { area: 'auras' });
+      // The strategy board (boards.mjs); the guides themselves are shared
+      // documents (docGet/docOps with type 'boards').
+      case 'boardsList':
+        return client.pullDeskRequest('get', '', undefined, { area: 'boards' });
+      case 'boardPeople':
+        return client.pullDeskRequest('get', '/people', undefined, {
+          area: 'boards',
+        });
+      case 'boardPic':
+        return this.boardPicture(client, String(request.name));
+      case 'boardPicUpload': {
+        const bytes = Buffer.from(String(request.data), 'base64');
+        if (bytes.length > BOARD_PIC_BYTES) {
+          throw new Error('A map picture can be at most 3 MB');
+        }
+        return client.pullDeskRequest('post', '/pic', bytes, {
+          area: 'boards',
+          contentType: 'application/octet-stream',
+          timeout: 60000,
+        });
+      }
       case 'planItems':
         return client.pullDeskRequest(
           'post',

@@ -385,6 +385,8 @@ enum Pages {
   'Loot',
   // [RoomFortyRecorder] Updates: app, addon and guild server. Appended.
   'Updates',
+  // [RoomFortyRecorder] Strategy: the boss strategy board. Appended.
+  'Board',
 }
 
 /**

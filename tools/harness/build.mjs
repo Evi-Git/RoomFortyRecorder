@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const nm = path.join(repo, 'node_modules');
-const fallbackNm = '/opt/npm-tools/node_modules';
+const fallbackNm = process.env.HARNESS_TOOLS ?? '/opt/npm-tools/node_modules';
 
 export const resolveTool = (name) => {
   for (const base of [nm, fallbackNm]) {

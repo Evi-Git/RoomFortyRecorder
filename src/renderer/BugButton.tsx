@@ -28,6 +28,7 @@ const PAGE_NAMES: Record<number, string> = {
   [Pages.Logs]: 'Logs',
   [Pages.TopLogs]: 'Top logs',
   [Pages.Plans]: 'Cooldown plans',
+  [Pages.Board]: 'Strategy',
   [Pages.Roster]: 'Roster',
   [Pages.Calendar]: 'Calendar',
   [Pages.Loot]: 'Loot',

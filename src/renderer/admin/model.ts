@@ -1,4 +1,5 @@
 import { shortDate, shortNight, timeOfDay } from '../clock';
+import { parseBoardId } from '../board/model';
 import { difficultyName } from '../logs/nightCalendar';
 import { parsePlanId } from '../plans/model';
 import { parseSetupId, ROSTER_ID } from '../roster/model';
@@ -547,6 +548,17 @@ const docTitle = (
       return {
         kind: 'setup',
         on: ` ${weekTag(setup.difficultyId, setup.week)}`,
+      };
+    }
+  }
+  if (type === 'boards') {
+    const guide = parseBoardId(id);
+    if (guide) {
+      const boss =
+        names.bosses?.[guide.encounterId] || `boss ${guide.encounterId}`;
+      return {
+        kind: 'strategy guide',
+        on: ` on ${boss} (${difficultyName(guide.difficultyId)})`,
       };
     }
   }
