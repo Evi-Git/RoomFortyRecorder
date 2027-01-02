@@ -381,6 +381,30 @@ test("a token's row shows the sim of the piece it gives the character's class", 
   ]);
 });
 
+test("a raid of the season before, still in the table: its tokens don't show the new season's pieces", async () => {
+  const collab = await makeCollab();
+  const dir = tmp();
+  const entry = { at: 1, next: null, sets: { PALADIN: { HEAD: 910001 } } };
+  fs.writeFileSync(path.join(dir, 'tier-sets.json'), JSON.stringify({ v: 1, raids: { '2116-2128': entry } }));
+  const raid = (id, journalId) => ({
+    id,
+    name: `Raid ${id}`,
+    bosses: [{ journalId, encounterId: journalId, name: 'B', items: [{ id: id + 800000, name: 'Helm token', classes: ['PALADIN'], tokenSlot: 'HEAD' }] }],
+  });
+  const overview = createLootOverview({
+    dir,
+    team: async () => (await collab.peek('roster', 'team')).data,
+    table: async () => ({ pending: 0, raids: [raid(1327, 1), raid(1320, 2)] }),
+    sims: {
+      simsOf: async () => ({
+        halice01: { 'raid-myth.66.st': { content: 'raid-myth', specId: 66, targets: 'st', simmedAt: 1, items: { '910001': { gain: 1500, pct: 1.5, ilvl: 341, journalEncounterId: 1 } } } },
+      }),
+    },
+    collab,
+  });
+  assert.deepEqual((await overview.build()).bosses.map((b) => b.items[0].entries.length), [1, 0]);
+});
+
 test('a piece simmed only as a catalyst version says nothing of the token', () => {
   const pieces = { HEAD: 910001, CHEST: 910003 };
   const only = { gain: 0, pct: 0, ilvl: 341, catalyst: { gain: 900, pct: 0.9, source: 7 } };

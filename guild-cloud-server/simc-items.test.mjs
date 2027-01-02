@@ -85,6 +85,17 @@ test('tokens and the catalyst use the tier pieces passed in, else warn', () => {
   assert.match(unknown.warnings.join('\n'), /Catalyst versions not simmed/);
 });
 
+test('a raid of the season before never gives the new tier pieces', () => {
+  const token = (id) => drop(id, '', 15, 0, [], { tokenSlot: 'HEAD', classes: ['PALADIN'] });
+  const raid = (id, ...items) => ({ id, bosses: [{ journalId: 500 + id, items }] });
+  const out = itemRows({
+    character: paladin(),
+    table: { raids: [raid(1, token(80), drop(82, 'CHEST', 4, 4, ['str'])), raid(2, token(81))] },
+    content: { ...CONTENT, tierSets: TIER, pastRaids: [1] },
+  });
+  assert.deepEqual(out.items.map((r) => [r.itemId, r.instanceId, !!r.catalyst]), [[82, 1, false], [TIER.PALADIN.HEAD, 2, false]]);
+});
+
 test('an any-slot token tries each tier slot', () => {
   const out = rows(paladin(), [drop(90, '', 5, 2, [], { tokenSlot: 'ANY' })], { ...CONTENT, tierSets: TIER });
   assert.deepEqual(out.items.map((r) => r.slot), ['head', 'shoulder', 'chest', 'hands', 'legs']);

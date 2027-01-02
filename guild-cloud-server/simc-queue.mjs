@@ -130,7 +130,7 @@ export const simContent = ({ table, sims, settings, content, known = {} }) => {
       : null;
   return {
     table: { ...table, raids },
-    content: { difficulty: content, bossIlvl, tierSets },
+    content: { difficulty: content, bossIlvl, tierSets, pastRaids: [...past] },
     warnings: missing.length ? [`Not simmed, no Mythic item level for: ${missing.join(', ')}`] : [],
     error,
   };

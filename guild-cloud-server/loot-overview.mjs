@@ -14,7 +14,7 @@ import {
   WISHLIST_TYPE,
   simKey,
 } from './loot.mjs';
-import { createTierSets } from './tier-sets.mjs';
+import { createTierSets, pastRaids } from './tier-sets.mjs';
 
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const own = (v, k) => (isPlain(v) && Object.hasOwn(v, k) ? v[k] : undefined);
@@ -207,6 +207,7 @@ export const createLootOverview = (context) => {
     }
 
     const bosses = [];
+    const past = pastRaids(tableData?.raids ?? []);
     for (const raid of tableData?.raids ?? []) {
       for (const boss of raid.bosses ?? []) {
         const items = (boss.items ?? []).map((it) => {
@@ -223,7 +224,7 @@ export const createLootOverview = (context) => {
                 wishSpec !== null && wishSpec !== ch.spec
                   ? pickRaidSim(charSims, content, wishSpec)
                   : raidSims[content];
-              const simItem = simItemOf(sim, it, boss.journalId, ch.class, tier[ch.class]);
+              const simItem = simItemOf(sim, it, boss.journalId, ch.class, past.has(raid.id) ? {} : tier[ch.class]);
               if (simItem) {
                 gains[content] = {
                   gain: simItem.gain,
